@@ -133,7 +133,7 @@ function saveNow() {
     try {
       const data = [...rooms.values()].map((r) => ({
         code: r.code, hostId: r.hostId, settings: r.settings, game: r.game, chat: r.chat.slice(-60), chatSeq: r.chatSeq, touched: r.touched,
-        members: r.members.map((m) => ({ id: m.id, name: m.name, token: m.token, role: m.role, bot: !!m.bot })),
+        members: r.members.map((m) => ({ id: m.id, name: m.name, token: m.token, role: m.role, bot: !!m.bot, standIn: !!m.standIn })),
       }));
       const tmp = `${STATE_FILE}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify({ v: 1, savedAt: Date.now(), rooms: data }));
@@ -166,6 +166,7 @@ function restoreRooms() {
 function publicMember(m) {
   const out = { id: m.id, name: m.name, role: m.role, online: m.bot ? true : m.sockets.size > 0 };
   if (m.bot) out.bot = true;
+  if (m.standIn) out.standIn = true;
   return out;
 }
 
@@ -330,8 +331,13 @@ function handle(ws, msg) {
   }
   if (t === 'resume') {
     const room = rooms.get(String(msg.code || '').toUpperCase());
-    const m = room && room.members.find((x) => x.token === msg.token);
+    const m = room && typeof msg.token === 'string' && room.members.find((x) => x.token === msg.token);
     if (!m) return send(ws, { t: 'resumeFailed' });
+    if (m.standIn) {
+      m.bot = false;
+      m.standIn = false;
+      addChat(room, null, `${m.name} is back and playing again.`, 'system');
+    }
     return attach(ws, room, m);
   }
 
@@ -385,6 +391,18 @@ function handle(ws, msg) {
     if (!target) return err(ws, 'That computer player is not in this room.');
     room.members = room.members.filter((x) => x.id !== target.id);
     return broadcast(room);
+  }
+  if (t === 'takeOver') {
+    if (m.id !== room.hostId) return err(ws, 'Only the host can hand a seat to a computer.');
+    if (!room.game || room.game.phase === 'over') return err(ws, 'No game is running.');
+    const target = room.members.find((x) => x.id === msg.id && x.role === 'player');
+    if (!target || target.bot) return err(ws, 'Pick a human player.');
+    if (target.sockets.size) return err(ws, `${target.name} is online. A computer can only stand in for someone who has left.`);
+    target.bot = true;
+    target.standIn = true; // a stand-in: the human gets the seat back by reopening the game
+    addChat(room, null, `A computer is playing for ${target.name} until they come back.`, 'system');
+    broadcast(room);
+    return scheduleBots(room);
   }
   if (t === 'endGame') {
     if (m.id !== room.hostId) return err(ws, 'Only the host can end the game.');

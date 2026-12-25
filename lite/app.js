@@ -253,11 +253,20 @@ function squareSheet(i) {
   </div>`;
 }
 
+function memberTag(id) {
+  const m = room.members.find((x) => x.id === id);
+  if (!m) return '';
+  if (m.standIn) return ' <em>computer standing in</em>';
+  if (m.bot) return ' <em>computer</em>';
+  if (!m.online) return ` <em>offline</em>${room.hostId === you && room.game.phase !== 'over' ? ` <button class="ghost small" data-takeover="${m.id}">Let a computer play</button>` : ''}`;
+  return '';
+}
+
 function playersPanel(g) {
   return `<div class="card players">${g.players.map((p, idx) => {
     const owned = Object.entries(g.props).filter(([, pr]) => pr.owner === p.id).map(([i]) => Number(i));
     return `<div class="pl ${idx === g.turn && g.phase !== 'over' ? 'turn' : ''} ${p.bankrupt ? 'out' : ''}">
-      <div class="plhead"><i class="tok" style="background:${p.color}">${esc(p.name[0])}</i><b>${esc(p.name)}</b>${p.id === you ? ' <em>you</em>' : ''}
+      <div class="plhead"><i class="tok" style="background:${p.color}">${esc(p.name[0])}</i><b>${esc(p.name)}</b>${p.id === you ? ' <em>you</em>' : ''}${memberTag(p.id)}
         <span class="plcash">${p.bankrupt ? 'out' : money(p.cash)}</span></div>
       <div class="chips">${owned.map((i) => { const sq = THEME.squares[i]; const c = sq.group ? THEME.groups[sq.group].color : '#999'; return `<button class="chip ${g.props[i].mortgaged ? 'mort' : ''}" style="--c:${c}" data-sq="${i}">${esc(sq.name)}${g.props[i].houses ? ` ${g.props[i].houses === 5 ? 'H' : g.props[i].houses}` : ''}</button>`; }).join('')}</div>
       ${!p.bankrupt ? `<div class="muted small">Net worth ${money(netWorth(g, THEME, p.id))}${p.inJail ? ' · on notice' : ''}</div>` : ''}
@@ -348,6 +357,7 @@ document.addEventListener('click', (e) => {
   else if (b.dataset.leave !== undefined) { send({ t: 'leave' }); localStorage.removeItem('folonomy:session'); room = null; render(); }
   else if (b.dataset.kick) send({ t: 'kick', id: b.dataset.kick });
   else if (b.dataset.addbot !== undefined) send({ t: 'addBot' });
+  else if (b.dataset.takeover) send({ t: 'takeOver', id: b.dataset.takeover });
   else if (b.dataset.removebot) send({ t: 'removeBot', id: b.dataset.removebot });
   else if (b.dataset.rematch !== undefined) send({ t: 'rematch' });
   else if (b.dataset.endgame !== undefined) { if (confirm('End the game now? The player with the highest net worth wins.')) send({ t: 'endGame' }); }

@@ -479,7 +479,8 @@ export function unmortgageProblem(s, theme, pid, idx) {
   return null;
 }
 
-function sanitizeAssets(s, theme, pid, a = {}) {
+function sanitizeAssets(s, theme, pid, input) {
+  const a = input && typeof input === 'object' ? input : {};
   const p = player(s, pid);
   const cash = Math.max(0, Math.floor(Number(a.cash) || 0));
   if (cash > p.cash) fail(`${p.name} does not have that much cash.`);
