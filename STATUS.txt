@@ -22,3 +22,16 @@ READY v0.2.1 2026-12-25 18:18 UTC (branch 'next' now also contains the UI team's
   Rules: selling a hotel when the bank has fewer than 4 houses now gives back what the bank has (was: refused, could force a bankruptcy).
   After the restart: / serves the React client (client/dist has its ready marker), /lite/ is the plain fallback.
   Proof: 84 vitest; browser e2e (3 players, reconnect, auction, trade, chat, vs computers, typing while computers act) 0 page errors; server e2e (stand-in + restore after restart) all pass.
+
+READY v0.2.2 2026-12-25 18:37 UTC next=86f9999 (includes client v3 387d5d8). Note: the release folder named v022 holds my v0.2.1 (next=f1ceb23); this is newer.
+  QA fixes (war-room/folonomy-qa.md): F1 P0 a bad frame (invalid UTF-8 / over 16 KB) now closes only that socket, and uncaught errors are logged instead of killing the process;
+  F3 /shared serves only engine.js, theme.js, bot.js, and any decoded '.'-segment path is refused (no .git or project files); F2 max 3 rooms per address (Cf-Connecting-Ip),
+  one lobby per socket, empty lobbies deleted after 10 min, 40 sockets per address; F4 turn clock on by default (90 s), debt clock (90 s, then auto sell/mortgage, pay or bankrupt),
+  a computer stands in for a player offline 45 s (seat returns on reopen), host can Remove an absent player or give their seat to a friend on a new device (reseat);
+  F5 the turn clock restarts after every roll; F7 estate goes to the player creditor; F8 no bankruptcy while selling/mortgaging could still pay; F9 hotel sale with a short bank;
+  F10 kicked sockets are detached; F11 host hand-over; F13 null trade input; F14 names unique incl. spectators; F16 unpaid interest becomes a debt; F19 all timers wrapped; F12 near-verbatim card lines reworded.
+  NEW: auto end turn (room setting autoEndTurn, default ON): 3 s after a human's move is resolved the turn ends itself; one reset on build/mortgage/trade; 'Wait' (holdTurn) +10 s, twice.
+  Snapshot fields added: autoEndAt, debtDeadline, members[].standIn. New messages: holdTurn, removePlayer, reseat. All in PROTOCOL.md (UI team: show autoEndAt with a Wait button).
+  Proof: 91 vitest; scripts/e2e-qa.mjs 19/19 checks (one per fix incl. crash frames, path traversal, flood, debt clock, stand-in, remove, reseat, clock after double, auto end/hold/reset);
+  e2e-server (stand-in, restore after restart, host hand-over) pass; browser e2e 0 page errors; 1 human vs 3 computers to a winner (220 turns, 0 errors). ws 8.23.4 is installed in the main folder.
+  Release: copy branch next at 86f9999 (+ node_modules from the main folder) and restart with STATE_DIR as before; games in snapshots survive.
