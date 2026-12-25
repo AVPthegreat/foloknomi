@@ -8,13 +8,21 @@ import CardReveal from './ui/CardReveal.jsx';
 import PlayerPanel from './ui/PlayerPanel.jsx';
 import { Icon } from './ui/icons.jsx';
 import { prefersReducedMotion } from './ui/boardGeometry.js';
-import { act, send, leaveRoom, toast } from './net.js';
+import { act, send, leaveRoom, toast, recentError } from './net.js';
 import {
   THEME, SQUARES, TYPE_LABELS, JAIL_NAME, money, squareSummary, cardParts, netWorth, rentFor,
   buildProblem, sellProblem, mortgageProblem, unmortgageProblem, mortgageValue, unmortgageCost,
 } from './theme.js';
 import { Avatar, ChatBox, EventLog, Modal, useNow } from './bits.jsx';
-import { ManageDialog, TradeDialog, describeSide } from './dialogs.jsx';
+import { describeSide } from './dialogs.jsx';
+import {
+  TradeDialog, BuildDialog, MortgageDialog, DebtDialog, AuctionDialog, WinnerScreen,
+} from './dialogs/index.js';
+
+// A short buzz on phones, only after the player has touched the page (browsers block it before).
+function buzz(pattern) {
+  try { if (navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate(pattern); } catch { /* ignore */ }
+}
 
 function useMedia(q) {
   const [m, setM] = useState(() => typeof matchMedia === 'function' && matchMedia(q).matches);
@@ -35,7 +43,8 @@ export default function Game({ room, you, net }) {
   const wide = useMedia('(min-width: 900px)');
   const sideRef = useRef(null);
   const [selected, setSelected] = useState(null);
-  const [dialog, setDialog] = useState(null); // 'manage' | 'trade' | 'bankrupt' | 'menu'
+  const [dialog, setDialog] = useState(null); // 'build' | 'mortgage' | 'trade' | { trade: offerId } | 'menu'
+  const [hidden, setHidden] = useState({}); // auto dialogs the player closed: { debt: key, auction: key, winner: true }
   const [tabPick, setTab] = useState(null);
   const [expanded, setExpanded] = useState(false);
   const [roll, setRoll] = useState({ id: 0, values: g.dice || [3, 4] });
@@ -65,7 +74,7 @@ export default function Game({ room, you, net }) {
       const drawer = g.players.find((p) => p.id === c.pid);
       later(() => setCard({ key: c.seq, deck: c.deck, mine: c.pid === you, who: drawer?.name, ...parts }), Math.max(0, holdUntil.current - Date.now()) + 450);
     }
-    if (fresh.some((f) => f.kind === 'move' && f.pid === you) && navigator.vibrate) { try { navigator.vibrate(12); } catch { /* ignore */ } }
+    if (fresh.some((f) => f.kind === 'move' && f.pid === you)) buzz(12);
     return () => timers.forEach(clearTimeout);
   }, [room, g.players, you]);
 
@@ -96,7 +105,7 @@ export default function Game({ room, you, net }) {
   const mustAct = !!me && !over && ((g.debts[0] && g.debts[0].from === you) || (g.phase === 'auction' && g.auction?.active.includes(you)) || myTurn);
   useEffect(() => {
     document.title = over ? 'Game over · Folonomy' : mustAct ? 'Your move · Folonomy' : `${cur.name}'s turn · Folonomy`;
-    if (mustAct && navigator.vibrate) { try { navigator.vibrate([30, 40, 30]); } catch { /* ignore */ } }
+    if (mustAct) buzz([30, 40, 30]);
   }, [mustAct, over, cur.name]);
 
   // When it becomes your move, bring the actions into view (the sheet may be scrolled down to the log).
@@ -139,14 +148,24 @@ export default function Game({ room, you, net }) {
     );
   }
 
+  // Dialogs the game itself calls for: your debt, a live auction, the winner. Each can be closed to look at the board.
+  const debtKey = g.debts[0] && g.debts[0].from === you ? `${g.debts[0].from}:${g.debts[0].amount}:${g.debts.length}` : null;
+  const auctionOpenKey = g.phase === 'auction' && g.auction ? String(g.auction.square) : null;
+  const showDebt = !!debtKey && hidden.debt !== debtKey && !dialog;
+  const showAuction = !!auctionOpenKey && g.auction.active.includes(you) && hidden.auction !== auctionOpenKey && !dialog && !showDebt;
+  const showWinner = over && !hidden.winner;
+  const err = recentError();
+
   const detailExtra = useCallback((i) => <SquareActions g={g} i={i} you={you} me={me} />, [g, you, me]);
 
   const sheet = (
     <>
       <TurnHeader g={g} room={room} you={you} me={me} cur={cur} skew={net.clockSkew} onMenu={() => setDialog('menu')} />
-      <Offers g={g} you={you} me={me} />
+      <Offers g={g} you={you} me={me} onOpen={(id) => setDialog({ trade: id })} />
       <ActionPanel g={g} room={room} you={you} me={me} cur={cur} skew={net.clockSkew}
-        onManage={() => setDialog('manage')} onTrade={() => setDialog('trade')} onBankrupt={() => setDialog('bankrupt')} />
+        onBuild={() => setDialog('build')} onMortgage={() => setDialog('mortgage')} onTrade={() => setDialog('trade')}
+        onDebt={() => { setHidden((h) => ({ ...h, debt: null })); setDialog(null); }}
+        onAuction={() => { setHidden((h) => ({ ...h, auction: null })); setDialog(null); }} />
       {wide && (
         <PlayerPanel players={panelPlayers} squares={SQUARES} currentPlayerId={over ? null : cur.id} mortgaged={mortgaged} buildings={buildings}
           onPropertyClick={onPropertyChip} formatMoney={money} title="Players" className="side-players" />
@@ -190,9 +209,23 @@ export default function Game({ room, you, net }) {
         <div className="side-scroll" ref={sideRef}>{sheet}</div>
       </aside>
 
-      <ManageDialog open={dialog === 'manage'} onClose={() => setDialog(null)} g={g} you={you} />
-      <TradeDialog open={dialog === 'trade'} onClose={() => setDialog(null)} g={g} you={you} />
-      <BankruptDialog open={dialog === 'bankrupt'} onClose={() => setDialog(null)} g={g} you={you} onManage={() => setDialog('manage')} />
+      {dialog === 'build' && <BuildDialog game={g} theme={THEME} you={you} onAct={act} error={err} onClose={() => setDialog(null)} />}
+      {dialog === 'mortgage' && <MortgageDialog game={g} theme={THEME} you={you} onAct={act} error={err} onClose={() => setDialog(null)} />}
+      {(dialog === 'trade' || (dialog && dialog.trade)) && (
+        <TradeDialog game={g} theme={THEME} you={you} offerId={dialog.trade || null} onAct={act} error={err} onClose={() => setDialog(null)} />
+      )}
+      {showDebt && (
+        <DebtDialog game={g} theme={THEME} you={you} onAct={act} error={err} onTrade={() => setDialog('trade')}
+          onClose={() => setHidden((h) => ({ ...h, debt: debtKey }))} />
+      )}
+      {showAuction && me && !me.bankrupt && (
+        <AuctionDialog game={g} theme={THEME} you={you} auctionDeadline={room.auctionDeadline} serverNow={room.serverNow} onAct={act} error={err}
+          onClose={() => setHidden((h) => ({ ...h, auction: auctionOpenKey }))} />
+      )}
+      {showWinner && (
+        <WinnerScreen game={g} theme={THEME} you={you} isHost={room.hostId === you} onPlayAgain={room.hostId === you ? () => send({ t: 'rematch' }) : undefined}
+          onLeave={leaveRoom} onClose={() => setHidden((h) => ({ ...h, winner: true }))} />
+      )}
       <MenuDialog open={dialog === 'menu'} onClose={() => setDialog(null)} room={room} you={you} />
     </div>
   );
@@ -298,7 +331,7 @@ function useBusy(g) {
   return [busy, setBusy];
 }
 
-function ActionPanel({ g, room, you, me, cur, skew, onManage, onTrade, onBankrupt }) {
+function ActionPanel({ g, room, you, me, cur, skew, onBuild, onMortgage, onTrade, onDebt, onAuction }) {
   const [busy, setBusy] = useBusy(g);
   const run = (a) => {
     if (a.action) { if (act(a.action)) setBusy(a.key); } else a.run?.();
@@ -311,20 +344,26 @@ function ActionPanel({ g, room, you, me, cur, skew, onManage, onTrade, onBankrup
   const others = g.players.filter((p) => !p.bankrupt && p.id !== you);
   const debt = g.debts[0];
   const auction = g.phase === 'auction';
+  const canBuild = THEME.squares.some((sq, i) => sq.type === 'property' && g.props[i].owner === you && !buildProblem(g, THEME, you, i));
+  const hasBuildings = Object.values(g.props).some((pr) => pr.owner === you && pr.houses > 0);
+  const build = {
+    key: 'build', icon: 'build', label: 'Build', hint: canBuild ? 'Add houses to a full set' : hasBuildings ? 'Sell houses for cash' : 'Needs a full colour set',
+    disabled: (!canBuild && !hasBuildings) || auction, reason: auction ? 'Wait for the auction' : 'Own a full colour set first', run: onBuild,
+  };
   const manage = {
-    key: 'manage', icon: 'build', label: 'Build', hint: 'Add houses, sell, or mortgage for cash',
-    disabled: !owns || auction, reason: auction ? 'Wait for the auction to finish' : 'You do not own anything yet', run: onManage,
+    key: 'mortgage', icon: 'mortgage', label: 'Mortgage', hint: 'Borrow half the price',
+    disabled: !owns || auction, reason: auction ? 'Wait for the auction' : 'You own nothing yet', run: onMortgage,
   };
   const trade = {
-    key: 'trade', icon: 'trade', label: 'Trade', hint: 'Offer cash or property to a player',
-    disabled: !others.length || auction || g.trades.some((t) => t.from === you),
-    reason: auction ? 'Wait for the auction to finish' : g.trades.some((t) => t.from === you) ? 'You already have an open offer' : 'Nobody to trade with', run: onTrade,
+    key: 'trade', icon: 'trade', label: 'Trade', hint: 'Swap with a player',
+    disabled: !others.length || auction,
+    reason: auction ? 'Wait for the auction' : 'Nobody to trade with', run: onTrade,
   };
 
   let title = null;
   let note = null;
   let main = [];
-  let extra = [manage, trade];
+  let extra = [build, manage, trade];
 
   if (debt && debt.from === you) {
     const to = debt.to ? g.players.find((p) => p.id === debt.to)?.name : 'the bank';
@@ -333,8 +372,7 @@ function ActionPanel({ g, room, you, me, cur, skew, onManage, onTrade, onBankrup
     note = short > 0 ? `You have ${money(me.cash)}. Raise ${money(short)} more by selling houses or mortgaging, then pay.` : `You have ${money(me.cash)}. You can pay now.`;
     main = [
       { key: 'payDebt', icon: 'buy', label: `Pay ${money(debt.amount)}`, hint: `Settle up with ${to} and play on`, primary: true, disabled: short > 0, reason: `You need ${money(short)} more first`, action: { type: 'payDebt' } },
-      { ...manage, label: 'Raise money', hint: 'Sell houses or mortgage property', primary: short > 0 && owns, disabled: !owns, reason: 'You have nothing to sell or mortgage' },
-      { key: 'bankrupt', icon: 'close', label: 'Declare bankruptcy', hint: 'Leave the game and hand over what you own', danger: true, run: onBankrupt },
+      { key: 'debt', icon: 'mortgage', label: 'Raise money', hint: 'Sell houses, mortgage, or declare bankruptcy', primary: short > 0, run: onDebt },
     ];
     extra = [trade];
   } else if (debt) {
@@ -345,6 +383,7 @@ function ActionPanel({ g, room, you, me, cur, skew, onManage, onTrade, onBankrup
     return (
       <div className="actions-panel">
         <AuctionPanel g={g} room={room} me={me} skew={skew} busy={busy} setBusy={setBusy} />
+        <button type="button" className="fo-btn ghost small" onClick={onAuction}>Open the auction panel</button>
       </div>
     );
   } else if (cur.id === you) {
@@ -369,7 +408,7 @@ function ActionPanel({ g, room, you, me, cur, skew, onManage, onTrade, onBankrup
           ? { key: 'decline', icon: 'auction', label: 'Auction it', hint: 'Skip it: everyone bids, the highest bid wins', action: { type: 'decline' } }
           : { key: 'decline', icon: 'end', label: 'Skip it', hint: 'It stays with the bank', action: { type: 'decline' } },
       ];
-      if (short > 0 && owns) main.splice(1, 0, { ...manage, label: 'Raise money', hint: 'Mortgage or sell to afford it' });
+      if (short > 0 && owns) main.splice(1, 0, { ...manage, label: 'Raise money', hint: 'Mortgage something to afford it' });
     } else if (g.phase === 'end') {
       const next = nextPlayer(g);
       main = [{ key: 'endTurn', icon: 'end', label: 'End turn', hint: next ? `Pass the dice to ${next.name}` : 'Pass the dice', primary: true, action: { type: 'endTurn' } }];
@@ -448,7 +487,7 @@ function AuctionPanel({ g, room, me, skew, busy, setBusy }) {
 }
 
 // ---------------- trade offers ----------------
-function Offers({ g, you, me }) {
+function Offers({ g, you, me, onOpen }) {
   if (!me || me.bankrupt || g.phase === 'over') return null;
   const mineIn = g.trades.filter((t) => t.to === you);
   const mineOut = g.trades.filter((t) => t.from === you);
@@ -467,6 +506,7 @@ function Offers({ g, you, me }) {
             <button type="button" className="fo-btn fo-btn-primary" onClick={() => act({ type: 'acceptTrade', id: t.id })}>Accept</button>
             <button type="button" className="fo-btn ghost" onClick={() => act({ type: 'declineTrade', id: t.id })}>Decline</button>
           </div>
+          <button type="button" className="fo-btn ghost small" onClick={() => onOpen(t.id)}>Details or counter-offer</button>
         </div>
       ))}
       {mineOut.map((t) => (
@@ -542,22 +582,6 @@ function Winner({ g, room, you }) {
 }
 
 // ---------------- dialogs ----------------
-function BankruptDialog({ open, onClose, g, you, onManage }) {
-  const debt = g.debts.find((d) => d.from === you);
-  const to = debt && debt.to ? g.players.find((p) => p.id === debt.to)?.name : 'the bank';
-  return (
-    <Modal open={open && !!debt} onClose={onClose} title="Declare bankruptcy?"
-      footer={(
-        <>
-          <button type="button" className="fo-btn ghost" onClick={onManage}>Try raising money</button>
-          <button type="button" className="fo-btn danger" onClick={() => { act({ type: 'bankrupt' }); onClose(); }}>Yes, I am out</button>
-        </>
-      )}>
-      {debt ? <p>You owe {money(debt.amount)} to {to}. Everything you own goes to {to}{debt.to ? '' : ' (and is auctioned)'}, and you leave the game. You can keep watching.</p> : null}
-    </Modal>
-  );
-}
-
 function MenuDialog({ open, onClose, room, you }) {
   const isHost = room.hostId === you;
   const g = room.game;

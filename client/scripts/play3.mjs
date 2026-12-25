@@ -34,27 +34,29 @@ try {
   await guest.setViewport({ width: 1366, height: 900, deviceScaleFactor: 1 });
 
   await host.goto(BASE + '/', { waitUntil: 'networkidle0' });
-  await host.waitForSelector('.home-card');
+  await host.waitForSelector('input[autocomplete="nickname"]');
+  await sleep(500);
   await shot(host, 'phone-home');
-  await host.type('.home-card input[name="name"]', 'Anant');
-  await host.click('.home-card button[type="submit"]');
-  await host.waitForSelector('.lobby .code');
-  const code = (await host.$eval('.lobby .code', (e) => e.textContent)).trim();
+  await host.type('input[autocomplete="nickname"]', 'Anant');
+  await host.click('button[type="submit"][value="create"]');
+  await host.waitForSelector('.fo-lb-code');
+  const code = (await host.$eval('.fo-lb-code .fo-lb-sr', (e) => e.textContent)).replace(/\s/g, '');
   console.log('room', code);
 
   await guest.goto(`${BASE}/?room=${code}`, { waitUntil: 'networkidle0' });
-  await guest.waitForSelector('.home-card input[name="name"]');
-  await guest.type('.home-card input[name="name"]', 'Riya');
-  await guest.click('.home-card button[type="submit"]');
-  await guest.waitForSelector('.lobby .code');
+  await guest.waitForSelector('input[autocomplete="nickname"]');
+  await guest.type('input[autocomplete="nickname"]', 'Riya');
+  await guest.click('button[type="submit"][value="join"]');
+  await guest.waitForSelector('.fo-lb-code');
 
   // add one computer player
   const [addBtn] = await host.$$('xpath/.//button[contains(., "Add computer")]');
   if (addBtn) await addBtn.click();
-  await sleep(600);
+  await sleep(900);
   await shot(host, 'phone-lobby');
   await shot(guest, 'laptop-lobby');
-  await host.click('.start-btn');
+  const [startBtn] = await host.$$('xpath/.//button[contains(., "Start game")]');
+  await startBtn.click();
   await host.waitForSelector('.game');
   await guest.waitForSelector('.game');
   await sleep(800);
@@ -68,12 +70,26 @@ try {
       const prim = document.querySelector('.act[data-primary]:not([aria-disabled])');
       const pass = [...document.querySelectorAll('.act')].find((b) => b.textContent.includes('Drop out') && !b.getAttribute('aria-disabled'));
       const bid = [...document.querySelectorAll('.bid-grid .act')].find((b) => !b.getAttribute('aria-disabled'));
+      const dlg = document.querySelector('.fo-dlg-layer');
+      if (dlg) {
+        const btns = [...dlg.querySelectorAll('button')].filter((b) => !b.disabled && !b.getAttribute('aria-disabled'));
+        const drop = btns.find((b) => /drop out/i.test(b.textContent));
+        const pay = btns.find((b) => /^\s*pay/i.test(b.textContent));
+        const quick = btns.find((b) => /^\s*\+\s*10\b/.test(b.textContent));
+        if (quick && Math.random() < 0.4) { quick.click(); return 'dlg-bid'; }
+        if (drop) { drop.click(); return 'dlg-drop'; }
+        if (pay) { pay.click(); return 'dlg-pay'; }
+        const close = btns.find((b) => /close/i.test(b.getAttribute('aria-label') || ''));
+        if (close) { close.click(); return 'dlg-close'; }
+      }
       const card = document.querySelector('.fo-card-btn');
       if (card) { card.click(); return 'card'; }
       if (bid && Math.random() < 0.35) { bid.click(); return 'bid'; }
       if (pass) { pass.click(); return 'pass'; }
       const bk = [...document.querySelectorAll('.act')].find((b) => b.textContent.includes('Declare bankruptcy'));
       if (bk && !prim) { bk.click(); return 'bankrupt-open'; }
+      const decline = document.querySelector('.act[data-key="decline"]');
+      if (decline && prim && prim.dataset.key === 'buy' && Math.random() < 0.35) { decline.click(); return 'decline'; }
       if (prim) { const k = prim.dataset.key; prim.click(); return k; }
       return null;
     }).then((r) => { if (r) console.log(tag, r); return r; });
@@ -93,7 +109,8 @@ try {
           card: !!document.querySelector('.fo-card-wrap'),
           buy: !!document.querySelector('.act[data-key="buy"]'),
           auction: !!document.querySelector('.auction'),
-          bk: !!document.querySelector('dialog[open]'),
+          dialog: !!document.querySelector('.fo-dlg-layer'),
+          bk: false,
         }));
         for (const k of Object.keys(state)) {
           const key = `${view}-${k}`;
@@ -126,9 +143,9 @@ try {
       await sleep(400);
       await shot(guest, 'laptop-trade');
       await guest.keyboard.press('Escape');
-      await host.evaluate(() => document.querySelector('.act[data-key="manage"]:not([aria-disabled])')?.click());
-      await sleep(400);
-      await shot(host, 'phone-manage');
+      await host.evaluate(() => document.querySelector('.act[data-key="mortgage"]:not([aria-disabled])')?.click());
+      await sleep(500);
+      await shot(host, 'phone-mortgage');
       await host.keyboard.press('Escape');
       await sleep(300);
     }

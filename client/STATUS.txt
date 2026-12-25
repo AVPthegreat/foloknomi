@@ -2,3 +2,5 @@ Folonomy React client (client/). Owner: UI lead agent. Build: cd client && npm i
 Serve: the server's STATIC_DIR=client/dist (v0.2 picks client/dist by itself when the ready marker exists). Theme is read from /api/theme at start (falls back to the bundled shared/theme.js).
 Tested: 3-player game (phone host + laptop guest + 1 computer) on a separate v0.2 server, port 8790: create, join, add computer, start, roll, buy, cards, auction, trade/build dialogs, reload-resume. Screenshots: client/shots/.
 CLIENT READY 18:14 UTC: serve client/dist
+v2: lobby screens (ui-lobby: Landing, WaitingRoom with Add computer, Reconnecting, RoomProblem) and game dialogs (ui-dialogs: Trade with counter-offers, Build, Mortgage, Debt, Auction, Winner with Play again) wired in; auction sheet opens for active bidders and closes after you drop out; 3-column Build / Mortgage / Trade with one-line hints. Re-tested 3-player game on :8790 (auctions, drop-outs, cards, reload-resume): no console errors.
+CLIENT READY v2 18:21 UTC: serve client/dist

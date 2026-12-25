@@ -35,6 +35,10 @@ let state = {
   clockSkew: 0, // serverNow - local now
   toast: null, // { id, text, tone }
   received: 0,
+  lastError: null, // { id, message, at }
+  pending: null, // 'create' | 'join' | 'watch' while a lobby request is in flight
+  problem: null, // a {t:'kicked'} / {t:'resumeFailed'} / error that sends you back to the start screen
+  attempt: 0, // reconnect attempts since the last good connection
 };
 const listeners = new Set();
 function set(patch) { state = { ...state, ...patch }; listeners.forEach((l) => l()); }
@@ -43,6 +47,7 @@ const getState = () => state;
 export const useNet = () => useSyncExternalStore(subscribe, getState, getState);
 
 let toastId = 0;
+let errSeq = 0;
 let toastTimer = null;
 export function toast(text, tone = 'info', ms = 3800) {
   toastId += 1;
@@ -60,7 +65,7 @@ function connect() {
   ws = sock;
   sock.onopen = () => {
     retry = 0;
-    set({ status: 'open' });
+    set({ status: 'open', attempt: 0 });
     const saved = readSession();
     if (saved) sock.send(JSON.stringify({ t: 'resume', code: saved.code, token: saved.token }));
     else set({ resuming: false });
@@ -70,18 +75,22 @@ function connect() {
     try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.t === 'joined') {
       writeSession({ code: msg.code, token: msg.token });
-      set({ you: msg.you, resuming: false });
+      set({ you: msg.you, resuming: false, pending: null, problem: null });
     } else if (msg.t === 'room') {
       set({ room: msg, you: msg.you, resuming: false, clockSkew: (msg.serverNow || Date.now()) - Date.now(), received: state.received + 1 });
     } else if (msg.t === 'error') {
-      toast(msg.message, 'error');
+      errSeq += 1;
+      const lastError = { id: errSeq, message: msg.message, at: Date.now() };
+      if (!state.room) set({ lastError, pending: null, problem: msg });
+      else if (!state.room.game) set({ lastError }); // the waiting room shows it in place
+      else { set({ lastError }); toast(msg.message, 'error'); }
     } else if (msg.t === 'resumeFailed') {
+      const had = readSession();
       writeSession(null);
-      set({ room: null, resuming: false });
+      set({ room: null, resuming: false, problem: had ? { t: 'resumeFailed', code: had.code } : null });
     } else if (msg.t === 'kicked') {
       writeSession(null);
-      set({ room: null });
-      toast('The host removed you from the room.', 'error');
+      set({ room: null, problem: { t: 'kicked' } });
     }
   };
   sock.onclose = () => {
@@ -94,12 +103,19 @@ function connect() {
 
 function scheduleRetry() {
   retry += 1;
+  set({ attempt: retry });
   const ms = Math.min(8000, 600 * 2 ** Math.min(retry, 4));
   retryTimer = setTimeout(connect, ms);
 }
 
 export function send(obj) {
-  if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; }
+  if (ws && ws.readyState === 1) {
+    if (obj.t === 'create' || obj.t === 'join') set({ pending: obj.t === 'join' && obj.spectator ? 'watch' : obj.t, problem: null });
+    if (obj.t === 'create' && obj.name) saveName(obj.name);
+    if (obj.t === 'join' && obj.name) saveName(obj.name);
+    ws.send(JSON.stringify(obj));
+    return true;
+  }
   toast('Reconnecting… try again in a moment.', 'error');
   return false;
 }
@@ -107,8 +123,19 @@ export const act = (action) => send({ t: 'act', action });
 
 export function leaveRoom() {
   send({ t: 'leave' });
+  forgetRoom();
+}
+// Local clean-up only (the lobby screens send {t:'leave'} themselves).
+export function forgetRoom() {
   writeSession(null);
-  set({ room: null });
+  set({ room: null, problem: null, pending: null, resuming: false });
+}
+export const clearProblem = () => set({ problem: null, lastError: null });
+export function retryNow() { retry = 0; if (!ws || ws.readyState > 1) connect(); }
+// The error from the server in the last few seconds (for dialogs that show it in place).
+export function recentError(ms = 6000) {
+  const e = state.lastError;
+  return e && Date.now() - e.at < ms ? e.message : null;
 }
 
 // Reconnect at once when the tab comes back or the network returns.

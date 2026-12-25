@@ -1,0 +1,178 @@
+// BuildDialog: build and sell offices (houses) and HQs (hotels) on your full colour sets, evenly, with the
+// cost of each step, the rent it brings, and how many offices and HQs the bank has left.
+// The rules match the engine: build evenly, the whole set unmortgaged, 4 offices become an HQ (the 4 go
+// back to the bank), selling returns half the cost, an HQ can be broken up only if the bank has 4 offices.
+//
+// Show it when: the player opens Build (allowed on any turn, not during an auction).
+//
+// Props
+//   game, theme, you   room.game, shared/theme.js, your member id
+//   onAct(action)      sends {t:'act', action}. This dialog sends exactly:
+//                        { type: 'build', square }   one office (or the HQ) on that square
+//                        { type: 'sell', square }    sell one level back for half its cost
+//                      "Whole set" buttons send one build/sell per square, emptiest (or fullest) first, which
+//                      the server accepts in order because each one keeps the set even.
+//   error              latest server error text
+//   onClose()          close
+import Dialog, { ErrorNote, Levels } from './Dialog.jsx';
+import { Icon } from './icons.jsx';
+import {
+  HOTEL, buildProblem, groupSquares, money, ownsSet, playerOf, sellProblem, sellValue,
+} from './rules.js';
+
+// Whole-set step. Up: bring every square to the next even level (to the top level if the set is uneven,
+// else one higher). Down: the same towards the bottom. Simulated with the rule checks so the button is
+// only enabled when every message in the batch will be accepted. Returns { order, target, total } or { why }.
+function planSet(game, theme, pid, group, dir) {
+  const g = structuredClone({ props: game.props, bank: game.bank, players: game.players, phase: game.phase });
+  const squares = groupSquares(theme, group);
+  const levels = squares.map((i) => g.props[i].houses);
+  const even = levels.every((h) => h === levels[0]);
+  const target = dir > 0 ? (even ? levels[0] + 1 : Math.max(...levels)) : (even ? levels[0] - 1 : Math.min(...levels));
+  if (target > HOTEL) return { why: 'Every property in this set already has an HQ.' };
+  if (target < 0) return { why: 'There is nothing built in this set.' };
+  const order = [];
+  let total = 0;
+  const steps = squares.reduce((n, i) => n + Math.abs(target - g.props[i].houses), 0);
+  for (let k = 0; k < steps; k += 1) {
+    const left = squares.filter((i) => (dir > 0 ? g.props[i].houses < target : g.props[i].houses > target));
+    const i = left.sort((a, b) => (dir > 0 ? g.props[a].houses - g.props[b].houses : g.props[b].houses - g.props[a].houses))[0];
+    const why = dir > 0 ? buildProblem(g, theme, pid, i) : sellProblem(g, theme, pid, i);
+    if (why) return { why: why === 'Not enough cash.' ? 'Not enough cash for the whole set.' : why };
+    total += dir > 0 ? theme.squares[i].house : sellValue(theme.squares[i]);
+    const pr = g.props[i];
+    const sq = theme.squares[i];
+    const p = g.players.find((x) => x.id === pid);
+    if (dir > 0) { if (pr.houses === 4) { g.bank.houses += 4; g.bank.hotels -= 1; } else g.bank.houses -= 1; pr.houses += 1; p.cash -= sq.house; }
+    else { if (pr.houses === HOTEL) { g.bank.hotels += 1; g.bank.houses -= 4; } else g.bank.houses += 1; pr.houses -= 1; p.cash += sellValue(sq); }
+    order.push(i);
+  }
+  return { order, target, total };
+}
+const levelName = (n) => (n === HOTEL ? 'HQ' : `${n} office${n === 1 ? '' : 's'}`);
+
+export default function BuildDialog({ game, theme, you, onAct, error, onClose }) {
+  const me = playerOf(game, you);
+  const m = (n) => money(theme, n);
+  const groups = Object.keys(theme.groups).filter((g) => theme.squares.some((sq) => sq.type === 'property' && sq.group === g));
+  const full = groups.filter((g) => ownsSet(game, theme, you, g));
+  const partial = groups.filter((g) => !full.includes(g) && groupSquares(theme, g).some((i) => game.props[i].owner === you));
+  const auction = game.phase === 'auction';
+
+  return (
+    <Dialog title="Build offices" eyebrow="Your colour sets" icon="build" onClose={onClose} size="md">
+      <div className="fo-build-bank" aria-label="Bank supply">
+        <div><span className="fo-dlg-k">Your cash</span><span className="fo-dlg-v fo-num">{m(me ? me.cash : 0)}</span></div>
+        <div><span className="fo-dlg-k">Offices left</span><span className="fo-dlg-v fo-num" data-low={game.bank.houses <= 4 ? '' : undefined}>{game.bank.houses}</span></div>
+        <div><span className="fo-dlg-k">HQs left</span><span className="fo-dlg-v fo-num" data-low={game.bank.hotels <= 2 ? '' : undefined}>{game.bank.hotels}</span></div>
+      </div>
+      {auction && <p className="fo-dlg-note" role="status">Building is paused until the auction finishes.</p>}
+
+      {full.length === 0 && (
+        <div className="fo-dlg-empty">
+          <Icon name="build" size={28} />
+          <p><b>No full colour set yet.</b></p>
+          <p>Own every company in a colour set to build on it. Trading is the fastest way to finish a set.</p>
+        </div>
+      )}
+
+      {full.map((group) => {
+        const g = theme.groups[group];
+        const squares = groupSquares(theme, group);
+        const cost = theme.squares[squares[0]].house;
+        const up = planSet(game, theme, you, group, 1);
+        const down = planSet(game, theme, you, group, -1);
+        return (
+          <section key={group} className="fo-build-set" aria-labelledby={`fo-bs-${group}`} style={{ '--band': g.color }}>
+            <div className="fo-build-sethead">
+              <span className="fo-build-swatch" style={{ background: g.color }} aria-hidden="true" />
+              <h3 id={`fo-bs-${group}`} className="fo-build-setname">{g.name}</h3>
+              <span className="fo-build-cost">{m(cost)} per office · sells for {m(sellValue(theme.squares[squares[0]]))}</span>
+            </div>
+            <ul className="fo-build-rows">
+              {squares.map((i) => {
+                const sq = theme.squares[i];
+                const pr = game.props[i];
+                const b = buildProblem(game, theme, you, i);
+                const s = sellProblem(game, theme, you, i);
+                const nextRent = pr.houses < HOTEL ? sq.rent[pr.houses + 1] : null;
+                const rentNow = pr.houses > 0 ? sq.rent[pr.houses] : sq.rent[0] * 2;
+                const levelText = pr.houses === HOTEL ? 'HQ' : `${pr.houses} office${pr.houses === 1 ? '' : 's'}`;
+                return (
+                  <li key={i} className="fo-build-row">
+                    <div className="fo-build-prop">
+                      <span className="fo-build-name">{sq.name}{pr.mortgaged && <span className="fo-tag-mini">Mortgaged</span>}</span>
+                      <span className="fo-build-meta">
+                        <Levels houses={pr.houses} />
+                        <span className="fo-num">Rent {m(rentNow)}</span>
+                        {nextRent != null && <span className="fo-build-next fo-num">next {m(nextRent)}</span>}
+                      </span>
+                    </div>
+                    <div className="fo-build-btns">
+                      <button
+                        type="button"
+                        className="fo-iconbtn fo-build-step"
+                        disabled={!!s}
+                        title={s || `Sell one for ${m(sellValue(sq))}`}
+                        aria-label={`Sell an office on ${sq.name} for ${m(sellValue(sq))}${s ? `. Not now: ${s}` : ''}`}
+                        onClick={() => onAct({ type: 'sell', square: i })}
+                      >
+                        <Icon name="minus" size={18} />
+                      </button>
+                      <span className="fo-build-level fo-num" aria-label={`${sq.name}: ${levelText}`}>{pr.houses === HOTEL ? 'HQ' : pr.houses}</span>
+                      <button
+                        type="button"
+                        className="fo-iconbtn fo-build-step fo-build-plus"
+                        disabled={!!b}
+                        title={b || `Build for ${m(sq.house)}`}
+                        aria-label={`${pr.houses === 4 ? 'Build the HQ' : 'Build an office'} on ${sq.name} for ${m(sq.house)}${b ? `. Not now: ${b}` : ''}`}
+                        onClick={() => onAct({ type: 'build', square: i })}
+                      >
+                        <Icon name="plus" size={18} />
+                      </button>
+                    </div>
+                    {b && !s && pr.houses < HOTEL && <p className="fo-build-why">{b}</p>}
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="fo-build-setbtns">
+              {!down.why && (
+                <button type="button" className="fo-btn fo-btn-ghost fo-btn-sm" onClick={() => down.order.forEach((i) => onAct({ type: 'sell', square: i }))}>
+                  <Icon name="minus" size={16} />Sell all to {levelName(down.target)} (+{m(down.total)})
+                </button>
+              )}
+              <button type="button" className="fo-btn fo-btn-soft fo-btn-sm" disabled={!!up.why} aria-describedby={up.why ? `fo-bs-${group}-why` : undefined} onClick={() => up.order.forEach((i) => onAct({ type: 'build', square: i }))}>
+                <Icon name="plus" size={16} />{up.why ? 'Build the whole set' : `Build all to ${levelName(up.target)} (${m(up.total)})`}
+              </button>
+              {up.why && <p id={`fo-bs-${group}-why`} className="fo-build-setwhy">{up.why}</p>}
+            </div>
+          </section>
+        );
+      })}
+
+      {partial.length > 0 && (
+        <section className="fo-build-partial" aria-labelledby="fo-bs-partial">
+          <h3 id="fo-bs-partial" className="fo-dlg-subhead">Not complete yet</h3>
+          <ul className="fo-build-partial-list">
+            {partial.map((group) => {
+              const squares = groupSquares(theme, group);
+              const mine = squares.filter((i) => game.props[i].owner === you).length;
+              const color = theme.groups[group].color;
+              return (
+                <li key={group}>
+                  <span className="fo-build-pips" aria-hidden="true">
+                    {squares.map((i) => <span key={i} style={game.props[i].owner === you ? { background: color, borderColor: color } : { borderColor: color }} />)}
+                  </span>
+                  <span className="fo-truncate">{theme.groups[group].name}</span>
+                  <span className="fo-build-partial-n fo-num">{mine} of {squares.length}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      <ErrorNote message={error} />
+    </Dialog>
+  );
+}
