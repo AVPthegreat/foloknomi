@@ -8,3 +8,19 @@ v3: fixed the clipped bar at the top of the phone sheet (panel items no longer s
 CLIENT READY v3 18:24 UTC: serve client/dist
 v4 (18:54 UTC): every board name reads horizontally; company icons fetched once at build time into public/logos (monogram tile when a site blocks it); owned squares show the owner name + colour; centre headlines for buys, auction wins, rent, tax and others' cards (~2 s); laptop layout with the board in the middle (players + all events left; your cash, room, menu, actions and My money right); phone tabs Actions / Players / All events / My money (chat inside All events); auto end turn countdown with Wait (holdTurn) and an Auto end turn switch in the lobby; Faurus square uses the faurus.app icon with a warm ring.
 CLIENT READY v4 18:54 UTC: serve client/dist
+
+v5 IN PROGRESS (19:05 UTC). SERVER CHANGES THE CLIENT NEEDS (for the builder):
+1. Routes /, /r/:code, /u/:id, /leaderboard, /rules and any unknown path: already fine (serveStatic falls back to index.html for extensionless paths).
+2. Sign in with Google is blocked by the current HTML headers. Google's documented needs:
+   - content-security-policy: script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/;
+     connect-src 'self' ws: wss: https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style;
+     img-src 'self' data: https://lh3.googleusercontent.com (Google profile pictures; the client falls back to initials if blocked)
+   - referrer-policy on HTML: strict-origin-when-cross-origin (no-referrer breaks the Google button's origin check)
+   - no Cross-Origin-Opener-Policy, or same-origin-allow-popups (the client uses the popup flow)
+3. The API the client calls (adapt in client/src/api.js if PROTOCOL.md says otherwise):
+   GET /api/config -> { googleClientId }        POST /api/auth/google { credential } -> { user }  (sets an HttpOnly session cookie)
+   GET /api/me -> { user } | { user: null }      POST /api/auth/logout
+   GET /api/users/:id -> { user, stats: { games, wins, winRate, bestNetWorth }, games: [last 20: { code, endedAt, place, players, netWorth, won }] }
+   GET /api/leaderboard -> { rows: [{ user, games, wins, winRate, bestNetWorth }] }
+   user = { id, name, picture? }. The WebSocket reconnects after sign-in/out so the server can read the cookie on upgrade.
+CLIENT READY v5 19:30 UTC: serve client/dist (routes /, /r/:code, /u/:id, /leaderboard, /rules need index.html fallback: server v0.2.2+ has it; accounts per PROTOCOL.md v0.3.0)

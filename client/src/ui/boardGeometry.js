@@ -41,29 +41,39 @@ export function squareCenter(i) {
  * Where a token stands on square i: pushed toward the outer edge so the
  * colour band and the name stay visible (corners: the centre).
  */
-export function tokenPoint(i, outward = 0.38) {
+export function tokenPoint(i, inward = 1.0) {
+  // v5: tokens stand just inside the open centre, touching their square's inner edge, so the
+  // logo, the name and the price of the square stay readable.
   const n = ((i % SQUARE_COUNT) + SQUARE_COUNT) % SQUARE_COUNT;
   const c = squareCenter(n);
-  const d = outward / TRACK;
+  const d = inward / TRACK;
   switch (sideOf(n)) {
-    case 'bottom': return { x: c.x, y: c.y + d };
-    case 'top': return { x: c.x, y: c.y - d };
-    case 'left': return { x: c.x - d, y: c.y };
-    case 'right': return { x: c.x + d, y: c.y };
+    case 'bottom': return { x: c.x, y: c.y - d };
+    case 'top': return { x: c.x, y: c.y + d };
+    case 'left': return { x: c.x + d, y: c.y };
+    case 'right': return { x: c.x - d, y: c.y };
     default: {
-      // corners: the top outer corner of the square, clear of the centred icon and label
-      // corners: the upper middle of the square, so clusters stay inside the board on every corner
-      const k = (0.42 / TRACK);
-      const [sx, sy] = [0, -1];
-      return { x: c.x + sx * k, y: c.y + sy * k };
+      // corners: the inner corner of the square (towards the board's middle), clear of the centred icon and label
+      const k = 0.62 / TRACK;
+      return { x: c.x + Math.sign(0.5 - c.x) * k, y: c.y + Math.sign(0.5 - c.y) * k };
     }
   }
 }
 
 /** Small offsets so several tokens on one square do not cover each other. */
-export function clusterOffset(slot, count, isCorner) {
+export function clusterOffset(slot, count, isCorner, side) {
   if (count <= 1) return { ox: 0, oy: 0 };
-  const unit = (isCorner ? 0.32 : 0.2) / TRACK;
+  if (!isCorner && side && side !== 'corner') {
+    // along the inner edge, three to a row; further rows step into the open centre
+    const perRow = Math.min(3, count);
+    const along = ((slot % 3) - (perRow - 1) / 2) * (count === 2 ? 0.36 : 0.32) / TRACK;
+    const depth = Math.floor(slot / 3) * 0.46 / TRACK;
+    if (side === 'bottom') return { ox: along, oy: -depth };
+    if (side === 'top') return { ox: along, oy: depth };
+    if (side === 'left') return { ox: depth, oy: along };
+    return { ox: -depth, oy: along };
+  }
+  const unit = (isCorner ? 0.24 : 0.2) / TRACK;
   const pattern = [
     [-1, -1], [1, -1], [-1, 1], [1, 1],
     [0, -1.6], [0, 1.6], [-1.6, 0], [1.6, 0],

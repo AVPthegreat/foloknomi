@@ -1,4 +1,5 @@
 // Small shared pieces for the lobby screens: logo, avatar, spinner, colour helpers, money.
+import { FaurusMark } from '../logos/BrandLogo.jsx';
 import { Icon } from './icons.jsx';
 
 // shared/theme.js playerColors (seat i gets colour i in the game). Pass `colors` to override.
@@ -34,8 +35,9 @@ export function makeMoney(currency = '₹', locale = 'en-IN') {
 export function Logo({ size = 'md' }) {
   return (
     <span className={`fo-lb-logo fo-lb-logo-${size}`}>
-      <span className="fo-lb-logo-mark" aria-hidden="true"><span /><span /><span /><span /></span>
+      <span className="brand-mark" aria-hidden="true"><FaurusMark size={size === 'lg' ? 22 : 18} /></span>
       <span className="fo-lb-logo-word">Folonomy</span>
+      <span className="brand-by">by Faurus</span>
     </span>
   );
 }

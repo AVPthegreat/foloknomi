@@ -10,7 +10,7 @@ import fs from 'node:fs';
 const require = createRequire('/tmp/faurus-shots/node_modules/');
 const puppeteer = require('puppeteer-core');
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SHOTS = path.join(here, '..', 'shots');
+const SHOTS = process.env.SHOTS_DIR || path.join(here, '..', 'shots');
 fs.mkdirSync(SHOTS, { recursive: true });
 const BASE = process.argv[2] || 'http://127.0.0.1:8790';
 const TURNS = Number(process.argv[3] || 40);

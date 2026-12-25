@@ -1,6 +1,7 @@
-// Folonomy connection: one WebSocket to the server, the room snapshot it sends, and the saved
-// seat (code + token, same key as the plain client so a refresh or a switch keeps your seat).
-import { useSyncExternalStore } from 'react';
+// The game store: one WebSocket to the server feeds one zustand store (the room snapshot, you, the connection, errors).
+// Components read it with useNet(selector?) and send moves with send()/act(); nothing else talks to the socket.
+// The seat (code + token) is saved under the same key as the plain client, so a refresh or a switch keeps your seat.
+import { create } from 'zustand';
 
 const SESSION_KEY = 'folonomy:session';
 const NAME_KEY = 'folonomy:name';
@@ -27,7 +28,7 @@ export const saveName = (n) => { try { localStorage.setItem(NAME_KEY, n); } catc
 let ws = null;
 let retry = 0;
 let retryTimer = null;
-let state = {
+const initial = {
   status: 'connecting', // connecting | open | closed
   resuming: !!readSession(),
   room: null,
@@ -40,11 +41,10 @@ let state = {
   problem: null, // a {t:'kicked'} / {t:'resumeFailed'} / error that sends you back to the start screen
   attempt: 0, // reconnect attempts since the last good connection
 };
-const listeners = new Set();
-function set(patch) { state = { ...state, ...patch }; listeners.forEach((l) => l()); }
-const subscribe = (l) => { listeners.add(l); return () => listeners.delete(l); };
-const getState = () => state;
-export const useNet = () => useSyncExternalStore(subscribe, getState, getState);
+export const useGameStore = create(() => initial);
+const set = (patch) => useGameStore.setState(patch);
+const now = () => useGameStore.getState();
+export const useNet = (selector) => useGameStore(selector || ((s) => s));
 
 let toastId = 0;
 let errSeq = 0;
@@ -77,12 +77,12 @@ function connect() {
       writeSession({ code: msg.code, token: msg.token });
       set({ you: msg.you, resuming: false, pending: null, problem: null });
     } else if (msg.t === 'room') {
-      set({ room: msg, you: msg.you, resuming: false, clockSkew: (msg.serverNow || Date.now()) - Date.now(), received: state.received + 1 });
+      set({ room: msg, you: msg.you, resuming: false, clockSkew: (msg.serverNow || Date.now()) - Date.now(), received: now().received + 1 });
     } else if (msg.t === 'error') {
       errSeq += 1;
       const lastError = { id: errSeq, message: msg.message, at: Date.now() };
-      if (!state.room) set({ lastError, pending: null, problem: msg });
-      else if (!state.room.game) set({ lastError }); // the waiting room shows it in place
+      if (!now().room) set({ lastError, pending: null, problem: msg });
+      else if (!now().room.game) set({ lastError }); // the waiting room shows it in place
       else { set({ lastError }); toast(msg.message, 'error'); }
     } else if (msg.t === 'resumeFailed') {
       const had = readSession();
@@ -134,7 +134,7 @@ export const clearProblem = () => set({ problem: null, lastError: null });
 export function retryNow() { retry = 0; if (!ws || ws.readyState > 1) connect(); }
 // The error from the server in the last few seconds (for dialogs that show it in place).
 export function recentError(ms = 6000) {
-  const e = state.lastError;
+  const e = now().lastError;
   return e && Date.now() - e.at < ms ? e.message : null;
 }
 
@@ -146,3 +146,11 @@ if (typeof window !== 'undefined') {
 }
 
 export function start() { if (!ws) connect(); }
+// After sign-in or sign-out: open a fresh socket so the server reads the new session cookie (the seat resumes).
+export function reconnect() {
+  const old = ws;
+  ws = null;
+  try { if (old) { old.onclose = null; old.close(); } } catch { /* ignore */ }
+  retry = 0;
+  connect();
+}
