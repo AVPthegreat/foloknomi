@@ -13,11 +13,13 @@ import { botAction, botFallback, BOT_NAMES } from '../shared/bot.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '0.0.0.0';
-// Frontend: STATIC_DIR if set, else the React client build (client/dist), else dist/, else the plain lite/ client.
+// Frontend: STATIC_DIR if set; else the React client build in client/dist, but ONLY when the build marked
+// itself finished (client/dist/.folonomy-ready next to index.html); else the plain lite/ client.
 // The lite client is always reachable at /lite/ as a fallback.
 const pickStatic = () => {
   if (process.env.STATIC_DIR) return path.resolve(process.env.STATIC_DIR);
-  for (const d of ['client/dist', 'dist']) if (fs.existsSync(path.join(ROOT, d, 'index.html'))) return path.join(ROOT, d);
+  const react = path.join(ROOT, 'client', 'dist');
+  if (fs.existsSync(path.join(react, 'index.html')) && fs.existsSync(path.join(react, '.folonomy-ready'))) return react;
   return path.join(ROOT, 'lite');
 };
 const STATIC = pickStatic();
