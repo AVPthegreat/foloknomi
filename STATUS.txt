@@ -23,7 +23,7 @@ READY v0.2.1 2026-12-25 18:18 UTC (branch 'next' now also contains the UI team's
   After the restart: / serves the React client (client/dist has its ready marker), /lite/ is the plain fallback.
   Proof: 84 vitest; browser e2e (3 players, reconnect, auction, trade, chat, vs computers, typing while computers act) 0 page errors; server e2e (stand-in + restore after restart) all pass.
 
-READY v0.2.2 2026-12-25 18:37 UTC next=86f9999 (includes client v3 387d5d8). Note: the release folder named v022 holds my v0.2.1 (next=f1ceb23); this is newer.
+READY v0.2.2 2026-12-25 18:37 UTC next=86f9999 or later (later commits are docs only; includes client v3 387d5d8). Note: the release folder named v022 holds my v0.2.1 (next=f1ceb23); this is newer.
   QA fixes (war-room/folonomy-qa.md): F1 P0 a bad frame (invalid UTF-8 / over 16 KB) now closes only that socket, and uncaught errors are logged instead of killing the process;
   F3 /shared serves only engine.js, theme.js, bot.js, and any decoded '.'-segment path is refused (no .git or project files); F2 max 3 rooms per address (Cf-Connecting-Ip),
   one lobby per socket, empty lobbies deleted after 10 min, 40 sockets per address; F4 turn clock on by default (90 s), debt clock (90 s, then auto sell/mortgage, pay or bankrupt),
