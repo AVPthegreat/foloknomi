@@ -20,7 +20,7 @@ import { useState } from 'react';
 import Dialog, { ErrorNote, Levels } from './Dialog.jsx';
 import { Icon } from './icons.jsx';
 import {
-  HOTEL, money, mortgageProblem, mortgageValue, nameOf, ownedBySet, playerOf, raisableCash, sellProblem, sellValue,
+  HOTEL, money, mortgageProblem, mortgageValue, nameOf, ownedBySet, playerOf, raisableCash, sellGain, sellProblem,
 } from './rules.js';
 
 const REASONS = { rent: 'rent', tax: 'a tax square', card: 'a card', fine: 'the Notice Period fine', build: 'building' };
@@ -120,7 +120,7 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
               if (pr.houses > 0) {
                 btn = (
                   <button type="button" className="fo-btn fo-btn-soft fo-btn-sm" disabled={!!sellWhy} onClick={() => onAct({ type: 'sell', square: i })}>
-                    {pr.houses === HOTEL ? 'Sell HQ' : 'Sell office'} +{m(sellValue(sq))}<span className="fo-sr"> on {sq.name}</span>
+                    {pr.houses === HOTEL ? 'Sell HQ' : 'Sell office'} +{m(sellGain(game, theme, you, i))}<span className="fo-sr"> on {sq.name}</span>
                   </button>
                 );
                 if (sellWhy) note = sellWhy;

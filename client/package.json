@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "vite build && node scripts/mark-ready.mjs",
     "preview": "vite preview",
-    "play": "timeout 240 node scripts/play3.mjs"
+    "play": "timeout 240 node scripts/play3.mjs",
+    "selftest": "timeout 60 node scripts/rules.selftest.mjs"
   },
   "dependencies": {
     "@fontsource-variable/mona-sans": "6.0.0",

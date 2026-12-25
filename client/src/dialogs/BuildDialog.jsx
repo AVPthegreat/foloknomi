@@ -16,15 +16,17 @@
 //   onClose()          close
 import Dialog, { ErrorNote, Levels } from './Dialog.jsx';
 import { Icon } from './icons.jsx';
+import { words } from '../words.js';
 import {
-  HOTEL, buildProblem, groupSquares, money, ownsSet, playerOf, sellProblem, sellValue,
+  HOTEL, buildProblem, dryRun, groupSquares, money, ownsSet, playerOf, sellGain, sellProblem, sellValue,
 } from './rules.js';
 
 // Whole-set step. Up: bring every square to the next even level (to the top level if the set is uneven,
-// else one higher). Down: the same towards the bottom. Simulated with the rule checks so the button is
-// only enabled when every message in the batch will be accepted. Returns { order, target, total } or { why }.
-function planSet(game, theme, pid, group, dir) {
-  const g = structuredClone({ props: game.props, bank: game.bank, players: game.players, phase: game.phase });
+// else one higher). Down: the same towards the bottom. Each step is run through the server's engine on a copy
+// (dryRun), so the button is only enabled when every message in the batch will be accepted and the total is
+// exactly what the server will charge or pay. Returns { order, target, total } or { why }.
+export function planSet(game, theme, pid, group, dir) {
+  let g = game;
   const squares = groupSquares(theme, group);
   const levels = squares.map((i) => g.props[i].houses);
   const even = levels.every((h) => h === levels[0]);
@@ -36,15 +38,14 @@ function planSet(game, theme, pid, group, dir) {
   const steps = squares.reduce((n, i) => n + Math.abs(target - g.props[i].houses), 0);
   for (let k = 0; k < steps; k += 1) {
     const left = squares.filter((i) => (dir > 0 ? g.props[i].houses < target : g.props[i].houses > target));
+    if (!left.length) break; // an HQ the bank bought back as several levels can finish the step early
     const i = left.sort((a, b) => (dir > 0 ? g.props[a].houses - g.props[b].houses : g.props[b].houses - g.props[a].houses))[0];
     const why = dir > 0 ? buildProblem(g, theme, pid, i) : sellProblem(g, theme, pid, i);
     if (why) return { why: why === 'Not enough cash.' ? 'Not enough cash for the whole set.' : why };
-    total += dir > 0 ? theme.squares[i].house : sellValue(theme.squares[i]);
-    const pr = g.props[i];
-    const sq = theme.squares[i];
-    const p = g.players.find((x) => x.id === pid);
-    if (dir > 0) { if (pr.houses === 4) { g.bank.houses += 4; g.bank.hotels -= 1; } else g.bank.houses -= 1; pr.houses += 1; p.cash -= sq.house; }
-    else { if (pr.houses === HOTEL) { g.bank.hotels += 1; g.bank.houses -= 4; } else g.bank.houses += 1; pr.houses -= 1; p.cash += sellValue(sq); }
+    const r = dryRun(g, theme, pid, { type: dir > 0 ? 'build' : 'sell', square: i });
+    if (r.error) return { why: words(r.error) };
+    total += Math.abs(r.cash);
+    g = r.state;
     order.push(i);
   }
   return { order, target, total };
@@ -113,8 +114,8 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
                         type="button"
                         className="fo-iconbtn fo-build-step"
                         disabled={!!s}
-                        title={s || `Sell one for ${m(sellValue(sq))}`}
-                        aria-label={`Sell an office on ${sq.name} for ${m(sellValue(sq))}${s ? `. Not now: ${s}` : ''}`}
+                        title={s || `Sell one for ${m(sellGain(game, theme, you, i))}`}
+                        aria-label={`Sell ${pr.houses === HOTEL ? 'the HQ' : 'an office'} on ${sq.name} for ${m(sellGain(game, theme, you, i))}${s ? `. Not now: ${s}` : ''}`}
                         onClick={() => onAct({ type: 'sell', square: i })}
                       >
                         <Icon name="minus" size={18} />

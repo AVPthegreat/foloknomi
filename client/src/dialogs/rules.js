@@ -1,10 +1,13 @@
-// Read-only helpers for the Folonomy dialogs: money, colours, and a MIRROR of the rule checks in
-// folonomy/shared/engine.js (rent, mortgage values, build/sell/mortgage problems). The server is the only
-// authority: these are here only so a dialog can grey out a button and say why before the player taps it.
-// If engine.js changes a rule, change it here too (rules.selftest.mjs compares the two on random states).
+// Read-only helpers for the Folonomy dialogs: money, colours, grouping. Every rule (rent, mortgage values and
+// interest, build/sell/mortgage checks, net worth) is the server's own engine, through ../rules/live.js; nothing
+// here re-implements one. Reasons are reworded for players with words() (offices/HQs).
+// scripts/rules.selftest.mjs checks this file against the current shared/engine.js.
 //
 // Every function takes the protocol's game state (room.game from a {t:'room'} snapshot) and the theme
 // (shared/theme.js). Nothing here mutates its inputs.
+
+import * as L from '../rules/live.js';
+import { words } from '../words.js';
 
 export const BANK_HOUSES = 32;
 export const BANK_HOTELS = 12;
@@ -53,97 +56,35 @@ export function setNameOf(theme, sq) {
 // A stable key for "the set this square belongs to" (stations and utilities are sets too).
 export const setKeyOf = (sq) => (sq.group ? sq.group : sq.type);
 
-// ---------- rules mirror (keep in step with shared/engine.js) ----------
-export function groupSquares(theme, group) {
-  const out = [];
-  theme.squares.forEach((sq, i) => { if (sq.group === group) out.push(i); });
-  return out;
-}
-export function ownsSet(game, theme, pid, group) {
-  return groupSquares(theme, group).every((i) => game.props[i] && game.props[i].owner === pid);
-}
+// ---------- rules: the engine's, through live bindings ----------
+export const groupSquares = (theme, group) => L.groupSquares(theme, group);
+export const ownsSet = (game, theme, pid, group) => L.ownsSet(game, theme, pid, group);
 export function countOwned(game, theme, pid, type) {
   let n = 0;
   theme.squares.forEach((sq, i) => { if (sq.type === type && game.props[i] && game.props[i].owner === pid) n += 1; });
   return n;
 }
-export function rentFor(game, theme, idx, diceTotal = 7) {
-  const sq = theme.squares[idx];
-  const pr = game.props[idx];
-  if (!pr || pr.owner === null || pr.mortgaged) return 0;
-  if (sq.type === 'property') {
-    if (pr.houses > 0) return sq.rent[pr.houses];
-    return ownsSet(game, theme, pr.owner, sq.group) ? sq.rent[0] * 2 : sq.rent[0];
-  }
-  if (sq.type === 'station') return 25 * 2 ** (countOwned(game, theme, pr.owner, 'station') - 1);
-  if (sq.type === 'utility') return diceTotal * (countOwned(game, theme, pr.owner, 'utility') >= 2 ? 10 : 4);
-  return 0;
+export const rentFor = (game, theme, idx, diceTotal = 7) => L.rentFor(game, theme, idx, diceTotal);
+export const mortgageValue = (sq) => L.mortgageValue(sq);
+export const unmortgageCost = (sq) => L.unmortgageCost(sq);
+export const mortgageInterest = (sq) => L.mortgageInterest(sq);
+export const sellValue = (sq) => Math.floor(sq.house / 2); // one office level back to the bank
+// What selling one step on this square pays right now, as the engine would pay it (an HQ sold while the bank is
+// short of offices is bought back as several levels). Falls back to one level when the sale is not allowed.
+export function sellGain(game, theme, pid, idx) {
+  const r = L.dryRun(game, theme, pid, { type: 'sell', square: idx });
+  return r.error ? sellValue(theme.squares[idx]) : r.cash;
 }
-export const mortgageValue = (sq) => Math.floor(sq.price / 2);
-export const unmortgageCost = (sq) => Math.ceil(mortgageValue(sq) * 1.1);
-export const mortgageInterest = (sq) => unmortgageCost(sq) - mortgageValue(sq);
-export const sellValue = (sq) => Math.floor(sq.house / 2);
+export const dryRun = (game, theme, pid, action) => L.dryRun(game, theme, pid, action);
 
-export function netWorth(game, theme, pid) {
-  const p = playerOf(game, pid);
-  if (!p) return 0;
-  let w = p.cash;
-  theme.squares.forEach((sq, i) => {
-    const pr = game.props[i];
-    if (!pr || pr.owner !== pid) return;
-    w += pr.mortgaged ? 0 : mortgageValue(sq);
-    if (pr.houses) w += Math.floor((pr.houses * sq.house) / 2);
-  });
-  return w;
-}
+export const netWorth = (game, theme, pid) => (playerOf(game, pid) ? L.netWorth(game, theme, pid) : 0);
 
-export function buildProblem(game, theme, pid, idx) {
-  const sq = theme.squares[idx];
-  const pr = game.props[idx];
-  if (game.phase === 'auction') return 'Wait for the auction to finish.';
-  if (!sq || sq.type !== 'property') return 'Only company squares can have offices.';
-  if (pr.owner !== pid) return 'You do not own this.';
-  if (!ownsSet(game, theme, pid, sq.group)) return 'You need the whole colour set first.';
-  const set = groupSquares(theme, sq.group);
-  if (set.some((i) => game.props[i].mortgaged)) return 'Unmortgage every property in the set first.';
-  if (pr.houses >= HOTEL) return 'This already has an HQ.';
-  const min = Math.min(...set.map((i) => game.props[i].houses));
-  if (pr.houses > min) return 'Build evenly: add to the emptier companies in this set first.';
-  if (pr.houses === 4 && game.bank.hotels < 1) return 'The bank has no HQs left (all 12 are on the board). Wait until someone sells one.';
-  if (pr.houses < 4 && game.bank.houses < 1) return 'The bank has no offices left (all 32 are on the board). Wait until someone sells or upgrades to an HQ.';
-  if (playerOf(game, pid).cash < sq.house) return 'Not enough cash.';
-  return null;
-}
-export function sellProblem(game, theme, pid, idx) {
-  const sq = theme.squares[idx];
-  const pr = game.props[idx];
-  if (game.phase === 'auction') return 'Wait for the auction to finish.';
-  if (!sq || sq.type !== 'property' || pr.owner !== pid) return 'You do not own this.';
-  if (pr.houses === 0) return 'There is nothing built here.';
-  const set = groupSquares(theme, sq.group);
-  const max = Math.max(...set.map((i) => game.props[i].houses));
-  if (pr.houses < max) return 'Sell evenly: sell from the fuller properties in this set first.';
-  if (pr.houses === HOTEL && game.bank.houses < 4) return `The bank has only ${game.bank.houses} offices, so this HQ cannot be broken up yet (it needs 4).`;
-  return null;
-}
-export function mortgageProblem(game, theme, pid, idx) {
-  const sq = theme.squares[idx];
-  const pr = game.props[idx];
-  if (game.phase === 'auction') return 'Wait for the auction to finish.';
-  if (!pr || pr.owner !== pid) return 'You do not own this.';
-  if (pr.mortgaged) return 'Already mortgaged.';
-  if (sq.type === 'property' && groupSquares(theme, sq.group).some((i) => game.props[i].houses > 0)) return 'Sell the offices in this set first.';
-  return null;
-}
-export function unmortgageProblem(game, theme, pid, idx) {
-  const sq = theme.squares[idx];
-  const pr = game.props[idx];
-  if (game.phase === 'auction') return 'Wait for the auction to finish.';
-  if (!pr || pr.owner !== pid) return 'You do not own this.';
-  if (!pr.mortgaged) return 'It is not mortgaged.';
-  if (playerOf(game, pid).cash < unmortgageCost(sq)) return 'Not enough cash.';
-  return null;
-}
+// The engine refuses any of these while an auction runs; the dialogs say so first.
+const waitAuction = (game) => (game.phase === 'auction' ? 'Wait for the auction to finish.' : null);
+export const buildProblem = (game, theme, pid, idx) => waitAuction(game) || words(L.buildProblem(game, theme, pid, idx));
+export const sellProblem = (game, theme, pid, idx) => waitAuction(game) || words(L.sellProblem(game, theme, pid, idx));
+export const mortgageProblem = (game, theme, pid, idx) => waitAuction(game) || words(L.mortgageProblem(game, theme, pid, idx));
+export const unmortgageProblem = (game, theme, pid, idx) => waitAuction(game) || words(L.unmortgageProblem(game, theme, pid, idx));
 // Why a property cannot go into a trade (null = it can).
 export function tradeProblem(game, theme, idx) {
   const sq = theme.squares[idx];

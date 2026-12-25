@@ -1,6 +1,7 @@
 // Game view logic: pure functions from the server's game state to what the screen shows. No React, no sockets.
 // Components render what these return; the server stays the judge of every move.
 import { words, W } from '../words.js';
+import { sellGain } from '../dialogs/rules.js';
 import {
   THEME, money, netWorth, rentFor, JAIL_NAME, squareSummary, buildProblem, sellProblem, mortgageProblem, unmortgageProblem, mortgageValue, unmortgageCost,
 } from '../theme.js';
@@ -255,7 +256,7 @@ export function squareActions(g, i, you) {
   const items = [];
   if (sq.type === 'property') {
     items.push({ k: 'build', label: pr.houses === 4 ? `Build HQ ${money(sq.house)}` : `Build office ${money(sq.house)}`, why: words(buildProblem(g, THEME, you, i)) });
-    if (pr.houses) items.push({ k: 'sell', label: `Sell one +${money(Math.floor(sq.house / 2))}`, why: words(sellProblem(g, THEME, you, i)) });
+    if (pr.houses) items.push({ k: 'sell', label: `${pr.houses === 5 ? `Sell ${W.hq}` : 'Sell one'} +${money(sellGain(g, THEME, you, i))}`, why: words(sellProblem(g, THEME, you, i)) });
   }
   if (!pr.mortgaged) items.push({ k: 'mortgage', label: `Mortgage +${money(mortgageValue(sq))}`, why: words(mortgageProblem(g, THEME, you, i)) });
   else items.push({ k: 'unmortgage', label: `Lift mortgage ${money(unmortgageCost(sq))}`, why: words(unmortgageProblem(g, THEME, you, i)) });

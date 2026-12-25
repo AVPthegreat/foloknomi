@@ -1,15 +1,16 @@
-// Rules helpers come from the shared folder (pure functions). The theme (names, prices, currency, card texts)
+// The theme (names, prices, currency, card texts)
 // is loaded from the server at start (/api/theme) so the client always shows what the server plays;
 // the copy bundled at build time is only the fallback for an older server.
 import BUNDLED_THEME from '../../shared/theme.js';
 import { brandKey } from './logos/brands.js';
 import { words } from './words.js';
+// Rules (checks, rent, mortgage maths) are the server's own engine, loaded at start: see rules/live.js.
 import {
-  buildProblem, sellProblem, mortgageProblem, unmortgageProblem, rentFor, mortgageValue, unmortgageCost, netWorth, ownsSet, groupSquares,
-} from '../../shared/engine.js';
+  buildProblem, sellProblem, mortgageProblem, unmortgageProblem, rentFor, mortgageValue, unmortgageCost, mortgageInterest, netWorth, ownsSet, groupSquares,
+} from './rules/live.js';
 
 export {
-  buildProblem, sellProblem, mortgageProblem, unmortgageProblem, rentFor, mortgageValue, unmortgageCost, netWorth, ownsSet, groupSquares,
+  buildProblem, sellProblem, mortgageProblem, unmortgageProblem, rentFor, mortgageValue, unmortgageCost, mortgageInterest, netWorth, ownsSet, groupSquares,
 };
 
 export let THEME = BUNDLED_THEME;
