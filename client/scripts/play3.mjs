@@ -154,11 +154,37 @@ try {
   await shot(host, 'phone-end');
   await shot(guest, 'laptop-end');
 
+  // a spectator joins mid-game on a small phone
+  const ctxC = await browser.createBrowserContext();
+  const watcher = await ctxC.newPage();
+  watcher.on('pageerror', (e) => errors.push(`watcher: ${e.message}`));
+  await watcher.setViewport({ width: 360, height: 740, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await watcher.goto(`${BASE}/?room=${code}`, { waitUntil: 'networkidle0' });
+  await watcher.waitForSelector('input[autocomplete="nickname"]');
+  await watcher.type('input[autocomplete="nickname"]', 'Dev');
+  await watcher.click('button[type="submit"][value="watch"]');
+  await watcher.waitForSelector('.game', { timeout: 8000 });
+  await sleep(800);
+  await shot(watcher, 'phone360-spectator');
+
   // reconnect: reload the guest page and check the game comes back
   await guest.reload({ waitUntil: 'networkidle0' });
   await guest.waitForSelector('.game', { timeout: 8000 });
   console.log('reconnect ok');
   await shot(guest, 'laptop-after-reload');
+
+  // host ends the game from the menu -> winner screen -> play again -> back in the lobby
+  host.on('dialog', (d) => d.accept());
+  await host.evaluate(() => document.querySelector('button[aria-label="Game menu"]')?.click());
+  await sleep(400);
+  await shot(host, 'phone-menu');
+  await host.evaluate(() => [...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent.includes('End the game'))?.click());
+  await sleep(1200);
+  await shot(host, 'phone-winner');
+  await shot(guest, 'laptop-winner');
+  const [again] = await host.$$('xpath/.//button[contains(., "Play again")]');
+  if (again) { await again.click(); await host.waitForSelector('.fo-lb-code', { timeout: 8000 }); console.log('rematch ok'); await sleep(500); await shot(host, 'phone-rematch-lobby'); }
+  else errors.push('no Play again button');
 } catch (e) {
   console.log('FAILED', e.message);
   errors.push(e.message);

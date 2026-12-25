@@ -4,3 +4,5 @@ Tested: 3-player game (phone host + laptop guest + 1 computer) on a separate v0.
 CLIENT READY 18:14 UTC: serve client/dist
 v2: lobby screens (ui-lobby: Landing, WaitingRoom with Add computer, Reconnecting, RoomProblem) and game dialogs (ui-dialogs: Trade with counter-offers, Build, Mortgage, Debt, Auction, Winner with Play again) wired in; auction sheet opens for active bidders and closes after you drop out; 3-column Build / Mortgage / Trade with one-line hints. Re-tested 3-player game on :8790 (auctions, drop-outs, cards, reload-resume): no console errors.
 CLIENT READY v2 18:21 UTC: serve client/dist
+v3: fixed the clipped bar at the top of the phone sheet (panel items no longer shrink); the sheet header is now about you (your cash, animated, with +/- changes; turn clock; room code; menu) instead of repeating 'Your turn'; one winner screen at a time (Results / Play again in the board centre after closing it); 'ended early' wording; card shows who drew it. Re-tested on :8790: 3-player game, spectator on a 360px phone, reload-resume, End game, Play again back to the lobby: no console errors.
+CLIENT READY v3 18:24 UTC: serve client/dist

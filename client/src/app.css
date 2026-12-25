@@ -326,3 +326,13 @@ h1, h2, h3, p { margin: 0; }
 .side-players .fo-panel-title { display: block; }
 
 .centre .fo-dice { margin-top: 2px; }
+
+/* flex children of the scrolling panel must keep their size (overflow:hidden would let them shrink) */
+.side-scroll > * { flex-shrink: 0; }
+
+.turn-label { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fo-muted); }
+.turn-head[data-mine] .turn-label { color: var(--fo-accent); }
+.turn-money { font-size: 20px; font-weight: 800; line-height: 1.2; }
+.turn-money .fo-cash { font-size: 20px; }
+.turn-money .fo-cash-delta { right: auto; left: calc(100% + 8px); top: 4px; }
+.turn-watch { font-size: 16px; }

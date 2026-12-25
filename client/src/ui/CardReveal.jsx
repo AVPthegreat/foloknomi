@@ -11,7 +11,7 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { prefersReducedMotion } from './boardGeometry.js';
 
-export default function CardReveal({ open = true, deck = 'Pitch Deck', title, text, accent, onDismiss, dismissLabel = 'Got it', cardKey, autoFocus = true }) {
+export default function CardReveal({ open = true, deck = 'Pitch Deck', title, text, accent, onDismiss, dismissLabel = 'Got it', cardKey, autoFocus = true, byline }) {
   const flipRef = useRef(null);
   const wrapRef = useRef(null);
   const btnRef = useRef(null);
@@ -67,7 +67,7 @@ export default function CardReveal({ open = true, deck = 'Pitch Deck', title, te
           <span className="fo-card-back-name">{deck}</span>
         </div>
         <div className="fo-card-face fo-card-front">
-          <p className="fo-card-deck">{deck}</p>
+          <p className="fo-card-deck">{deck}{byline ? <span className="fo-card-by"> · {byline}</span> : null}</p>
           <h2 id={titleId} className="fo-card-title">{title}</h2>
           <p id={textId} className="fo-card-text">{text}</p>
           <button ref={btnRef} type="button" className="fo-btn fo-btn-primary fo-card-btn" onClick={() => onDismiss?.()}>
