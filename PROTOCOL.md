@@ -133,6 +133,11 @@ Cards: `{ title, text, kind, ... }`. Board order: index 0 = start corner, then c
 in the usual layout). v0.1 on :8787 still has the older placeholder theme with the same schema (no `title` on cards,
 no `rulesText`); v0.2 switches to the tech theme.
 
+## Host hand-over (v0.2)
+
+If the host has no open tab for 20 seconds, `hostId` moves to another online human player (a chat system line says so).
+A refresh within that time keeps the host. Show host-only controls by comparing `room.hostId` with `you` on every snapshot.
+
 ## Computer players (v0.2)
 
 Members with `bot: true` are played by the server with a 0.8 to 1.5 s pause per action (faster when no human is

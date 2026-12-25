@@ -17,7 +17,7 @@ let srv;
 function startServer() {
   srv = spawn(process.execPath, ['server/index.js'], {
     cwd: new URL('..', import.meta.url).pathname,
-    env: { ...process.env, PORT: String(PORT), STATE_DIR, BOT_MIN_MS: '50', BOT_MAX_MS: '80' },
+    env: { ...process.env, PORT: String(PORT), STATE_DIR, BOT_MIN_MS: '50', BOT_MAX_MS: '80', HOST_GRACE_MS: '400' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let errText = '';
@@ -100,6 +100,16 @@ try {
   await until(() => again.room || again.resumeFailed);
   checks.restoredAfterRestart = !!again.room && again.room.game && again.room.game.seq === seqBefore;
   checks.restoredMembers = again.room ? again.room.members.length : 0;
+  // Host leaves: after the grace period the other human becomes host.
+  const h2 = await client('H2');
+  send(h2, { t: 'create', name: 'H2' });
+  await until(() => h2.code);
+  const g2 = await client('G2');
+  send(g2, { t: 'join', name: 'G2', code: h2.code });
+  await until(() => g2.room && g2.room.members.length === 2);
+  h2.ws.close();
+  await until(() => g2.room.hostId === g2.you, 3000);
+  checks.hostHandedOver = g2.room.hostId === g2.you;
   checks.noServerErrors = true;
 } catch (e) {
   checks.exception = e.message;

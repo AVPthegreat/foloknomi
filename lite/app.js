@@ -63,6 +63,8 @@ function home() {
         <button type="submit" name="mode" value="watch" class="ghost">Watch</button>
       </div>
     </form>
+    <details class="card rules"><summary>How to play</summary><div class="rulestext">${esc(THEME.rulesText || '').replace(/\n/g, '<br>')}</div></details>
+    ${THEME.disclaimer ? `<p class="muted small disclaimer">${esc(THEME.disclaimer)}</p>` : ''}
   </main>`;
 }
 

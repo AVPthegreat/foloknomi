@@ -29,6 +29,7 @@ const ROOM_IDLE_MS = 6 * 60 * 60 * 1000;
 const BOT_MIN_MS = Number(process.env.BOT_MIN_MS || 800);
 const BOT_MAX_MS = Number(process.env.BOT_MAX_MS || 1500);
 const BOT_FAST_MS = Number(process.env.BOT_FAST_MS || 150);
+const HOST_GRACE_MS = Number(process.env.HOST_GRACE_MS || 20000);
 const MAX_ROOMS = 200;
 const MAX_SPECTATORS = 20;
 // Optional: STATE_DIR (a writable folder outside the app) keeps a snapshot of every room so a restart
@@ -278,6 +279,24 @@ function commit(room, next) {
   scheduleBots(room);
 }
 
+// If the host's last tab closes, host controls pass to another online human player (after a short grace
+// period, so a page refresh does not move the host).
+function handOverHostIfGone(room) {
+  const host = room.members.find((x) => x.id === room.hostId);
+  if (!host || host.sockets.size) return;
+  clearTimeout(room.hostTimer);
+  room.hostTimer = setTimeout(() => {
+    const h = room.members.find((x) => x.id === room.hostId);
+    if (h && h.sockets.size) return;
+    const next = room.members.find((x) => x.role === 'player' && !x.bot && x.sockets.size);
+    if (!next) return;
+    room.hostId = next.id;
+    addChat(room, null, `${h ? h.name : 'The host'} left, so ${next.name} is the host now.`, 'system');
+    broadcast(room);
+  }, HOST_GRACE_MS);
+  room.hostTimer.unref?.();
+}
+
 function send(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function err(ws, message) { send(ws, { t: 'error', message }); }
 
@@ -474,7 +493,10 @@ wss.on('connection', (ws) => {
   ws.on('close', () => {
     if (ws.member) {
       ws.member.sockets.delete(ws);
-      if (ws.room) broadcast(ws.room);
+      if (ws.room) {
+        handOverHostIfGone(ws.room);
+        broadcast(ws.room);
+      }
     }
   });
 });

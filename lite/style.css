@@ -114,3 +114,6 @@ em { font-style: normal; font-size: 12px; color: var(--muted); border: 1px solid
 .bidform label { margin: 0; flex: 1; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .bidform label.sr { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+.rules summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+.rulestext { font-size: 14px; line-height: 1.5; max-height: 50vh; overflow: auto; margin-top: 8px; }
+.disclaimer { color: #9fb1a5; }
