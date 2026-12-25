@@ -80,6 +80,8 @@ export function createGame({ players, settings = {}, theme, rng = Math.random })
     resume: null,
     debts: [],
     trades: [],
+    declined: [], // recent declined offers {from, to, key, turnNo}: lets computers avoid repeating them
+    turnNo: 0,
     jackpot: 0,
     winner: null,
     seq: 0,
@@ -188,6 +190,7 @@ function nextTurn(s, theme) {
     if (!s.players[i].bankrupt) break;
   }
   s.turn = i;
+  s.turnNo = (s.turnNo || 0) + 1;
   s.phase = 'roll';
   s.doubles = 0;
   s.rollAgain = false;
@@ -491,6 +494,10 @@ function sanitizeAssets(s, theme, pid, a = {}) {
   return { cash, props, cards };
 }
 
+export function tradeKey(t) {
+  return `${[...(t.give.props || [])].sort((x, y) => x - y).join(',')}|${[...(t.get.props || [])].sort((x, y) => x - y).join(',')}`;
+}
+
 function blockedByDebt(s) { return s.debts.length > 0; }
 
 // ---------- the one entry point ----------
@@ -750,6 +757,9 @@ function apply(s, pid, a, theme, rng) {
       if (a.type !== 'cancelTrade' && t.to !== p.id) fail('This offer is not for you.');
       if (a.type !== 'acceptTrade') {
         s.trades = s.trades.filter((x) => x.id !== t.id);
+        if (a.type === 'declineTrade') {
+          s.declined = (s.declined || []).concat({ from: t.from, to: t.to, key: tradeKey(t), turnNo: s.turnNo || 0 }).slice(-30);
+        }
         log(s, `${player(s, t.to).name} ${a.type === 'cancelTrade' ? 'sees the offer withdrawn' : 'declines the offer'}.`, 'trade');
         return;
       }
