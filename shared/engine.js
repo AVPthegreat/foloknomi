@@ -141,7 +141,9 @@ export function rentFor(s, theme, idx, diceTotal, opts = {}) {
 }
 
 export const mortgageValue = (sq) => Math.floor(sq.price / 2);
-export const unmortgageCost = (sq) => Math.ceil(mortgageValue(sq) * 1.1);
+// Integer maths on purpose: 200 * 1.1 is 220.00000000000003 in floating point, which would round up to 221.
+export const mortgageInterest = (sq) => Math.ceil(mortgageValue(sq) / 10);
+export const unmortgageCost = (sq) => mortgageValue(sq) + mortgageInterest(sq);
 
 export function netWorth(s, theme, pid) {
   const p = player(s, pid);
@@ -406,7 +408,7 @@ function goBankrupt(s, theme, pid) {
       s.props[i].owner = creditor.id;
       // Classic rule: the receiver of a mortgaged property pays 10% interest at once.
       if (s.props[i].mortgaged) {
-        const fee = unmortgageCost(theme.squares[i]) - mortgageValue(theme.squares[i]);
+        const fee = mortgageInterest(theme.squares[i]);
         if (creditor.cash >= fee) creditor.cash -= fee;
       }
     }
@@ -642,6 +644,17 @@ function apply(s, pid, a, theme, rng) {
       nextTurn(s, theme);
       return;
     }
+    case 'endEarly': {
+      if (!system) fail('Only the host can end the game early.');
+      const ranked = activePlayers(s).map((x) => ({ id: x.id, w: netWorth(s, theme, x.id) })).sort((x, y) => y.w - x.w);
+      s.phase = 'over';
+      s.winner = ranked[0].id;
+      s.auction = null; s.auctionQueue = []; s.debts = []; s.trades = [];
+      s.endedEarly = true;
+      fx(s, { kind: 'win', pid: ranked[0].id });
+      log(s, `The host ended the game. ${player(s, ranked[0].id).name} wins with a net worth of ${fmt(theme, ranked[0].w)}.`, 'good');
+      return;
+    }
     case 'timeout': {
       if (!system) fail('Only the room clock can time out a turn.');
       if (s.debts.length) return; // never auto-bankrupt anyone
@@ -746,7 +759,7 @@ function apply(s, pid, a, theme, rng) {
       const get = sanitizeAssets(s, theme, t.to, t.get);
       const A = player(s, t.from);
       const B = player(s, t.to);
-      const fee = (props) => props.reduce((n, i) => n + (s.props[i].mortgaged ? unmortgageCost(theme.squares[i]) - mortgageValue(theme.squares[i]) : 0), 0);
+      const fee = (props) => props.reduce((n, i) => n + (s.props[i].mortgaged ? mortgageInterest(theme.squares[i]) : 0), 0);
       const feeA = fee(get.props);
       const feeB = fee(give.props);
       if (A.cash - give.cash + get.cash < feeA) fail(`${A.name} cannot cover the 10% interest on mortgaged properties.`);
