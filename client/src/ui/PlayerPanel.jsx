@@ -41,7 +41,7 @@ function useCountUp(value, duration = 650) {
   return shown;
 }
 
-function Cash({ value, formatMoney }) {
+export function Cash({ value, formatMoney }) {
   const shown = useCountUp(value);
   // derived during render (safe under StrictMode's double effects)
   const [prev, setPrev] = useState(value);

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Board from './ui/Board.jsx';
 import Dice from './ui/Dice.jsx';
 import CardReveal from './ui/CardReveal.jsx';
-import PlayerPanel from './ui/PlayerPanel.jsx';
+import PlayerPanel, { Cash } from './ui/PlayerPanel.jsx';
 import { Icon } from './ui/icons.jsx';
 import { prefersReducedMotion } from './ui/boardGeometry.js';
 import { act, send, leaveRoom, toast, recentError } from './net.js';
@@ -139,10 +139,10 @@ export default function Game({ room, you, net }) {
     <Centre g={g} room={room} you={you} me={me} cur={cur} roll={roll} dieSize={dieSize} shownPos={shownPos} skew={net.clockSkew} />
   );
   let overlay = null;
-  if (over) overlay = <Winner g={g} room={room} you={you} />;
+  if (over) overlay = hidden.winner ? <Winner g={g} room={room} you={you} onResults={() => setHidden((h) => ({ ...h, winner: false }))} /> : null;
   else if (card) {
     overlay = (
-      <CardReveal open deck={`${THEME.decks[card.deck]?.name || 'Card'}${card.who ? ` · ${card.mine ? 'you drew' : card.who}` : ''}`}
+      <CardReveal open deck={THEME.decks[card.deck]?.name || 'Card'} byline={card.mine ? 'you drew this' : card.who ? `${card.who} drew this` : null}
         title={card.title} text={card.text} cardKey={card.key} autoFocus={card.mine}
         accent={card.deck === 'pivot' ? '#ffb86b' : '#7cc8ff'} onDismiss={() => setCard(null)} dismissLabel="Got it" />
     );
@@ -281,13 +281,24 @@ function TurnHeader({ g, room, you, me, cur, skew, onMenu }) {
   const left = deadline ? Math.max(0, Math.ceil((deadline - skew - now) / 1000)) : null;
   const latest = [...g.log].reverse().find((l) => l.kind !== 'turn') || null;
   const mine = me && cur.id === me.id && !over;
+  // About you: your cash (animated), the turn clock, the room code and the menu. Whose turn it is lives in the board centre.
+  const self = me || { name: room.members.find((m) => m.id === you)?.name || 'Watching', color: '#5b657d' };
   return (
-    <section className="turn-head" style={{ '--pc': cur.color }} data-mine={mine ? 'true' : undefined} aria-label="Turn">
+    <section className="turn-head" style={{ '--pc': me ? me.color : cur.color }} data-mine={mine ? 'true' : undefined} aria-label="You">
       <div className="turn-row">
-        <Avatar name={cur.name} color={cur.color} size={34} />
+        <Avatar name={self.name} color={self.color} size={34} />
         <div className="turn-id">
-          <p className="turn-title">{over ? 'Game over' : mine ? 'Your turn' : `${cur.name}'s turn`}</p>
-          {me ? <p className="turn-cash">You have <b className="fo-num">{money(me.cash)}</b>{me.bankrupt ? ' · out of the game' : ''}</p> : <p className="turn-cash">You are watching</p>}
+          {me ? (
+            <>
+              <p className="turn-label">{me.bankrupt ? 'You are out of the game' : over ? 'Final cash' : mine ? 'Your move · cash' : 'Your cash'}</p>
+              <p className="turn-money"><Cash value={me.cash} formatMoney={money} /></p>
+            </>
+          ) : (
+            <>
+              <p className="turn-label">You are watching</p>
+              <p className="turn-money turn-watch">{over ? 'Game over' : `${cur.name}'s turn`}</p>
+            </>
+          )}
         </div>
         {left != null && !over ? <span className="timer" data-low={left <= 10 ? 'true' : undefined} role="timer" aria-label={`${left} seconds left in this turn`}>{left}s</span> : null}
         <span className="room-chip" translate="no" aria-label={`Room ${room.code}`}>{room.code}</span>
@@ -554,7 +565,7 @@ function SquareActions({ g, i, you, me }) {
 }
 
 // ---------------- winner ----------------
-function Winner({ g, room, you }) {
+function Winner({ g, room, you, onResults }) {
   const w = g.players.find((p) => p.id === g.winner);
   const ranked = [...g.players].sort((a, b) => (b.bankrupt ? -1 : netWorth(g, THEME, b.id)) - (a.bankrupt ? -1 : netWorth(g, THEME, a.id)));
   const isHost = room.hostId === you;
@@ -574,8 +585,8 @@ function Winner({ g, room, you }) {
         ))}
       </ol>
       <div className="row2">
+        <button type="button" className="fo-btn ghost" onClick={onResults}>Results</button>
         {isHost ? <button type="button" className="fo-btn fo-btn-primary" onClick={() => send({ t: 'rematch' })}>Play again</button> : null}
-        <button type="button" className="fo-btn ghost" onClick={leaveRoom}>Leave</button>
       </div>
     </div>
   );
