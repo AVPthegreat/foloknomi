@@ -183,6 +183,7 @@ off, history of finished games still recorded with guest seats).
 | `ALLOW_GUESTS=1` | With accounts on, people who are not signed in may still take seats (today's guest play, for tunnel links that are not registered with Google). Without it, a seat needs a signed-in account; watching never does. |
 | `STATE_DIR` | The database is `$STATE_DIR/folonomy.db` (SQLite via Node's built-in `node:sqlite`, WAL files next to it). Without `STATE_DIR` the database lives in memory and is lost on restart. `DB_PATH` overrides the file. |
 | `COOKIE_SECURE=0` | Leave `Secure` off the session cookie. Only for plain-http LAN play; the default (Secure) is right behind https. |
+| `FOLONOMY_TEST_JWKS_URL` | Tests only: a fake Google key set. Honoured only for `http://127.0.0.1` or `http://localhost` URLs. |
 
 ### Signing in (browser)
 
@@ -193,6 +194,8 @@ off, history of finished games still recorded with guest seats).
 4. On 200 the server has set the session cookie (httpOnly, the page cannot read it). **Close and reopen the WebSocket** so the
    new socket carries the cookie, then `resume` (same device) or `join` (any device) as usual.
 5. Sign out: `POST /api/auth/logout`, then reopen the WebSocket. Also call `google.accounts.id.disableAutoSelect()`.
+
+The lite client (`/lite/`) does all of this (`lite/app.js`, `loadAccount` / `onCredential` / `signOut`): a working reference.
 
 The CSP on HTML pages allows `https://accounts.google.com/gsi/client` (script), `https://accounts.google.com/gsi/`
 (frame, style, connect) and `https://*.googleusercontent.com` (avatar images). `Referrer-Policy` is
@@ -225,7 +228,8 @@ Row     = Public & { games, wins, winRate, bestNetWorth }
 ```
 
 - `currentStreak`: wins in a row counting back from the player's latest finished game (0 if that one was not a win).
-- `winRate` list: only players with at least 3 finished games. `wins` list: ties broken by win rate. `bestNetWorth`: the best final net worth in any game.
+- `wins` list: players with at least one win, ties broken by win rate. `winRate` list: only players with at least 3 finished
+  games. `bestNetWorth`: the best final net worth in any game. Only signed-in seats count (guests and computers have no account).
 - Display names: 1 to 24 characters after cleaning (control characters and `< >` removed, spaces collapsed, trimmed);
   letters (any script), digits, spaces and `. _ - '` only; unique ignoring case. First sign-in uses the Google name
   (a number is added if taken; "Player" if there is none). Changing it does not rename a seat in a game already running.
@@ -245,7 +249,8 @@ Row     = Public & { games, wins, winRate, bestNetWorth }
   `reseat` for signed-in friends.
 - Watching (`join` with `spectator: true`) needs no account: anonymous watchers send `name`; signed-in watchers use their `displayName`.
 - `resume` with a token still works (same device). It is refused (`resumeFailed`) if the seat belongs to an account and a
-  different account is signed in on this socket.
+  different account is signed in on this socket. A seat taken as a guest becomes the account's when that device resumes it
+  signed in (unless the account already has a member in that room).
 - `reseat` (host) refuses to give a seat that belongs to one account to a spectator signed in as another.
 - Computers are unchanged.
 - Additions to messages: `joined.userId` (string|null); `room.members[].userId` (string|null) and `room.members[].picture`
