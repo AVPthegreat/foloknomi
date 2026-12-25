@@ -270,3 +270,52 @@ When `game.phase` becomes `'over'` (a last player standing, the host's `endGame`
 the game once (`games` + `game_players`; a restart or a repeated snapshot never records it twice). Places: 1 = the
 winner, then the players still in by net worth, then the bankrupt players, last out first. A computer seat has no
 user; a guest seat has no user; a seat a computer was standing in for counts for its human.
+
+## Resign, pause and save, end-game vote (v0.3.2)
+
+### Resign
+- `{ t: 'act', action: { type: 'resign' } }`: any player still in the game, at any time (your turn or not, during an
+  auction or a debt). Ask "Resign? You will be out of the game." first. The log says "X resigned.".
+- If you owe a PLAYER right now (`debts` has `from: you, to: <player>`), that player takes everything (cash, properties,
+  get-out cards, the 10% rule on mortgaged property), exactly like a bankruptcy to a player. Otherwise everything goes
+  to the bank: buildings back to the bank, properties auctioned one by one if auctions are on (else unowned).
+- If it was your turn, the turn moves on (after a running auction). If one player is left, they win (`phase: 'over'`).
+
+### Pause and save
+| `t` | Fields | Who | Notes |
+| --- | --- | --- | --- |
+| `pauseGame` | | host, game running | Freezes every clock (turn timer, auto end turn, debt clock, auction clock) and computer moves. Confirms an open pause request. |
+| `pauseRequest` | | a human player in the game | Asks the host to pause (system chat line; `room.pauseRequest`). One open request at a time; it lapses after 2 minutes. |
+| `pauseDismiss` | | host | Turns down the open pause request. |
+| `resumeGame` | | host, game paused | Clocks restart with their FULL time (a fresh turn clock, debt clock or auction clock). |
+
+- Snapshot: `room.paused: null | { at, by }` (by = member id) and `room.pauseRequest: null | { by, at }`. While paused all
+  deadlines (`turnDeadline`, `auctionDeadline`, `debtDeadline`, `autoEndAt`) are null.
+- While paused, `act`, `holdTurn` and `endVote` are refused ("The game is paused. The host can resume it.").
+  Chat, `resumeGame`, the host's `endGame`, `reseat` and rejoining still work.
+- **Saved games:** a room whose game has started (running or paused) is kept for **14 days** after its last activity
+  (any message in the room), also across server restarts. Finished games are kept 6 hours; lobbies with nobody online
+  still go after 10 minutes.
+- **Nobody here, nothing moves:** when no human is connected to a running game, its clocks stop (no automatic rolls or
+  debt settling while everyone is away) and start again, with full time, when someone reconnects. Computers still
+  finish their own moves.
+- `GET /api/me` `rooms[]` entries now also carry `paused: bool`, `players: [names in seat order]`, `lastActivity: ms`,
+  so Home can list "Your saved games" (`started && !over`, newest `lastActivity` first). Rejoin with `join { code }`.
+
+### End-game vote
+| `t` | Fields | Who | Notes |
+| --- | --- | --- | --- |
+| `endVote` | `vote: 'propose'` | a human player still in the game | Starts a vote (the proposer counts as yes). One vote at a time; a player who just had a vote fail waits 30 s before proposing again. |
+| `endVote` | `vote: 'yes' \| 'no'` | a human player still in the game | Answer the open vote. |
+
+- Snapshot: `room.endVote: null | { by, deadline, yes: [memberId], need: [memberId] }`. `need` = the human players
+  still in the game who are connected when it starts; computers (and stand-ins) count as yes. Someone in `need` who
+  disconnects no longer blocks it.
+- All of `need` say yes -> the game ends now, richest net worth wins (`game.endedEarly = true`, recorded like the host's
+  `endGame`). Any no, or 60 s without everyone answering -> cancelled (a system chat line says why). Pausing cancels it.
+- The host's direct `endGame` stays.
+
+### Building shortage
+The 32 houses / 12 hotels limit stays. `buildProblem` (and the refusal) now say: "The bank has no offices left (all 32
+are on the board). Wait until someone sells or upgrades to an HQ." and, for hotels, "The bank has no HQs left (all 12
+are on the board). Wait until someone sells one." The stock is in every snapshot as `game.bank: { houses, hotels }`.
