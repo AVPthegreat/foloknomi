@@ -26,14 +26,17 @@ Nothing from v0.1 was renamed or removed.
 | `resume` | `code`, `token` | anyone | Reconnect after a refresh. Reply: `joined` + `room`, or `resumeFailed` (forget the saved session). |
 | `leave` | | member | In the lobby: removes you (host passes to the next player). During a game: just disconnects this socket. |
 | `chat` | `text` (<= 240 chars) | member | Rate limited to 8 per 10 s. |
-| `settings` | `settings: { startingCash?, auctions?, jackpot?, turnTimer? }` | host, lobby only | Values are clamped: startingCash 500..10000, turnTimer 0 (off) or 15..300 seconds. |
+| `settings` | `settings: { startingCash?, auctions?, jackpot?, turnTimer?, autoEndTurn? }` | host, lobby only | Values are clamped: startingCash 500..10000, turnTimer 0 (off) or 15..300 seconds. **v0.2.2:** turnTimer defaults to 90. |
 | `start` | | host, lobby only | Needs 2..8 players (computers count). |
 | `kick` | `id` | host, lobby only | Remove a member (not yourself). |
 | `addBot` | `name?` | host, lobby only | **v0.2** Add a computer player (up to 8 players total). Default names: Byte, Kernel, Cache, Pixel, Router, Socket, Lambda. |
 | `removeBot` | `id` | host, lobby only | **v0.2** Remove a computer player. |
 | `takeOver` | `id` | host, game running | **v0.2** A computer plays for an OFFLINE human (`members[].standIn: true`, `bot: true`). That human gets the seat back automatically on `resume`. |
+| `removePlayer` | `id` | host, game running | **v0.2.2** Remove an ABSENT player (offline, or a computer standing in): their assets go back to the bank (auctioned if auctions are on). |
+| `reseat` | `player`, `spectator` | host, game running | **v0.2.2** A friend on a new device joins as a spectator; this gives them the absent player's seat. Their sockets get a new `joined` (`you` = the seat's id, `role: 'player'`, a token to save). |
 | `endGame` | | host, game running | **v0.2** End now; highest net worth wins (`game.endedEarly = true`). |
 | `rematch` | | host, game over | **v0.2** Back to the lobby with the same members and settings. |
+| `holdTurn` | | current player, while `autoEndAt` is set | **v0.2.2** "Wait": pushes `autoEndAt` back by 10 s, at most twice per turn. |
 | `act` | `action: {...}` | player in the game | A game action, see below. |
 
 ### Game actions (`{ t: 'act', action: { type, ... } }`)
@@ -80,6 +83,8 @@ Errors never change state: you get `{ t: 'error', message }` with a plain senten
   chat: [{ seq, from: memberId|null (null = system line), text, kind: 'chat'|'system', at }],
   turnDeadline: ms epoch | null,     // turn timer; compare with serverNow for clock skew
   auctionDeadline: ms epoch | null,  // an auction closes to the top bid at this time (12 s after the last bid)
+  autoEndAt: ms epoch | null,        // v0.2.2: the current human's turn ends by itself at this time (show "Turn ends in 3…" + Wait)
+  debtDeadline: ms epoch | null,     // v0.2.2: if debts[0].from does nothing until then, the server sells/mortgages for them, then pays or declares bankruptcy
   fx: [ ...events since the previous snapshot, oldest first ],   // for animation only, see below
   game: null | {
     phase: 'roll' | 'buy' | 'auction' | 'end' | 'over',
@@ -132,6 +137,27 @@ Square types: `start`, `property` (`group, price, rent[6], house`), `station` (`
 Cards: `{ title, text, kind, ... }`. Board order: index 0 = start corner, then clockwise (bottom row right to left
 in the usual layout). v0.1 on :8787 still has the older placeholder theme with the same schema (no `title` on cards,
 no `rulesText`); v0.2 switches to the tech theme.
+
+## Auto end turn (v0.2.2)
+
+Room setting `autoEndTurn` (default on). When a human player's move is fully resolved (`phase === 'end'`: bought or
+auctioned, rent/tax paid, card done, no double to roll again, no open debt), the server sets `autoEndAt` = now + 3 s
+and then ends the turn itself. During the grace the player may still build, sell, mortgage, unmortgage or trade; the
+first such action restarts the 3 s once. `{t:'holdTurn'}` adds 10 s, at most twice. "End turn" still works at any
+time. Computers (and stand-ins) end their own turns and never get `autoEndAt`.
+
+## Absent players (v0.2.2)
+
+- The turn clock is on by default (90 s); when it runs out the server rolls, declines (auction) or ends the turn. It restarts after every roll, so a double's second roll gets a full clock.
+- Debt clock: 90 s, then the debt is settled automatically (a system chat line says so).
+- A human player who has been offline for 45 s while others are online gets a computer stand-in (`standIn: true`, chat line). They take the seat back just by reopening the page (`resume`).
+- The host can also `takeOver` (stand-in at once), `removePlayer`, or `reseat` a friend who comes back on a new device.
+
+## Limits (v0.2.2)
+
+- At most 3 open rooms per address (the tunnel's `Cf-Connecting-Ip`). Creating a room from a socket that is alone in its own lobby replaces that lobby. Lobbies with nobody online are deleted after 10 minutes.
+- At most 40 sockets per address. Bad frames (invalid UTF-8, over 16 KB) close only that socket.
+- Static files: only `/shared/engine.js`, `/shared/theme.js`, `/shared/bot.js` from `shared/`; any path with a segment starting with `.` (after decoding) is refused.
 
 ## Host hand-over (v0.2)
 
