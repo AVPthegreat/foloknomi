@@ -1,10 +1,10 @@
-# Folonomy wire protocol (v0.2)
+# Folonomy wire protocol (v0.3)
 
 The server owns the game. A client only renders snapshots and sends intents; every intent is checked again on the
 server. One WebSocket per tab: `ws(s)://<host>/ws` (same host and port as the page). Messages are JSON objects with
 a `t` (type) field. Max message size 16 KB; about 10 messages per second per socket (burst 20), more gets an `error`.
 
-Versions: v0.1 is what is live on :8787. v0.2 (branch `next`, test server on :8788) adds the items marked **v0.2**.
+Versions: v0.1 was the first live build. v0.2.x adds the items marked **v0.2**; v0.3.0 (branch `next`) adds accounts, see "Accounts (v0.3.0)" at the end.
 Nothing from v0.1 was renamed or removed.
 
 ## HTTP
@@ -168,3 +168,94 @@ A refresh within that time keeps the host. Show host-only controls by comparing 
 
 Members with `bot: true` are played by the server with a 0.8 to 1.5 s pause per action (faster when no human is
 left). They roll, buy, bid, build, raise money, answer trades and never stall a turn. They show `online: true`.
+
+## Accounts (v0.3.0)
+
+Sign in with Google, game history, profiles and a leaderboard. Everything here is **additive**: with no
+`GOOGLE_CLIENT_ID` the server behaves exactly as v0.2.x (guest play), and the REST endpoints still answer (accounts
+off, history of finished games still recorded with guest seats).
+
+### Server switches (env)
+
+| Env | Effect |
+| --- | --- |
+| `GOOGLE_CLIENT_ID` | The OAuth **web** client id (public, not a secret). Set = accounts on. There is **no client secret**: the server verifies Google's ID token itself. The page's origin must be listed under "Authorized JavaScript origins" for this client id in Google Cloud. |
+| `ALLOW_GUESTS=1` | With accounts on, people who are not signed in may still take seats (today's guest play, for tunnel links that are not registered with Google). Without it, a seat needs a signed-in account; watching never does. |
+| `STATE_DIR` | The database is `$STATE_DIR/folonomy.db` (SQLite via Node's built-in `node:sqlite`, WAL files next to it). Without `STATE_DIR` the database lives in memory and is lost on restart. `DB_PATH` overrides the file. |
+| `COOKIE_SECURE=0` | Leave `Secure` off the session cookie. Only for plain-http LAN play; the default (Secure) is right behind https. |
+
+### Signing in (browser)
+
+1. `GET /api/auth/config` (or `GET /api/me`) -> `googleClientId`. If `accounts` is false, hide sign-in entirely.
+2. Load `https://accounts.google.com/gsi/client` and use the **ID-token** flow: `google.accounts.id.initialize({ client_id, callback })`
+   then `google.accounts.id.renderButton(el, {...})` (and optionally `prompt()` for One Tap). No OAuth popup with scopes, no access token.
+3. In the callback: `POST /api/auth/google` with JSON `{ "credential": response.credential }`.
+4. On 200 the server has set the session cookie (httpOnly, the page cannot read it). **Close and reopen the WebSocket** so the
+   new socket carries the cookie, then `resume` (same device) or `join` (any device) as usual.
+5. Sign out: `POST /api/auth/logout`, then reopen the WebSocket. Also call `google.accounts.id.disableAutoSelect()`.
+
+The CSP on HTML pages allows `https://accounts.google.com/gsi/client` (script), `https://accounts.google.com/gsi/`
+(frame, style, connect) and `https://*.googleusercontent.com` (avatar images). `Referrer-Policy` is
+`strict-origin-when-cross-origin` (Google's button needs the origin; paths never leave the site).
+
+### REST endpoints
+
+All JSON, `cache-control: no-store`. Errors: `{ "error": "<plain sentence to show>" }` with the status below.
+State-changing calls (POST, PATCH) must send `content-type: application/json`; a request whose `Origin` names a
+different host is refused (403). Bodies over 8 KB get 413. Times are ms since the epoch.
+
+| Method + path | Body | 200 reply | Other replies |
+| --- | --- | --- | --- |
+| `GET /api/auth/config` | | `{ accounts: bool, guests: bool, googleClientId: string\|null }` | |
+| `POST /api/auth/google` | `{ credential }` (the ID token, <= 4096 chars) | `{ user: Me }` and `Set-Cookie: folonomy_session=...; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000` (30 days) | 400 missing/oversized credential; 401 token refused (wrong audience or issuer, expired, bad signature, email not verified...); 404 accounts are off; 415 not JSON; 429 too many tries (20 per 10 min per address); 503 Google's keys could not be fetched |
+| `POST /api/auth/logout` | `{}` | `{ ok: true }`, deletes the session and clears the cookie | 415, 403 |
+| `GET /api/me` | | `{ user: Me\|null, rooms: [{ code, role: 'player'\|'spectator', started: bool, over: bool }], accounts, guests, googleClientId }` (`rooms`: open rooms where this account has a seat, so a new phone can rejoin without typing the code) | |
+| `PATCH /api/me` | `{ display_name }` (`displayName` also accepted) | `{ user: Me }` | 400 empty, too long or bad characters; 401 not signed in; 409 the name is taken; 429 (20 per 10 min) |
+| `GET /api/profile/:id` | | `Profile` | 404 no such player |
+| `GET /api/leaderboard` | | `{ wins: [Row], winRate: [Row], bestNetWorth: [Row] }`, top 20 each | |
+
+```
+Me      = { id, displayName, name /* Google name */, picture: url|null, email, createdAt }   // only ever sent to its owner
+Public  = { id, displayName, picture: url|null }
+Profile = { user: Public & { memberSince },
+            stats: { games, wins, winRate /* 0..1, 0 with no games */, bestNetWorth, currentStreak },
+            recent: [{ gameId, roomCode, endedAt, endedEarly: bool, seats /* players in that game */, place /* 1 = won */,
+                       netWorth /* final, 0 if bankrupt */, bankrupt: bool, won: bool }] }   // newest first, at most 20
+Row     = Public & { games, wins, winRate, bestNetWorth }
+```
+
+- `currentStreak`: wins in a row counting back from the player's latest finished game (0 if that one was not a win).
+- `winRate` list: only players with at least 3 finished games. `wins` list: ties broken by win rate. `bestNetWorth`: the best final net worth in any game.
+- Display names: 1 to 24 characters after cleaning (control characters and `< >` removed, spaces collapsed, trimmed);
+  letters (any script), digits, spaces and `. _ - '` only; unique ignoring case. First sign-in uses the Google name
+  (a number is added if taken; "Player" if there is none). Changing it does not rename a seat in a game already running.
+- Email addresses never appear in other people's views, in game data, or in logs.
+
+### WebSocket and accounts
+
+- The server reads the session cookie when the WebSocket opens (only when the socket's `Origin` is this site) and
+  re-checks the session at every `create`/`join`. After signing in or out, reconnect the socket.
+- `create` and `join` (as a player): when accounts are on and `ALLOW_GUESTS` is not set, a socket without a signed-in
+  account gets `{ t: 'error', code: 'signin', message }`. For a signed-in account the seat name is its `displayName`
+  (the `name` field is ignored).
+- **Rejoin by account, from any device:** a signed-in `join` to a room where this account already has a member
+  (player or spectator) attaches this socket to that member (`joined` with the same `you` and the member's `token`),
+  even after the game started. A computer standing in for that seat steps aside. If the account is a spectator in a
+  lobby and asks to play (`spectator` not set), it becomes a player when there is room. This replaces the host's
+  `reseat` for signed-in friends.
+- Watching (`join` with `spectator: true`) needs no account: anonymous watchers send `name`; signed-in watchers use their `displayName`.
+- `resume` with a token still works (same device). It is refused (`resumeFailed`) if the seat belongs to an account and a
+  different account is signed in on this socket.
+- `reseat` (host) refuses to give a seat that belongs to one account to a spectator signed in as another.
+- Computers are unchanged.
+- Additions to messages: `joined.userId` (string|null); `room.members[].userId` (string|null) and `room.members[].picture`
+  (url, signed-in members only); `room.gameId` (string|null, id of the game in progress or just finished, matches
+  `Profile.recent[].gameId`); `error.code` (optional: `'signin'`, `'nameTaken'`); `game.players[].outNo` (order of
+  going bankrupt: 1 = first out; absent while still in).
+
+### Game history
+
+When `game.phase` becomes `'over'` (a last player standing, the host's `endGame`, or everyone out) the server records
+the game once (`games` + `game_players`; a restart or a repeated snapshot never records it twice). Places: 1 = the
+winner, then the players still in by net worth, then the bankrupt players, last out first. A computer seat has no
+user; a guest seat has no user; a seat a computer was standing in for counts for its human.
