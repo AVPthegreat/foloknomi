@@ -117,3 +117,10 @@ em { font-style: normal; font-size: 12px; color: var(--muted); border: 1px solid
 .rules summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .rulestext { font-size: 14px; line-height: 1.5; max-height: 50vh; overflow: auto; margin-top: 8px; }
 .disclaimer { color: #9fb1a5; }
+/* accounts (v0.3.0) */
+.acct { max-width: 440px; margin: 16px auto 0; padding: 0 16px; }
+.acctcard { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--ink); }
+.acctcard img { border-radius: 50%; }
+.acctcard .row { width: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+.acctcard p { margin: 0; width: 100%; }
+#gisBtn { min-height: 44px; }

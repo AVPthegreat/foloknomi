@@ -10,7 +10,13 @@ import { WebSocketServer } from 'ws';
 import { createGame, act, cleanSettings, DEFAULT_SETTINGS, MAX_PLAYERS, whoMustAct, finalStandings } from '../shared/engine.js';
 import THEME from '../shared/theme.js';
 import { botAction, botFallback, BOT_NAMES } from '../shared/bot.js';
-import { openDb } from './db.js';
+// node:sqlite prints an "experimental" warning when it loads; drop only that one line, keep every other warning.
+process.removeAllListeners('warning');
+process.on('warning', (w) => {
+  if (w && w.name === 'ExperimentalWarning' && /SQLite/i.test(w.message)) return;
+  console.warn(`${w.name}: ${w.message}`);
+});
+const { openDb } = await import('./db.js');
 import { createKeyStore, GOOGLE_JWKS_URL, parseCookies, COOKIE_NAME, sameOrigin } from './auth.js';
 import { createApi } from './api.js';
 

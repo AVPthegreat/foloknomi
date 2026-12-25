@@ -13,6 +13,67 @@ let toast = '';
 let toastTimer = null;
 let selected = null; // selected square index
 let ui = { tab: 'log', trade: null, bid: '' };
+// Accounts (v0.3.0): filled from /api/me. Sign-in uses Google's ID-token button; the cookie is httpOnly.
+let acct = { accounts: false, guests: true, user: null, rooms: [], googleClientId: null };
+let gisReady = false;
+const $acct = document.getElementById('acct');
+
+async function loadAccount() {
+  try {
+    const r = await fetch('/api/me', { credentials: 'same-origin' });
+    if (r.ok) acct = await r.json();
+  } catch { /* offline: keep the last state */ }
+  if (acct.accounts && !acct.user) loadGis();
+  renderAccount();
+  render();
+}
+function loadGis() {
+  if (gisReady || document.getElementById('gis')) { if (gisReady) renderAccount(); return; }
+  const sc = document.createElement('script');
+  sc.id = 'gis';
+  sc.src = 'https://accounts.google.com/gsi/client';
+  sc.async = true;
+  sc.onload = () => {
+    if (!window.google?.accounts?.id) { showToast('Google sign-in could not load. Try again later.'); return; }
+    window.google.accounts.id.initialize({ client_id: acct.googleClientId, callback: onCredential, auto_select: false, cancel_on_tap_outside: true });
+    gisReady = true;
+    renderAccount();
+  };
+  sc.onerror = () => showToast('Google sign-in could not load. Check your connection.');
+  document.head.appendChild(sc);
+}
+async function onCredential(resp) {
+  const r = await fetch('/api/auth/google', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ credential: resp.credential }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) { showToast(body.error || 'Sign-in failed. Try again.'); return; }
+  await loadAccount();
+  reconnect(); // the new socket carries the session cookie
+  showToast(`Signed in as ${body.user.displayName}.`);
+}
+async function signOut() {
+  await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {});
+  try { window.google?.accounts.id.disableAutoSelect(); } catch { /* not loaded */ }
+  await loadAccount();
+  reconnect();
+}
+function reconnect() { if (ws) { ws.onclose = null; ws.close(); } connect(); }
+function renderAccount() {
+  if (!acct.accounts || room) { $acct.hidden = true; return; }
+  $acct.hidden = false;
+  if (acct.user) {
+    const u = acct.user;
+    const rejoin = (acct.rooms || []).filter((x) => !x.over).map((x) => `<button type="button" data-rejoin="${esc(x.code)}">Rejoin ${esc(x.code)}</button>`).join('');
+    $acct.innerHTML = `<div class="card acctcard">
+      ${u.picture ? `<img src="${esc(u.picture)}" alt="" width="32" height="32" referrerpolicy="no-referrer">` : ''}
+      <span>Signed in as <b>${esc(u.displayName)}</b></span>
+      <button type="button" class="ghost" data-signout>Sign out</button>
+      ${rejoin ? `<div class="row">${rejoin}</div>` : ''}</div>`;
+  } else {
+    $acct.innerHTML = `<div class="card acctcard"><div id="gisBtn"></div>
+      <p class="muted small">${acct.guests ? 'Sign in to keep your wins and rejoin from any phone, or play as a guest.' : 'Sign in with Google to take a seat. You can watch without signing in.'}</p></div>`;
+    if (gisReady) window.google.accounts.id.renderButton(document.getElementById('gisBtn'), { theme: 'outline', size: 'large', text: 'signin_with', shape: 'pill' });
+  }
+}
 
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -54,7 +115,7 @@ function home() {
     <h1>Folonomy</h1>
     <p class="lede">Buy startups, build offices, out-last your friends. One phone each.</p>
     <form id="joinForm" class="card">
-      <label>Your name<input name="name" data-keep="name" maxlength="18" autocomplete="nickname" required value="${esc(localStorage.getItem('folonomy:name') || '')}"></label>
+      ${acct.user ? `<p>Playing as <b>${esc(acct.user.displayName)}</b></p>` : `<label>Your name<input name="name" data-keep="name" maxlength="18" autocomplete="nickname" required value="${esc(localStorage.getItem('folonomy:name') || '')}"></label>`}
       <button type="submit" name="mode" value="create" class="primary">Create a room</button>
       <div class="or">or join one</div>
       <label>Room code<input name="code" data-keep="code" maxlength="4" autocapitalize="characters" value="${esc(code)}" placeholder="ABCD"></label>
@@ -337,6 +398,7 @@ function render() {
   else if (!room.game) html = lobby();
   else html = game();
   $app.innerHTML = html + (toast ? `<div class="toast" role="status">${esc(toast)}</div>` : '');
+  if ($acct.hidden !== !(acct.accounts && !room)) renderAccount();
   document.querySelectorAll('[data-keep]').forEach((el) => { if (kept[el.dataset.keep] !== undefined) el.value = kept[el.dataset.keep]; });
   if (focusKey) {
     const el = document.querySelector(`[data-keep="${focusKey}"]`);
@@ -350,8 +412,8 @@ document.addEventListener('submit', (e) => {
   const f = e.target;
   if (f.id === 'joinForm') {
     const mode = e.submitter ? e.submitter.value : 'create';
-    const name = f.elements.name.value.trim();
-    localStorage.setItem('folonomy:name', name);
+    const name = f.elements.name ? f.elements.name.value.trim() : '';
+    if (f.elements.name) localStorage.setItem('folonomy:name', name);
     if (mode === 'create') send({ t: 'create', name });
     else send({ t: 'join', name, code: f.elements.code.value.trim().toUpperCase(), spectator: mode === 'watch' });
   } else if (f.id === 'chatForm') {
@@ -375,6 +437,8 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.signout !== undefined) { signOut(); return; }
+  if (b.dataset.rejoin) { send({ t: 'join', code: b.dataset.rejoin }); return; }
   if (b.dataset.act) { if (b.dataset.act === 'bankrupt' && !confirm('Declare bankruptcy? You will be out of the game.')) return; doAct({ type: b.dataset.act }); }
   else if (b.dataset.bid) doAct({ type: 'bid', amount: Number(b.dataset.bid) });
   else if (b.dataset.sq !== undefined) { selected = Number(b.dataset.sq); render(); }
@@ -420,3 +484,4 @@ setInterval(() => {
 }, 500);
 
 connect();
+loadAccount();
