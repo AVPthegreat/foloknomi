@@ -110,3 +110,7 @@ em { font-style: normal; font-size: 12px; color: var(--muted); border: 1px solid
 
 .endgame { width: 100%; margin-bottom: 12px; color: var(--paper); border-color: #46604f; }
 .plist + button { margin-top: 10px; }
+.bidform { display: flex; gap: 6px; flex: 1 1 100%; }
+.bidform label { margin: 0; flex: 1; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.bidform label.sr { position: static; width: auto; height: auto; overflow: visible; clip: auto; }

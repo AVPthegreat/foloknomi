@@ -90,7 +90,7 @@ while (clicks < 45 && Date.now() - t0 < 70000) {
     const a = await step(p, { buyFirst: true });
     if (a) { seen[a] = (seen[a] || 0) + 1; clicks++; acted = true; await sleep(180); }
   }
-  if (clicks === 12) {
+  if (clicks >= 12 && !results.reconnectOk) {
     // refresh mid-game: the token in localStorage must bring Bilal straight back
     await bilal.reload({ waitUntil: 'domcontentloaded' });
     await bilal.waitForSelector('.board', { timeout: 8000 });
@@ -153,6 +153,15 @@ while (soloClicks < 25 && Date.now() - t1 < 60000) {
 }
 results.soloHumanActions = soloClicks;
 results.soloComputerLog = await solo.evaluate(() => [...document.querySelectorAll('.log li')].filter((l) => /Byte|Kernel|Cache/.test(l.textContent)).length);
+// Typing while computers keep acting must not lose the text.
+await solo.evaluate(() => document.querySelector('[data-tab=chat]')?.click());
+await solo.waitForSelector('#chatForm input');
+await solo.focus('#chatForm input');
+await solo.keyboard.type('typing while the computers play', { delay: 90 });
+results.chatTextKept = await solo.$eval('#chatForm input', (e) => e.value) === 'typing while the computers play';
+await solo.keyboard.press('Enter');
+await sleep(300);
+results.chatSent = await solo.evaluate(() => document.body.textContent.includes('typing while the computers play'));
 await shot(solo, 'laptop-vs-computers.png');
 
 console.log(JSON.stringify({ code, ...results, pageErrors: errors }, null, 1));

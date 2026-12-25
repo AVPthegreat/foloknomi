@@ -234,10 +234,17 @@ describe('building', () => {
     s.props[SEED[0]].houses = 4; s.props[SEED[1]].houses = 4; s.bank.hotels = 0;
     expect(bad(s, 'a', { type: 'build', square: SEED[0] })).toMatch(/no hotels left/);
   });
-  it('a hotel cannot be broken up when the bank lacks 4 houses', () => {
-    const s = give(setup(), 'a', ...SEED);
-    s.props[SEED[0]].houses = 5; s.props[SEED[1]].houses = 5; s.bank.houses = 3;
-    expect(bad(s, 'a', { type: 'sell', square: SEED[0] })).toMatch(/cannot be broken up/);
+  it('selling a hotel when the bank has fewer than 4 houses gives back what it has, rest paid at half', () => {
+    let s = give(setup(), 'a', ...SEED);
+    s.props[SEED[0]].houses = 5; s.props[SEED[1]].houses = 5; s.bank.houses = 1; s.bank.hotels = 10;
+    s = ok(s, 'a', { type: 'sell', square: SEED[0] });
+    expect(s.props[SEED[0]].houses).toBe(1);
+    expect(s.bank).toEqual({ houses: 0, hotels: 11 });
+    expect(P(s, 'a').cash).toBe(1500 + (THEME.squares[SEED[0]].house * 4) / 2);
+    // still sells evenly: the other hotel must go next
+    expect(bad(s, 'a', { type: 'sell', square: SEED[0] })).toMatch(/evenly/);
+    s = ok(s, 'a', { type: 'sell', square: SEED[1] });
+    expect(s.props[SEED[1]].houses).toBe(0);
   });
   it('cannot build on someone else\'s property or a station', () => {
     const s = give(setup(), 'b', ...SEED);

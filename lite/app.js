@@ -54,10 +54,10 @@ function home() {
     <h1>Folonomy</h1>
     <p class="lede">Buy startups, build offices, out-last your friends. One phone each.</p>
     <form id="joinForm" class="card">
-      <label>Your name<input name="name" maxlength="18" autocomplete="nickname" required value="${esc(localStorage.getItem('folonomy:name') || '')}"></label>
+      <label>Your name<input name="name" data-keep="name" maxlength="18" autocomplete="nickname" required value="${esc(localStorage.getItem('folonomy:name') || '')}"></label>
       <button type="submit" name="mode" value="create" class="primary">Create a room</button>
       <div class="or">or join one</div>
-      <label>Room code<input name="code" maxlength="4" autocapitalize="characters" value="${esc(code)}" placeholder="ABCD"></label>
+      <label>Room code<input name="code" data-keep="code" maxlength="4" autocapitalize="characters" value="${esc(code)}" placeholder="ABCD"></label>
       <div class="row">
         <button type="submit" name="mode" value="join">Join</button>
         <button type="submit" name="mode" value="watch" class="ghost">Watch</button>
@@ -188,6 +188,7 @@ function actionBar(g, me, myTurn, debtor) {
     if (inIt) {
       const steps = [1, 10, 50].map((k) => a.high + k).filter((v) => v <= me.cash);
       steps.forEach((v) => btns.push(`<button data-bid="${v}">${money(v)}</button>`));
+      if (me.cash > a.high) btns.push(`<form id="bidForm" class="bidform"><label class="sr">Your bid<input type="number" data-keep="bid" name="amount" min="${a.high + 1}" max="${me.cash}" placeholder="Other amount"></label><button type="submit">Bid</button></form>`);
       if (a.bidder !== me.id) btns.push('<button class="ghost" data-act="auctionPass">Drop out</button>');
     } else note += ' You have dropped out.';
   } else if (myTurn) {
@@ -296,8 +297,8 @@ function tradePanel(g, me) {
     const propList = (pid, key) => Object.entries(g.props).filter(([, pr]) => pr.owner === pid).map(([i]) => `<label class="check"><input type="checkbox" data-tp="${key}" value="${i}" ${ui.trade[key].includes(Number(i)) ? 'checked' : ''}> ${esc(THEME.squares[i].name)}</label>`).join('') || '<p class="muted small">No properties.</p>';
     html += `<form class="tradeform" id="tradeForm">
       <label>Trade with <select data-tto>${others.map((p) => `<option value="${p.id}" ${p.id === to ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-      <div class="cols"><div><h4>You give</h4><label>Cash <input type="number" min="0" max="${me.cash}" data-tc="giveCash" value="${ui.trade.giveCash}"></label>${propList(me.id, 'giveProps')}</div>
-      <div><h4>You get</h4><label>Cash <input type="number" min="0" max="${other ? other.cash : 0}" data-tc="getCash" value="${ui.trade.getCash}"></label>${other ? propList(other.id, 'getProps') : ''}</div></div>
+      <div class="cols"><div><h4>You give</h4><label>Cash <input type="number" min="0" max="${me.cash}" data-tc="giveCash" data-keep="giveCash" value="${ui.trade.giveCash}"></label>${propList(me.id, 'giveProps')}</div>
+      <div><h4>You get</h4><label>Cash <input type="number" min="0" max="${other ? other.cash : 0}" data-tc="getCash" data-keep="getCash" value="${ui.trade.getCash}"></label>${other ? propList(other.id, 'getProps') : ''}</div></div>
       <div class="btns"><button class="primary" type="submit">Send offer</button><button type="button" class="ghost" data-tradeclose>Cancel</button></div></form>`;
   } else {
     html += '<button data-tradeopen>Propose a trade</button>';
@@ -308,17 +309,26 @@ function tradePanel(g, me) {
 function chatBox() {
   const name = (id) => { const m = room.members.find((x) => x.id === id); return m ? m.name : 'someone'; };
   return `<div class="chat"><ol>${room.chat.slice(-30).map((c) => `<li class="${c.kind}">${c.from ? `<b>${esc(name(c.from))}</b> ` : ''}${esc(c.text)}</li>`).join('')}</ol>
-    <form id="chatForm"><input name="text" maxlength="240" placeholder="Say something" aria-label="Chat message" autocomplete="off"><button type="submit">Send</button></form></div>`;
+    <form id="chatForm"><input name="text" data-keep="chat" maxlength="240" placeholder="Say something" aria-label="Chat message" autocomplete="off"><button type="submit">Send</button></form></div>`;
 }
 
 function render() {
-  const focused = document.activeElement && document.activeElement.name === 'text';
+  // Keep what the player is typing: server updates (computers act every second) redraw the page.
+  const kept = {};
+  document.querySelectorAll('[data-keep]').forEach((el) => { kept[el.dataset.keep] = el.value; });
+  const act = document.activeElement;
+  const focusKey = act && act.dataset ? act.dataset.keep : null;
+  const sel = focusKey && typeof act.selectionStart === 'number' ? [act.selectionStart, act.selectionEnd] : null;
   let html;
   if (!room) html = home();
   else if (!room.game) html = lobby();
   else html = game();
   $app.innerHTML = html + (toast ? `<div class="toast" role="status">${esc(toast)}</div>` : '');
-  if (focused) { const i = $app.querySelector('#chatForm input'); if (i) i.focus(); }
+  document.querySelectorAll('[data-keep]').forEach((el) => { if (kept[el.dataset.keep] !== undefined) el.value = kept[el.dataset.keep]; });
+  if (focusKey) {
+    const el = document.querySelector(`[data-keep="${focusKey}"]`);
+    if (el) { el.focus({ preventScroll: true }); if (sel) { try { el.setSelectionRange(sel[0], sel[1]); } catch { /* number inputs */ } } }
+  }
 }
 
 // ---------- events ----------
@@ -335,6 +345,10 @@ document.addEventListener('submit', (e) => {
     const text = f.elements.text.value.trim();
     if (text) send({ t: 'chat', text });
     f.elements.text.value = '';
+  } else if (f.id === 'bidForm') {
+    const amount = Number(f.elements.amount.value);
+    if (amount) doAct({ type: 'bid', amount });
+    f.elements.amount.value = '';
   } else if (f.id === 'tradeForm') {
     const g = room.game;
     const others = g.players.filter((p) => !p.bankrupt && p.id !== you);
@@ -378,6 +392,11 @@ document.addEventListener('change', (e) => {
     const k = el.dataset.tp; const v = Number(el.value);
     ui.trade[k] = el.checked ? [...ui.trade[k], v] : ui.trade[k].filter((x) => x !== v);
   } else if (el.dataset.tc) ui.trade[el.dataset.tc] = el.value;
+});
+
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.dataset && el.dataset.tc && ui.trade) ui.trade[el.dataset.tc] = el.value;
 });
 
 setInterval(() => {

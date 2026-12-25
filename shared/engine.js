@@ -459,7 +459,6 @@ export function sellProblem(s, theme, pid, idx) {
   const set = groupSquares(theme, sq.group);
   const max = Math.max(...set.map((i) => s.props[i].houses));
   if (pr.houses < max) return 'Sell evenly: sell from the fuller properties in this set first.';
-  if (pr.houses === HOTEL && s.bank.houses < 4) return `The bank has only ${s.bank.houses} houses left, so this hotel cannot be broken up yet.`;
   return null;
 }
 export function mortgageProblem(s, theme, pid, idx) {
@@ -691,10 +690,22 @@ function apply(s, pid, a, theme, rng) {
       if (why) fail(why);
       const pr = s.props[sqI];
       const sq = theme.squares[sqI];
-      if (pr.houses === HOTEL) { s.bank.hotels += 1; s.bank.houses -= 4; } else s.bank.houses += 1;
-      pr.houses -= 1;
-      p.cash += Math.floor(sq.house / 2);
-      log(s, `${p.name} sells a building on ${sq.name} for ${fmt(theme, Math.floor(sq.house / 2))}.`);
+      let levels = 1;
+      if (pr.houses === HOTEL) {
+        // A hotel turns back into 4 houses; if the bank has fewer, it gives back what it has and
+        // buys the rest at half price too (so nobody is stuck holding a hotel they cannot sell).
+        const back = Math.min(4, s.bank.houses);
+        s.bank.hotels += 1;
+        s.bank.houses -= back;
+        levels = 5 - back;
+        pr.houses = back;
+      } else {
+        s.bank.houses += 1;
+        pr.houses -= 1;
+      }
+      const got = Math.floor((sq.house * levels) / 2);
+      p.cash += got;
+      log(s, `${p.name} sells ${levels > 1 ? `a hotel (${levels} levels)` : 'a building'} on ${sq.name} for ${fmt(theme, got)}.`);
       return;
     }
     case 'mortgage': {
