@@ -28,7 +28,10 @@ function connect() {
       localStorage.setItem('folonomy:session', JSON.stringify({ code: msg.code, token: msg.token }));
       you = msg.you;
     } else if (msg.t === 'room') {
-      room = msg; you = msg.you; render();
+      room = msg; you = msg.you;
+      const c = [...(msg.fx || [])].reverse().find((f) => f.kind === 'card');
+      if (c) { ui.card = { ...c, at: Date.now() }; clearTimeout(ui.cardTimer); ui.cardTimer = setTimeout(() => { ui.card = null; render(); }, 9000); }
+      render();
     } else if (msg.t === 'error') {
       showToast(msg.message);
     } else if (msg.t === 'resumeFailed' || msg.t === 'kicked') {
@@ -78,8 +81,9 @@ function lobby() {
     </div>
     <div class="card">
       <h2>Players (${players.length}/8)</h2>
-      <ul class="plist">${players.map((m) => `<li><span class="dot ${m.online ? 'on' : ''}"></span>${esc(m.name)}${m.id === room.hostId ? ' <em>host</em>' : ''}${m.id === you ? ' <em>you</em>' : ''}
-        ${isHost && m.id !== you ? `<button class="ghost small" data-kick="${m.id}">Remove</button>` : ''}</li>`).join('')}</ul>
+      <ul class="plist">${players.map((m) => `<li><span class="dot ${m.online ? 'on' : ''}"></span>${esc(m.name)}${m.bot ? ' <em>computer</em>' : ''}${m.id === room.hostId ? ' <em>host</em>' : ''}${m.id === you ? ' <em>you</em>' : ''}
+        ${isHost && m.id !== you ? `<button class="ghost small" ${m.bot ? `data-removebot="${m.id}"` : `data-kick="${m.id}"`}>Remove</button>` : ''}</li>`).join('')}</ul>
+      ${isHost && players.length < 8 ? '<button class="small" data-addbot>Add a computer player</button>' : ''}
       ${watchers.length ? `<p class="muted">Watching: ${watchers.map((w) => esc(w.name)).join(', ')}</p>` : ''}
     </div>
     <div class="card">
@@ -128,10 +132,10 @@ function game() {
   const debtor = g.debts.length ? g.debts[0].from : null;
   let center = '';
   const dice = g.dice ? `<div class="dice">${g.dice.map((d) => `<span class="die d${d}">${d}</span>`).join('')}</div>` : '';
-  const lastCard = [...(room.fx || [])].reverse().find((f) => f.kind === 'card');
+  const lastCard = ui.card;
   if (g.phase === 'over') {
     const w = g.players.find((p) => p.id === g.winner);
-    center = `<h2 class="win">${esc(w.name)} wins</h2><p>Last founder standing.</p>`;
+    center = `<h2 class="win">${esc(w.name)} wins</h2><p>${g.endedEarly ? 'Highest net worth when the host ended the game.' : 'Last founder standing.'}</p>`;
   } else {
     center = `<p class="turnline"><i class="tok" style="background:${cur.color}">${esc(cur.name[0])}</i> ${myTurn ? '<b>Your turn</b>' : `${esc(cur.name)}'s turn`}</p>${dice}`;
   }
@@ -144,7 +148,7 @@ function game() {
         <div class="center">
           <div class="brand">Folonomy</div>
           ${center}
-          ${lastCard ? `<div class="cardnote"><b>${esc(THEME.decks[lastCard.deck].name)}</b><br>${esc(lastCard.text)}</div>` : ''}
+          ${lastCard ? `<div class="cardnote" role="status"><b>${esc(THEME.decks[lastCard.deck].name)}${THEME.cards[lastCard.deck][lastCard.card]?.title ? `: ${esc(THEME.cards[lastCard.deck][lastCard.card].title)}` : ''}</b><br>${esc(lastCard.text)}</div>` : ''}
           ${lastLog ? `<p class="lastlog">${esc(lastLog.text)}</p>` : ''}
           ${room.turnDeadline ? `<p class="timer" data-deadline="${room.turnDeadline - room.serverNow + Date.now()}"></p>` : ''}
         </div>
@@ -154,6 +158,7 @@ function game() {
       ${actionBar(g, me, myTurn, debtor)}
       ${selected !== null ? squareSheet(selected) : ''}
       ${playersPanel(g)}
+      ${room.hostId === you && g.phase !== 'over' ? '<button class="ghost small endgame" data-endgame>End the game now (richest wins)</button>' : ''}
       ${tradePanel(g, me)}
       <div class="tabs"><button class="${ui.tab === 'log' ? 'on' : ''}" data-tab="log">Log</button><button class="${ui.tab === 'chat' ? 'on' : ''}" data-tab="chat">Chat</button></div>
       ${ui.tab === 'log' ? `<ol class="log">${g.log.slice(-40).reverse().map((l) => `<li class="${l.kind}">${esc(l.text)}</li>`).join('')}</ol>` : chatBox()}
@@ -166,7 +171,7 @@ function actionBar(g, me, myTurn, debtor) {
   if (me.bankrupt) return '<div class="actions card"><p class="muted">You are out. Stay and watch the finish.</p></div>';
   const btns = [];
   let note = '';
-  if (g.phase === 'over') return `<div class="actions card"><p>Game over.</p><button data-leave>Leave room</button></div>`;
+  if (g.phase === 'over') return `<div class="actions card"><p>Game over.</p><div class="btns">${room.hostId === you ? '<button class="primary" data-rematch>New game, same room</button>' : ''}<button data-leave>Leave room</button></div></div>`;
   if (debtor === me.id) {
     const d = g.debts[0];
     note = `You owe <b>${money(d.amount)}</b>${d.to ? ` to ${esc(g.players.find((p) => p.id === d.to).name)}` : ' to the bank'}. You have ${money(me.cash)}. Sell buildings or mortgage (tap your squares), then pay.`;
@@ -342,6 +347,10 @@ document.addEventListener('click', (e) => {
   else if (b.dataset.start !== undefined) send({ t: 'start' });
   else if (b.dataset.leave !== undefined) { send({ t: 'leave' }); localStorage.removeItem('folonomy:session'); room = null; render(); }
   else if (b.dataset.kick) send({ t: 'kick', id: b.dataset.kick });
+  else if (b.dataset.addbot !== undefined) send({ t: 'addBot' });
+  else if (b.dataset.removebot) send({ t: 'removeBot', id: b.dataset.removebot });
+  else if (b.dataset.rematch !== undefined) send({ t: 'rematch' });
+  else if (b.dataset.endgame !== undefined) { if (confirm('End the game now? The player with the highest net worth wins.')) send({ t: 'endGame' }); }
   else if (b.dataset.tab) { ui.tab = b.dataset.tab; render(); }
   else if (b.dataset.copy) { navigator.clipboard?.writeText(b.dataset.copy).then(() => showToast('Link copied.'), () => showToast(b.dataset.copy)); }
   else if (b.dataset.tradeopen !== undefined) { ui.trade = { to: null, giveCash: 0, getCash: 0, giveProps: [], getProps: [] }; render(); }
