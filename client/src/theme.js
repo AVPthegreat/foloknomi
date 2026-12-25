@@ -3,6 +3,7 @@
 // the copy bundled at build time is only the fallback for an older server.
 import BUNDLED_THEME from '../../shared/theme.js';
 import { brandKey } from './logos/brands.js';
+import { words } from './words.js';
 import {
   buildProblem, sellProblem, mortgageProblem, unmortgageProblem, rentFor, mortgageValue, unmortgageCost, netWorth, ownsSet, groupSquares,
 } from '../../shared/engine.js';
@@ -83,8 +84,8 @@ export async function loadTheme() {
 // Card title: the theme's own title (v0.2), else the first sentence of the text.
 export function cardParts(deck, idx, fallbackText = '') {
   const c = THEME.cards?.[deck]?.[idx];
-  const text = (c && c.text) || fallbackText;
-  if (c && c.title) return { title: c.title, text };
+  const text = words((c && c.text) || fallbackText);
+  if (c && c.title) return { title: words(c.title), text };
   const m = /^(.+?[.!?])\s+(.+)$/.exec(text);
   return m ? { title: m[1], text: m[2] } : { title: THEME.decks?.[deck]?.name || 'Card', text };
 }

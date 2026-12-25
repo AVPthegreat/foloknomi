@@ -29,7 +29,7 @@ function planSet(game, theme, pid, group, dir) {
   const levels = squares.map((i) => g.props[i].houses);
   const even = levels.every((h) => h === levels[0]);
   const target = dir > 0 ? (even ? levels[0] + 1 : Math.max(...levels)) : (even ? levels[0] - 1 : Math.min(...levels));
-  if (target > HOTEL) return { why: 'Every property in this set already has a hotel.' };
+  if (target > HOTEL) return { why: 'Every company in this set already has an HQ.' };
   if (target < 0) return { why: 'There is nothing built in this set.' };
   const order = [];
   let total = 0;
@@ -49,7 +49,7 @@ function planSet(game, theme, pid, group, dir) {
   }
   return { order, target, total };
 }
-const levelName = (n) => (n === HOTEL ? 'a hotel' : `${n} house${n === 1 ? '' : 's'}`);
+const levelName = (n) => (n === HOTEL ? 'an HQ' : `${n} office${n === 1 ? '' : 's'}`);
 
 export default function BuildDialog({ game, theme, you, onAct, error, onClose }) {
   const me = playerOf(game, you);
@@ -60,11 +60,11 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
   const auction = game.phase === 'auction';
 
   return (
-    <Dialog title="Build houses" eyebrow="Your colour sets" icon="build" onClose={onClose} size="md">
+    <Dialog title="Build offices" eyebrow="Your colour sets" icon="build" onClose={onClose} size="md">
       <div className="fo-build-bank" aria-label="Bank supply">
         <div><span className="fo-dlg-k">Your cash</span><span className="fo-dlg-v fo-num">{m(me ? me.cash : 0)}</span></div>
-        <div><span className="fo-dlg-k">Houses left</span><span className="fo-dlg-v fo-num" data-low={game.bank.houses <= 4 ? '' : undefined}>{game.bank.houses}</span></div>
-        <div><span className="fo-dlg-k">Hotels left</span><span className="fo-dlg-v fo-num" data-low={game.bank.hotels <= 2 ? '' : undefined}>{game.bank.hotels}</span></div>
+        <div><span className="fo-dlg-k">Offices in the bank</span><span className="fo-dlg-v fo-num" data-low={game.bank.houses <= 4 ? '' : undefined}>{game.bank.houses}</span></div>
+        <div><span className="fo-dlg-k">HQs in the bank</span><span className="fo-dlg-v fo-num" data-low={game.bank.hotels <= 2 ? '' : undefined}>{game.bank.hotels}</span></div>
       </div>
       {auction && <p className="fo-dlg-note" role="status">Building is paused until the auction finishes.</p>}
 
@@ -87,7 +87,7 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
             <div className="fo-build-sethead">
               <span className="fo-build-swatch" style={{ background: g.color }} aria-hidden="true" />
               <h3 id={`fo-bs-${group}`} className="fo-build-setname">{g.name}</h3>
-              <span className="fo-build-cost">{m(cost)} per house · sells for {m(sellValue(theme.squares[squares[0]]))}</span>
+              <span className="fo-build-cost">{m(cost)} per office · sells for {m(sellValue(theme.squares[squares[0]]))}</span>
             </div>
             <ul className="fo-build-rows">
               {squares.map((i) => {
@@ -97,7 +97,7 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
                 const s = sellProblem(game, theme, you, i);
                 const nextRent = pr.houses < HOTEL ? sq.rent[pr.houses + 1] : null;
                 const rentNow = pr.houses > 0 ? sq.rent[pr.houses] : sq.rent[0] * 2;
-                const levelText = pr.houses === HOTEL ? 'hotel' : `${pr.houses} house${pr.houses === 1 ? '' : 's'}`;
+                const levelText = pr.houses === HOTEL ? 'HQ' : `${pr.houses} office${pr.houses === 1 ? '' : 's'}`;
                 return (
                   <li key={i} className="fo-build-row">
                     <div className="fo-build-prop">
@@ -114,7 +114,7 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
                         className="fo-iconbtn fo-build-step"
                         disabled={!!s}
                         title={s || `Sell one for ${m(sellValue(sq))}`}
-                        aria-label={`Sell a house on ${sq.name} for ${m(sellValue(sq))}${s ? `. Not now: ${s}` : ''}`}
+                        aria-label={`Sell an office on ${sq.name} for ${m(sellValue(sq))}${s ? `. Not now: ${s}` : ''}`}
                         onClick={() => onAct({ type: 'sell', square: i })}
                       >
                         <Icon name="minus" size={18} />
@@ -125,7 +125,7 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
                         className="fo-iconbtn fo-build-step fo-build-plus"
                         disabled={!!b}
                         title={b || `Build for ${m(sq.house)}`}
-                        aria-label={`${pr.houses === 4 ? 'Build the hotel' : 'Build a house'} on ${sq.name} for ${m(sq.house)}${b ? `. Not now: ${b}` : ''}`}
+                        aria-label={`${pr.houses === 4 ? 'Build the HQ' : 'Build an office'} on ${sq.name} for ${m(sq.house)}${b ? `. Not now: ${b}` : ''}`}
                         onClick={() => onAct({ type: 'build', square: i })}
                       >
                         <Icon name="plus" size={18} />

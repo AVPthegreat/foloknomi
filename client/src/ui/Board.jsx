@@ -64,8 +64,8 @@ function typeKey(sq) {
 
 function buildingText(level) {
   if (!level) return 'No buildings';
-  if (level >= 5) return 'A hotel';
-  return `${level} ${level === 1 ? 'house' : 'houses'}`;
+  if (level >= 5) return 'An HQ';
+  return `${level} ${level === 1 ? 'office' : 'offices'}`;
 }
 
 function Buildings({ level }) {
@@ -153,7 +153,7 @@ function SquareDetail({ i, sq, owner, level, isMortgaged, here, formatMoney, typ
           <tbody>
             {sq.rent.map((r, k) => (
               <tr key={k} aria-current={k === level ? 'true' : undefined}>
-                <th scope="row">{k === 0 ? 'Base rent' : k >= 5 ? 'With a hotel' : `With ${k} ${k === 1 ? 'house' : 'houses'}`}</th>
+                <th scope="row">{k === 0 ? 'Base rent' : k >= 5 ? 'With an HQ' : `With ${k} ${k === 1 ? 'office' : 'offices'}`}</th>
                 <td className="fo-num">{formatMoney(r)}</td>
               </tr>
             ))}

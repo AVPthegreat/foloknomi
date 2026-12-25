@@ -1,7 +1,7 @@
 // "/r/:code": the shareable room link. Not in the room yet: a join form. In it: the waiting room, then the game.
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { useNet, send, savedName, saveName, forgetRoom, clearProblem, retryNow, leaveRoom } from '../net.js';
+import { useNet, send, savedName, saveName, forgetRoom, clearProblem, retryNow, leaveRoom, resumeSeat, hasSeat as deviceSeat, justLeft } from '../net.js';
 import { useAccount } from '../api.js';
 import { THEME } from '../theme.js';
 import GameScreen from '../game/GameScreen.jsx';
@@ -97,13 +97,23 @@ function JoinForm({ code, net }) {
     send({ t: 'join', name: n, code, ...(spectator ? { spectator: true } : {}) });
   };
   // Signed in with a seat in this room (from another device, say): take it back at once.
+  // A seat saved on this device (a game you left, or one paused and saved): take it back with its token.
+  // Signed in with a seat in this room (from another device, say): join takes it back.
   useEffect(() => {
-    if (hasSeat && connected && !tried.current && !p) { tried.current = true; send({ t: 'join', name: user.name, code }); }
+    if (!connected || tried.current || p) return;
+    if (deviceSeat(code) && !justLeft(code)) { tried.current = true; resumeSeat(code); return; }
+    if (hasSeat) { tried.current = true; send({ t: 'join', name: user.name, code }); }
   }, [hasSeat, connected, p, user, code]);
   return (
     <section className="box narrow" aria-labelledby={`${uid}-t`}>
       <p className="eyebrow">Room <span translate="no">{code}</span></p>
-      <h1 id={`${uid}-t`} className="h2 h2-sm">Join the game</h1>
+      <h1 id={`${uid}-t`} className="h2 h2-sm">{deviceSeat(code) ? 'Your seat is saved' : 'Join the game'}</h1>
+      {deviceSeat(code) ? (
+        <div className="seat-back">
+          <p className="muted">This device has a seat in this game. Take it back to carry on where you left off.</p>
+          <button type="button" className="btn btn-primary" disabled={!connected} onClick={() => resumeSeat(code)}>Take your seat back</button>
+        </div>
+      ) : null}
       <form className="form" noValidate onSubmit={(e) => { e.preventDefault(); go(e.nativeEvent.submitter?.value === 'watch'); }}>
         {user ? (
           <p className="playing-as"><UserAvatar user={user} size={28} /> <span>You play as <b>{user.name}</b></span></p>

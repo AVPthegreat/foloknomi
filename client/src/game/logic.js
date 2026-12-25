@@ -1,5 +1,6 @@
 // Game view logic: pure functions from the server's game state to what the screen shows. No React, no sockets.
 // Components render what these return; the server stays the judge of every move.
+import { words, W } from '../words.js';
 import {
   THEME, money, netWorth, rentFor, JAIL_NAME, squareSummary, buildProblem, sellProblem, mortgageProblem, unmortgageProblem, mortgageValue, unmortgageCost,
 } from '../theme.js';
@@ -145,11 +146,15 @@ export function actionModel(g, room, you) {
   const others = g.players.filter((p) => !p.bankrupt && p.id !== you);
   const debt = g.debts[0];
   const auction = g.phase === 'auction';
-  const canBuild = THEME.squares.some((sq, i) => sq.type === 'property' && g.props[i].owner === you && !buildProblem(g, THEME, you, i));
+  const reasons = THEME.squares.map((sq, i) => (sq.type === 'property' && g.props[i].owner === you ? buildProblem(g, THEME, you, i) : 'no'));
+  const canBuild = reasons.some((r) => !r);
+  const stockOut = !canBuild && reasons.some((r) => r && /bank has no (houses|hotels|offices|HQs)/i.test(r));
   const hasBuildings = Object.values(g.props).some((pr) => pr.owner === you && pr.houses > 0);
+  const shortage = g.bank.houses < 1 ? words('The bank has no houses left.') : words('The bank has no hotels left.');
   const build = {
-    key: 'build', icon: 'build', label: 'Build', hint: canBuild ? 'Add houses to a full set' : hasBuildings ? 'Sell houses for cash' : 'Needs a full colour set',
-    disabled: (!canBuild && !hasBuildings) || auction, reason: auction ? 'Wait for the auction' : 'Own a full colour set first', open: 'build',
+    key: 'build', icon: 'build', label: 'Build',
+    hint: canBuild ? `Add ${W.offices} to a full set` : stockOut ? (g.bank.houses < 1 ? `Bank is out of ${W.offices}` : `Bank is out of ${W.hqs}`) : hasBuildings ? `Sell ${W.offices} for cash` : 'Needs a full colour set',
+    disabled: (!canBuild && !hasBuildings) || auction, reason: auction ? 'Wait for the auction' : stockOut ? shortage : 'Own a full colour set first', open: 'build',
   };
   const manage = { key: 'mortgage', icon: 'mortgage', label: 'Mortgage', hint: 'Borrow half the price', disabled: !owns || auction, reason: auction ? 'Wait for the auction' : 'You own nothing yet', open: 'mortgage' };
   const trade = { key: 'trade', icon: 'trade', label: 'Trade', hint: 'Swap with a player', disabled: !others.length || auction, reason: auction ? 'Wait for the auction' : 'Nobody to trade with', open: 'trade' };
@@ -160,10 +165,10 @@ export function actionModel(g, room, you) {
     const short = debt.amount - me.cash;
     return {
       kind: 'turn', title: `You owe ${money(debt.amount)} to ${to}`,
-      note: short > 0 ? `You have ${money(me.cash)}. Raise ${money(short)} more by selling houses or mortgaging, then pay.` : `You have ${money(me.cash)}. You can pay now.`,
+      note: short > 0 ? `You have ${money(me.cash)}. Raise ${money(short)} more by selling offices or mortgaging, then pay.` : `You have ${money(me.cash)}. You can pay now.`,
       main: [
         { key: 'payDebt', icon: 'buy', label: `Pay ${money(debt.amount)}`, hint: `Settle up with ${to} and play on`, primary: true, disabled: short > 0, reason: `You need ${money(short)} more first`, action: { type: 'payDebt' } },
-        { key: 'debt', icon: 'mortgage', label: 'Raise money', hint: 'Sell houses, mortgage, or declare bankruptcy', primary: short > 0, open: 'debt' },
+        { key: 'debt', icon: 'mortgage', label: 'Raise money', hint: 'Sell offices, mortgage, or declare bankruptcy', primary: short > 0, open: 'debt' },
       ],
       extra: [trade],
     };
@@ -249,10 +254,10 @@ export function squareActions(g, i, you) {
   }
   const items = [];
   if (sq.type === 'property') {
-    items.push({ k: 'build', label: pr.houses === 4 ? `Build hotel ${money(sq.house)}` : `Build house ${money(sq.house)}`, why: buildProblem(g, THEME, you, i) });
-    if (pr.houses) items.push({ k: 'sell', label: `Sell one +${money(Math.floor(sq.house / 2))}`, why: sellProblem(g, THEME, you, i) });
+    items.push({ k: 'build', label: pr.houses === 4 ? `Build HQ ${money(sq.house)}` : `Build office ${money(sq.house)}`, why: words(buildProblem(g, THEME, you, i)) });
+    if (pr.houses) items.push({ k: 'sell', label: `Sell one +${money(Math.floor(sq.house / 2))}`, why: words(sellProblem(g, THEME, you, i)) });
   }
-  if (!pr.mortgaged) items.push({ k: 'mortgage', label: `Mortgage +${money(mortgageValue(sq))}`, why: mortgageProblem(g, THEME, you, i) });
-  else items.push({ k: 'unmortgage', label: `Lift mortgage ${money(unmortgageCost(sq))}`, why: unmortgageProblem(g, THEME, you, i) });
+  if (!pr.mortgaged) items.push({ k: 'mortgage', label: `Mortgage +${money(mortgageValue(sq))}`, why: words(mortgageProblem(g, THEME, you, i)) });
+  else items.push({ k: 'unmortgage', label: `Lift mortgage ${money(unmortgageCost(sq))}`, why: words(unmortgageProblem(g, THEME, you, i)) });
   return { items, why: items.find((x) => x.why)?.why || null };
 }

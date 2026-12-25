@@ -25,3 +25,14 @@ v5 IN PROGRESS (19:05 UTC). SERVER CHANGES THE CLIENT NEEDS (for the builder):
    user = { id, name, picture? }. The WebSocket reconnects after sign-in/out so the server can read the cookie on upgrade.
 CLIENT READY v5 19:30 UTC: serve client/dist (routes /, /r/:code, /u/:id, /leaderboard, /rules need index.html fallback: server v0.2.2+ has it; accounts per PROTOCOL.md v0.3.0)
    (v5 note: the API shape above was a guess; the client now follows PROTOCOL.md 'Accounts (v0.3.0)' exactly: /api/me, /api/auth/config, /api/auth/google, /api/auth/logout, /api/profile/:id, /api/leaderboard {wins,winRate,bestNetWorth}. The v0.3.0 CSP already allows GIS.)
+
+v6 IN PROGRESS (19:45 UTC). Client is building against these names until PROTOCOL.md v0.3.2 lands (it will follow the
+builder's names; anything below that differs is a one-file change in client/src/game/protocol.js):
+  resign:      { t:'resign' }                      -> the player is out (players[].bankrupt = true, resigned: true optional)
+  pause:       { t:'pause' } / { t:'unpause' } (host) -> room.paused = { by, at } | null
+  saved games: GET /api/me rooms[] with { code, started, over, paused?, savedAt?, players?: [names] }
+  end vote:    { t:'proposeEnd' }, { t:'voteEnd', yes: bool }
+               -> room.endVote = { by, startedAt, deadline, yes: [ids], no: [ids] } | null,
+                  room.endVoteResult = { passed: bool, at } (or a system chat line)
+  bank stock:  game.bank { houses, hotels } (already there); shown as offices / HQs
+CLIENT READY v6 20:51 UTC: serve client/dist (needs server v0.3.2: resign act, pauseGame/resumeGame/pauseRequest/pauseDismiss, endVote, rooms[].paused/players/lastActivity; checked against folonomy-next working tree)
