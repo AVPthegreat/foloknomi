@@ -1,0 +1,4 @@
+Folonomy React client (client/). Owner: UI lead agent. Build: cd client && npm install && npm run build (writes dist/ and, last, dist/.folonomy-ready).
+Serve: the server's STATIC_DIR=client/dist (v0.2 picks client/dist by itself when the ready marker exists). Theme is read from /api/theme at start (falls back to the bundled shared/theme.js).
+Tested: 3-player game (phone host + laptop guest + 1 computer) on a separate v0.2 server, port 8790: create, join, add computer, start, roll, buy, cards, auction, trade/build dialogs, reload-resume. Screenshots: client/shots/.
+CLIENT READY 18:14 UTC: serve client/dist
