@@ -30,6 +30,18 @@ const BOT_MIN_MS = Number(process.env.BOT_MIN_MS || 800);
 const BOT_MAX_MS = Number(process.env.BOT_MAX_MS || 1500);
 const BOT_FAST_MS = Number(process.env.BOT_FAST_MS || 150);
 const HOST_GRACE_MS = Number(process.env.HOST_GRACE_MS || 20000);
+const ROOMS_PER_IP = Number(process.env.ROOMS_PER_IP || 3);
+const SOCKETS_PER_IP = Number(process.env.SOCKETS_PER_IP || 40);
+const LOBBY_IDLE_MS = Number(process.env.LOBBY_IDLE_MS || 10 * 60 * 1000); // empty lobbies go after 10 min
+const DEBT_SECONDS = Number(process.env.DEBT_SECONDS || 90); // then the server settles the debt itself
+const STANDIN_AFTER_MS = Number(process.env.STANDIN_AFTER_MS || 45000); // a computer covers a player offline this long
+
+// A timer callback must never take the process down (F19).
+const safe = (label, fn) => (...args) => {
+  try { return fn(...args); } catch (e) { console.error(`${label} failed:`, e); return undefined; }
+};
+process.on('uncaughtException', (e) => { console.error('uncaught exception (kept running):', e); });
+process.on('unhandledRejection', (e) => { console.error('unhandled rejection (kept running):', e); });
 const MAX_ROOMS = 200;
 const MAX_SPECTATORS = 20;
 // Optional: STATE_DIR (a writable folder outside the app) keeps a snapshot of every room so a restart
@@ -43,7 +55,10 @@ const MIME = {
   '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8',
 };
 
-const server = http.createServer((req, res) => {
+// Only these files are served from shared/ (F3: never let a path reach the rest of the project).
+const SHARED_FILES = new Set(['engine.js', 'theme.js', 'bot.js']);
+
+function serveStatic(req, res) {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/api/theme') {
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
@@ -57,11 +72,21 @@ const server = http.createServer((req, res) => {
   }
   let rel;
   try { rel = decodeURIComponent(url.pathname); } catch { res.writeHead(400); res.end(); return; }
+  // No hidden files, no parent segments, no NUL or backslashes, checked AFTER decoding.
+  if (/[\\\0]/.test(rel) || rel.split('/').some((seg) => seg.startsWith('.'))) { res.writeHead(400); res.end(); return; }
   if (rel.endsWith('/')) rel += 'index.html';
   let base = STATIC;
-  if (rel.startsWith('/shared/')) base = ROOT;
-  else if (rel === '/lite' || rel.startsWith('/lite/')) { base = LITE; rel = rel.slice(5) || '/index.html'; if (rel === '/') rel = '/index.html'; }
-  const file = path.normalize(path.join(base, rel));
+  let file;
+  if (rel.startsWith('/shared/')) {
+    const name = rel.slice('/shared/'.length);
+    if (!SHARED_FILES.has(name)) { res.writeHead(404); res.end('Not found'); return; }
+    base = path.join(ROOT, 'shared');
+    file = path.join(base, name);
+  } else {
+    if (rel === '/lite' || rel.startsWith('/lite/')) { base = LITE; rel = rel.slice(5) || '/index.html'; if (rel === '/') rel = '/index.html'; }
+    file = path.normalize(path.join(base, rel));
+  }
+  if (!file.startsWith(base + path.sep)) { res.writeHead(400); res.end(); return; }
   const send = (f) => {
     const ext = path.extname(f);
     const headers = {
@@ -72,15 +97,24 @@ const server = http.createServer((req, res) => {
     };
     if (ext === '.html') headers['content-security-policy'] = "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:";
     res.writeHead(200, headers);
-    fs.createReadStream(f).pipe(res);
+    fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
   };
-  if (!file.startsWith(base + path.sep)) { res.writeHead(400); res.end(); return; }
-  fs.stat(file, (err, st) => {
-    if (!err && st.isFile()) send(file);
-    else if (base === ROOT || path.extname(rel)) { res.writeHead(404); res.end('Not found'); }
+  fs.stat(file, (e, st) => {
+    if (!e && st.isFile()) send(file);
+    else if (base !== STATIC && base !== LITE) { res.writeHead(404); res.end('Not found'); }
+    else if (path.extname(rel)) { res.writeHead(404); res.end('Not found'); }
     else send(path.join(base, 'index.html')); // SPA fallback
   });
+}
+
+const server = http.createServer((req, res) => {
+  try { serveStatic(req, res); } catch (e) {
+    console.error('http error', e.message);
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
+  }
 });
+server.on('clientError', (e, socket) => { socket.destroy(); });
 
 // ---------- rooms ----------
 const rooms = new Map();
@@ -101,10 +135,12 @@ function cleanName(n) {
   return String(n || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 18);
 }
 
-function makeRoom() {
+function makeRoom(ip) {
   const code = newCode();
   const room = {
     code,
+    creatorIp: ip || '',
+    lastOnline: Date.now(),
     hostId: null,
     members: [], // {id, name, token, role: 'player'|'spectator', sockets:Set}
     settings: { ...DEFAULT_SETTINGS },
@@ -133,7 +169,7 @@ function saveNow() {
   {
     try {
       const data = [...rooms.values()].map((r) => ({
-        code: r.code, hostId: r.hostId, settings: r.settings, game: r.game, chat: r.chat.slice(-60), chatSeq: r.chatSeq, touched: r.touched,
+        code: r.code, hostId: r.hostId, settings: r.settings, game: r.game, chat: r.chat.slice(-60), chatSeq: r.chatSeq, touched: r.touched, creatorIp: r.creatorIp,
         members: r.members.map((m) => ({ id: m.id, name: m.name, token: m.token, role: m.role, bot: !!m.bot, standIn: !!m.standIn })),
       }));
       const tmp = `${STATE_FILE}.tmp`;
@@ -153,7 +189,9 @@ function restoreRooms() {
       const room = {
         ...r, members: r.members.map((m) => ({ ...m, sockets: new Set() })), chat: r.chat || [], chatSeq: r.chatSeq || 0,
         turnTimer: null, turnDeadline: null, auctionTimer: null, auctionDeadline: null, lastFx: [], botTimer: null,
+        debtTimer: null, debtDeadline: null, lastOnline: Date.now(),
       };
+      for (const m of room.members) m.offlineSince = Date.now();
       rooms.set(room.code, room);
       if (room.game) { schedule(room); scheduleBots(room); }
     }
@@ -204,7 +242,7 @@ function scheduleBots(room) {
   if (!bots.length || !bots.some((b) => botAction(g, THEME, b.id, botIds))) return;
   const humansIn = g.players.some((p) => !p.bankrupt && !botIds.has(p.id));
   const delay = humansIn ? BOT_MIN_MS + Math.floor(rng() * (BOT_MAX_MS - BOT_MIN_MS)) : BOT_FAST_MS;
-  room.botTimer = setTimeout(() => botTick(room), delay);
+  room.botTimer = setTimeout(safe('computer move', () => botTick(room)), delay);
 }
 
 function snapshot(room) {
@@ -224,6 +262,7 @@ function snapshot(room) {
     chat: room.chat.slice(-60),
     turnDeadline: room.turnDeadline,
     auctionDeadline: room.auctionDeadline,
+    debtDeadline: room.debtDeadline || null,
     serverNow: Date.now(),
   };
 }
@@ -241,22 +280,32 @@ function broadcast(room) {
 function schedule(room) {
   clearTimeout(room.turnTimer);
   clearTimeout(room.auctionTimer);
+  clearTimeout(room.debtTimer);
   room.turnTimer = null;
   room.turnDeadline = null;
   room.auctionTimer = null;
   room.auctionDeadline = null;
+  room.debtTimer = null;
+  room.debtDeadline = null;
   const g = room.game;
   if (!g || g.phase === 'over') return;
+  if (g.debts.length) {
+    // Debt clock (F4): if the debtor does nothing, the server sells and mortgages for them, then pays or
+    // declares bankruptcy, exactly as a computer would.
+    room.debtDeadline = Date.now() + DEBT_SECONDS * 1000;
+    room.debtTimer = setTimeout(safe('debt clock', () => settleDebt(room)), DEBT_SECONDS * 1000);
+    return;
+  }
   if (g.phase === 'auction') {
     const ms = AUCTION_SECONDS * 1000;
     room.auctionDeadline = Date.now() + ms;
-    room.auctionTimer = setTimeout(() => runSystem(room, { type: 'auctionClose' }), ms);
+    room.auctionTimer = setTimeout(safe('auction clock', () => runSystem(room, { type: 'auctionClose' })), ms);
     return;
   }
   const secs = g.settings.turnTimer;
-  if (secs > 0 && !g.debts.length) {
+  if (secs > 0) {
     room.turnDeadline = Date.now() + secs * 1000;
-    room.turnTimer = setTimeout(() => runSystem(room, { type: 'timeout' }), secs * 1000);
+    room.turnTimer = setTimeout(safe('turn clock', () => runSystem(room, { type: 'timeout' })), secs * 1000);
   }
 }
 
@@ -267,12 +316,35 @@ function runSystem(room, action) {
   commit(room, r.state);
 }
 
-function commit(room, next) {
+function settleDebt(room) {
+  let g = room.game;
+  if (!g || !g.debts.length) return;
+  const debtor = g.debts[0].from;
+  const name = g.players.find((p) => p.id === debtor)?.name || 'A player';
+  for (let k = 0; k < 80 && g.debts.length && g.debts[0].from === debtor; k++) {
+    const a = botAction(g, THEME, debtor) || { type: 'bankrupt' };
+    const r = act(g, debtor, a, THEME, rng);
+    if (r.error) {
+      const r2 = act(g, debtor, { type: 'bankrupt' }, THEME, rng);
+      if (r2.error) break;
+      g = r2.state;
+      break;
+    }
+    g = r.state;
+  }
+  addChat(room, null, `Time ran out, so ${name}'s debt was settled automatically.`, 'system');
+  commit(room, g, true);
+}
+
+function commit(room, next, force = false) {
   const prev = room.game;
   room.game = next;
   room.lastFx = (room.lastFx || []).concat(next.fxList || []);
-  // Reset the clocks when the turn, phase, or the auction's top bid changes.
-  const changed = !prev || prev.turn !== next.turn || prev.phase !== next.phase || prev.debts.length !== next.debts.length
+  // Reset the clocks when the turn, phase, a roll (F5: a double's second roll gets a full clock), the debts,
+  // or the auction's top bid changes.
+  const debtKey = (g) => (g.debts.length ? `${g.debts[0].from}:${g.debts.length}` : '');
+  const changed = force || !prev || prev.turn !== next.turn || prev.phase !== next.phase || debtKey(prev) !== debtKey(next)
+    || (prev.rollNo || 0) !== (next.rollNo || 0)
     || (next.auction && (!prev.auction || prev.auction.bidSeq !== next.auction.bidSeq || prev.auction.square !== next.auction.square));
   if (changed) schedule(room);
   broadcast(room);
@@ -285,7 +357,7 @@ function handOverHostIfGone(room) {
   const host = room.members.find((x) => x.id === room.hostId);
   if (!host || host.sockets.size) return;
   clearTimeout(room.hostTimer);
-  room.hostTimer = setTimeout(() => {
+  room.hostTimer = setTimeout(safe('host hand-over', () => {
     const h = room.members.find((x) => x.id === room.hostId);
     if (h && h.sockets.size) return;
     const next = room.members.find((x) => x.role === 'player' && !x.bot && x.sockets.size);
@@ -293,7 +365,7 @@ function handOverHostIfGone(room) {
     room.hostId = next.id;
     addChat(room, null, `${h ? h.name : 'The host'} left, so ${next.name} is the host now.`, 'system');
     broadcast(room);
-  }, HOST_GRACE_MS);
+  }), HOST_GRACE_MS);
   room.hostTimer.unref?.();
 }
 
@@ -305,7 +377,9 @@ function attach(ws, room, m) {
   ws.room = room;
   ws.member = m;
   m.sockets.add(ws);
+  m.offlineSince = null;
   room.touched = Date.now();
+  room.lastOnline = Date.now();
   send(ws, { t: 'joined', code: room.code, token: m.token, you: m.id, role: m.role });
   broadcast(room);
 }
@@ -319,10 +393,21 @@ function addChat(room, from, text, kind = 'chat') {
 function handle(ws, msg) {
   const t = msg.t;
   if (t === 'create') {
-    if (rooms.size >= MAX_ROOMS) return err(ws, 'The server is full right now. Try again later.');
     const name = cleanName(msg.name);
     if (!name) return err(ws, 'Type your name first.');
-    const room = makeRoom();
+    // One room per socket: a lobby this socket made and is alone in goes away (F2).
+    if (ws.room && !ws.room.game && ws.room.members.length === 1 && ws.member && ws.room.hostId === ws.member.id) {
+      deleteRoom(ws.room);
+      ws.room = null; ws.member = null;
+    }
+    const mine = [...rooms.values()].filter((r) => r.creatorIp === ws.ip);
+    // Free this address's empty lobbies first, then apply the cap.
+    for (const r of mine) if (!r.game && !r.members.some((x) => x.sockets.size)) deleteRoom(r);
+    if ([...rooms.values()].filter((r) => r.creatorIp === ws.ip).length >= ROOMS_PER_IP) {
+      return err(ws, `You already have ${ROOMS_PER_IP} rooms open. Finish or leave one first.`);
+    }
+    if (rooms.size >= MAX_ROOMS) return err(ws, 'The server is full right now. Try again later.');
+    const room = makeRoom(ws.ip);
     const m = { id: newId(), name, token: newToken(), role: 'player', sockets: new Set() };
     room.members.push(m);
     room.hostId = m.id;
@@ -339,10 +424,11 @@ function handle(ws, msg) {
     if (!wantsWatch) {
       if (room.game) return err(ws, 'This game has already started. You can join as a spectator.');
       if (players.length >= MAX_PLAYERS) return err(ws, `The room is full (${MAX_PLAYERS} players). You can watch instead.`);
-      if (players.some((x) => x.name.toLowerCase() === name.toLowerCase())) return err(ws, 'Someone in this room already has that name. Pick another.');
     } else if (room.members.filter((x) => x.role === 'spectator').length >= MAX_SPECTATORS) {
       return err(ws, 'Too many spectators in this room.');
     }
+    // Names are unique across players AND spectators, so nobody can pose as a player in chat (F14).
+    if (room.members.some((x) => x.name.toLowerCase() === name.toLowerCase())) return err(ws, 'Someone in this room already has that name. Pick another.');
     const m = { id: newId(), name, token: newToken(), role: wantsWatch ? 'spectator' : 'player', sockets: new Set() };
     room.members.push(m);
     if (wantsWatch) addChat(room, null, `${name} is watching.`, 'system');
@@ -423,6 +509,36 @@ function handle(ws, msg) {
     broadcast(room);
     return scheduleBots(room);
   }
+  if (t === 'removePlayer') {
+    if (m.id !== room.hostId) return err(ws, 'Only the host can remove a player.');
+    if (!room.game || room.game.phase === 'over') return err(ws, 'No game is running.');
+    const target = room.members.find((x) => x.id === msg.id && x.role === 'player' && (!x.bot || x.standIn));
+    const gp = target && room.game.players.find((p) => p.id === target.id);
+    if (!target || !gp || gp.bankrupt) return err(ws, 'Pick a player who is still in the game.');
+    if (target.sockets.size) return err(ws, `${target.name} is online. Only an absent player can be removed.`);
+    const r = act(room.game, '__system__', { type: 'forfeit', pid: target.id }, THEME, rng);
+    if (r.error) return err(ws, r.error);
+    target.bot = false; target.standIn = false;
+    addChat(room, null, `The host removed ${target.name} from the game. Their properties went back to the bank.`, 'system');
+    return commit(room, r.state, true);
+  }
+  if (t === 'reseat') {
+    // A friend whose phone died rejoins on a new device as a spectator; the host gives them their seat back.
+    if (m.id !== room.hostId) return err(ws, 'Only the host can move a seat.');
+    if (!room.game) return err(ws, 'No game is running.');
+    const seat = room.members.find((x) => x.id === msg.player && x.role === 'player' && (!x.bot || x.standIn));
+    const watcher = room.members.find((x) => x.id === msg.spectator && x.role === 'spectator');
+    if (!seat || !watcher) return err(ws, 'Pick an absent player and the spectator who should take that seat.');
+    if (seat.sockets.size) return err(ws, `${seat.name} is online on another device.`);
+    if (!watcher.sockets.size) return err(ws, `${watcher.name} is not connected.`);
+    seat.token = watcher.token;
+    seat.bot = false; seat.standIn = false; seat.offlineSince = null;
+    for (const s of watcher.sockets) { s.member = seat; seat.sockets.add(s); send(s, { t: 'joined', code: room.code, token: seat.token, you: seat.id, role: 'player' }); }
+    room.members = room.members.filter((x) => x.id !== watcher.id);
+    addChat(room, null, `${watcher.name} took back ${seat.name}'s seat.`, 'system');
+    broadcast(room);
+    return scheduleBots(room);
+  }
   if (t === 'endGame') {
     if (m.id !== room.hostId) return err(ws, 'Only the host can end the game.');
     if (!room.game || room.game.phase === 'over') return err(ws, 'No game is running.');
@@ -446,14 +562,15 @@ function handle(ws, msg) {
     const target = room.members.find((x) => x.id === msg.id);
     if (!target || target.id === room.hostId) return undefined;
     room.members = room.members.filter((x) => x.id !== target.id);
-    for (const s of target.sockets) send(s, { t: 'kicked' });
+    for (const s of target.sockets) { send(s, { t: 'kicked' }); s.room = null; s.member = null; }
+    target.sockets.clear();
     return broadcast(room);
   }
   if (t === 'leave') {
     if (!room.game) {
       room.members = room.members.filter((x) => x.id !== m.id);
-      if (room.hostId === m.id) room.hostId = room.members.find((x) => x.role === 'player')?.id || null;
-      if (!room.members.length) { rooms.delete(room.code); return undefined; }
+      if (room.hostId === m.id) room.hostId = room.members.find((x) => x.role === 'player' && !x.bot)?.id || null;
+      if (!room.members.some((x) => !x.bot)) { deleteRoom(room); ws.room = null; ws.member = null; return undefined; }
     }
     m.sockets.delete(ws);
     ws.room = null; ws.member = null;
@@ -469,8 +586,34 @@ function handle(ws, msg) {
   return err(ws, 'Unknown message.');
 }
 
+function clientIp(req) {
+  // Behind the Cloudflare tunnel every socket comes from 127.0.0.1; the tunnel puts the real address here.
+  const cf = req.headers['cf-connecting-ip'];
+  if (typeof cf === 'string' && cf) return cf.trim();
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff) return xff.split(',')[0].trim();
+  return req.socket.remoteAddress || '';
+}
+function deleteRoom(room) {
+  clearTimeout(room.turnTimer); clearTimeout(room.auctionTimer); clearTimeout(room.botTimer);
+  clearTimeout(room.debtTimer); clearTimeout(room.hostTimer);
+  rooms.delete(room.code);
+}
+const socketsByIp = new Map();
+
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
-wss.on('connection', (ws) => {
+wss.on('error', (e) => console.error('websocket server error:', e.message));
+wss.on('connection', (ws, req) => {
+  // F1: a bad frame (invalid UTF-8, too big) makes ws emit 'error'; without a listener that killed the process.
+  ws.on('error', () => ws.terminate());
+  ws.ip = clientIp(req);
+  const n = (socketsByIp.get(ws.ip) || 0) + 1;
+  socketsByIp.set(ws.ip, n);
+  ws.on('close', () => {
+    const left = (socketsByIp.get(ws.ip) || 1) - 1;
+    if (left <= 0) socketsByIp.delete(ws.ip); else socketsByIp.set(ws.ip, left);
+  });
+  if (n > SOCKETS_PER_IP) { ws.close(1013, 'Too many connections'); return; }
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.bucket = { tokens: 20, at: Date.now() };
@@ -493,6 +636,7 @@ wss.on('connection', (ws) => {
   ws.on('close', () => {
     if (ws.member) {
       ws.member.sockets.delete(ws);
+      if (!ws.member.sockets.size) ws.member.offlineSince = Date.now();
       if (ws.room) {
         handOverHostIfGone(ws.room);
         broadcast(ws.room);
@@ -501,21 +645,37 @@ wss.on('connection', (ws) => {
   });
 });
 
-setInterval(() => {
+setInterval(safe('keepalive', () => {
   for (const ws of wss.clients) {
     if (!ws.isAlive) { ws.terminate(); continue; }
     ws.isAlive = false;
     ws.ping();
   }
+}), 30000).unref();
+
+// Every few seconds: drop idle rooms (F2) and let a computer cover players who are gone (F4).
+setInterval(safe('room sweep', () => {
   const now = Date.now();
-  for (const [code, room] of rooms) {
+  for (const room of [...rooms.values()]) {
     const online = room.members.some((x) => x.sockets.size);
-    if (!online && now - room.touched > ROOM_IDLE_MS) {
-      clearTimeout(room.turnTimer); clearTimeout(room.auctionTimer); clearTimeout(room.botTimer);
-      rooms.delete(code);
+    if (online) room.lastOnline = now;
+    if (!online && !room.game && now - (room.lastOnline || room.touched) > LOBBY_IDLE_MS) { deleteRoom(room); continue; }
+    if (!online && now - room.touched > ROOM_IDLE_MS) { deleteRoom(room); continue; }
+    const g = room.game;
+    if (!g || g.phase === 'over' || !online) continue; // with nobody watching, nothing needs to move
+    let changed = false;
+    for (const mb of room.members) {
+      if (mb.role !== 'player' || mb.bot || mb.sockets.size || !mb.offlineSince) continue;
+      const gp = g.players.find((p) => p.id === mb.id);
+      if (!gp || gp.bankrupt || now - mb.offlineSince < STANDIN_AFTER_MS) continue;
+      mb.bot = true;
+      mb.standIn = true;
+      addChat(room, null, `${mb.name} has been away for a while, so a computer is playing for them until they come back.`, 'system');
+      changed = true;
     }
+    if (changed) { broadcast(room); scheduleBots(room); }
   }
-}, 30000).unref();
+}), Number(process.env.SWEEP_MS || 5000)).unref();
 
 const restored = restoreRooms();
 if (restored) console.log(`Restored ${restored} room(s) from ${STATE_FILE}`);

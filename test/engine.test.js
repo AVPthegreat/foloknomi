@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import THEME from '../shared/theme.js';
 import {
-  createGame, act, rentFor, netWorth, cleanSettings, buildProblem, mortgageValue, unmortgageCost, whoMustAct,
+  createGame, act, rentFor, netWorth, cleanSettings, buildProblem, mortgageValue, unmortgageCost, whoMustAct, liquidationValue,
 } from '../shared/engine.js';
 
 // ---- helpers ----
@@ -53,7 +53,8 @@ describe('theme sanity', () => {
   });
   it('never uses the forbidden classic names', () => {
     const text = JSON.stringify(THEME).toLowerCase();
-    for (const w of ['monopoly', 'boardwalk', 'park place', 'community chest', 'go to jail', 'mr. monopoly', 'free parking']) {
+    for (const w of ['monopoly', 'boardwalk', 'park place', 'community chest', 'go to jail', 'mr. monopoly', 'free parking',
+      'do not collect', 'take a trip', 'keep this card until', 'if nobody owns it', 'key-person']) {
       expect(text.includes(w)).toBe(false);
     }
     expect(/"chance"/.test(text)).toBe(false);
@@ -586,8 +587,8 @@ describe('debts and bankruptcy', () => {
   it('bankrupt to the bank: buildings return, properties are auctioned, game goes on', () => {
     let s = setup(3);
     give(s, 'a', ...SEED, 6);
-    s.props[SEED[0]].houses = 2; s.props[SEED[1]].houses = 2;
-    s.bank.houses -= 4;
+    s.props[SEED[0]].houses = 1; s.props[SEED[1]].houses = 1; // can raise 5 + 50 + 110 = 165 < 200
+    s.bank.houses -= 2;
     P(s, 'a').cash = 5;
     s = ok(s, 'a', { type: 'roll' }, dice(1, 3)); // tax 200
     expect(s.debts[0]).toMatchObject({ from: 'a', to: null });
@@ -630,6 +631,74 @@ describe('debts and bankruptcy', () => {
     expect(s.players[s.turn].id).toBe('a'); // still a's turn
     s = ok(s, 'a', { type: 'endTurn' });
     expect(s.players[s.turn].id).toBe('b');
+  });
+});
+
+describe('QA fixes (v0.2.2)', () => {
+  it('F7: with a bank debt and a player debt, the estate goes to the player creditor', () => {
+    let s = give(setup(3), 'b', 3);
+    s.props[3].houses = 0;
+    give(s, 'a', 6);
+    Object.assign(P(s, 'a'), { pos: 10, inJail: true, jailTries: 2, cash: 20 });
+    s = ok(s, 'a', { type: 'roll' }, dice(1, 2)); // third failed try: fine 50 to the bank, then rent at 13? no: 10+3 = 13
+    // make sure there is a bank debt first and a player debt second
+    s.debts = [{ from: 'a', to: null, amount: 50, reason: 'fine' }, { from: 'a', to: 'b', amount: 500, reason: 'rent' }];
+    P(s, 'a').cash = 0;
+    s.props[6].mortgaged = true;
+    s = ok(s, 'a', { type: 'bankrupt' });
+    expect(s.props[6].owner).toBe('b');
+    expect(s.phase).not.toBe('auction');
+  });
+  it('F8: no bankruptcy while selling and mortgaging could still pay', () => {
+    const s = give(setup(), 'a', 1, 3);
+    s.debts = [{ from: 'a', to: 'b', amount: 50, reason: 'rent' }];
+    P(s, 'a').cash = 40;
+    expect(liquidationValue(s, THEME, 'a')).toBe(40 + 30 + 30);
+    expect(bad(s, 'a', { type: 'bankrupt' })).toMatch(/still raise/);
+    s.debts[0].amount = 500;
+    ok(s, 'a', { type: 'bankrupt' });
+  });
+  it('F16: a creditor who cannot pay the 10% interest gets a debt for it', () => {
+    let s = give(setup(3), 'a', 39);
+    s.props[39].mortgaged = true; // interest 20
+    P(s, 'b').cash = 5;
+    s.debts = [{ from: 'a', to: 'b', amount: 900, reason: 'rent' }];
+    P(s, 'a').cash = 0;
+    s = ok(s, 'a', { type: 'bankrupt' });
+    expect(s.props[39].owner).toBe('b');
+    expect(s.debts[0]).toMatchObject({ from: 'b', to: null, amount: 20 });
+  });
+  it('host forfeit: an absent current player leaves, assets go to the bank, the turn moves on', () => {
+    let s = give(setup(3, { auctions: false }), 'a', 6);
+    s = ok(s, '__system__', { type: 'forfeit', pid: 'a' });
+    expect(P(s, 'a').bankrupt).toBe(true);
+    expect(s.props[6].owner).toBe(null);
+    expect(s.players[s.turn].id).toBe('b');
+    expect(s.phase).toBe('roll');
+    bad(s, 'b', { type: 'forfeit', pid: 'c' }); // players cannot use it
+  });
+  it('host forfeit during the absent player\'s own auction: the turn moves on after it', () => {
+    let s = setup(3);
+    s = ok(s, 'a', { type: 'roll' }, dice(1, 2));
+    s = ok(s, 'a', { type: 'decline' });
+    s = ok(s, '__system__', { type: 'forfeit', pid: 'a' });
+    expect(s.phase).toBe('auction');
+    expect(s.auction.active).not.toContain('a');
+    s = ok(s, 'b', { type: 'bid', amount: 10 });
+    s = ok(s, '__system__', { type: 'auctionClose' });
+    expect(s.props[3].owner).toBe('b');
+    expect(s.players[s.turn].id).toBe('b');
+    expect(s.phase).toBe('roll');
+  });
+  it('F5: every roll bumps rollNo (the server restarts the turn clock on it)', () => {
+    let s = setup();
+    s = ok(s, 'a', { type: 'roll' }, dice(2, 2));
+    expect(s.rollNo).toBe(1);
+    s = ok(s, 'a', { type: 'roll' }, dice(1, 2));
+    expect(s.rollNo).toBe(2);
+  });
+  it('F4: the turn timer is on (90 s) by default', () => {
+    expect(setup().settings.turnTimer).toBe(90);
   });
 });
 

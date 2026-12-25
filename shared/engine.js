@@ -13,7 +13,7 @@ export const DEFAULT_SETTINGS = {
   startingCash: 1500,
   jackpot: false, // tax and fees go to the Chai Break pot; landing there collects it
   auctions: true, // a declined property goes to auction
-  turnTimer: 0, // seconds, 0 = off (the server enforces it)
+  turnTimer: 90, // seconds, 0 = off (the server enforces it). On by default so one absent player cannot freeze a game.
 };
 
 export function cleanSettings(input = {}, base = DEFAULT_SETTINGS) {
@@ -381,8 +381,9 @@ function checkWinner(s, theme) {
 
 function goBankrupt(s, theme, pid) {
   const p = player(s, pid);
-  const debt = s.debts.find((d) => d.from === pid);
-  const creditor = debt && debt.to ? player(s, debt.to) : null;
+  // The estate goes to the first PLAYER this player owes (F7); debts to the bank alone send it to the bank.
+  const debt = s.debts.find((d) => d.from === pid && d.to) || null;
+  const creditor = debt ? player(s, debt.to) : null;
   const wasCurrent = current(s).id === pid;
   // Buildings go back to the bank at half price; that cash joins the estate.
   let cash = p.cash;
@@ -410,10 +411,7 @@ function goBankrupt(s, theme, pid) {
     for (const i of owned) {
       s.props[i].owner = creditor.id;
       // Classic rule: the receiver of a mortgaged property pays 10% interest at once.
-      if (s.props[i].mortgaged) {
-        const fee = mortgageInterest(theme.squares[i]);
-        if (creditor.cash >= fee) creditor.cash -= fee;
-      }
+      if (s.props[i].mortgaged) charge(s, theme, creditor.id, mortgageInterest(theme.squares[i]), null, 'interest');
     }
     creditor.cards.push(...p.cards);
     log(s, `${p.name} is bankrupt. ${creditor.name} takes ${fmt(theme, cash)} and ${owned.length} properties.`, 'bad');
@@ -425,6 +423,7 @@ function goBankrupt(s, theme, pid) {
   p.cards = [];
   fx(s, { kind: 'bankrupt', pid });
   if (checkWinner(s, theme)) return;
+  if (wasCurrent && s.phase === 'auction') s.resume = 'next'; // the turn moves on once the running auction ends
   if (!creditor && s.settings.auctions && owned.length) {
     const resume = wasCurrent ? 'next' : s.phase === 'auction' ? s.resume : s.phase;
     if (s.phase === 'auction') s.auctionQueue.push(...owned);
@@ -432,6 +431,19 @@ function goBankrupt(s, theme, pid) {
     return;
   }
   if (wasCurrent && s.phase !== 'auction') { s.phase = 'end'; nextTurn(s, theme); }
+}
+
+// Everything a player could still raise: cash + selling every building + mortgaging every free property.
+export function liquidationValue(s, theme, pid) {
+  const p = player(s, pid);
+  let v = p.cash;
+  theme.squares.forEach((sq, i) => {
+    const pr = s.props[i];
+    if (!pr || pr.owner !== pid) return;
+    if (pr.houses) v += Math.floor((sq.house * pr.houses) / 2);
+    if (!pr.mortgaged) v += mortgageValue(sq);
+  });
+  return v;
 }
 
 // Can this player build one more level on idx? Returns an error string or null.
@@ -530,6 +542,7 @@ function apply(s, pid, a, theme, rng) {
       if (s.phase !== 'roll') fail('You cannot roll right now.');
       const d = rollDice(rng);
       s.dice = d;
+      s.rollNo = (s.rollNo || 0) + 1;
       const isDouble = d[0] === d[1];
       fx(s, { kind: 'dice', dice: d, pid: p.id });
       log(s, `${p.name} rolls ${d[0]} and ${d[1]}${isDouble ? ', a double' : ''}.`, 'roll');
@@ -743,7 +756,22 @@ function apply(s, pid, a, theme, rng) {
     case 'bankrupt': {
       const d = s.debts.find((x) => x.from === p.id);
       if (!d) fail('You can only declare bankruptcy when you owe more than you can pay.');
+      // F8: no bankruptcy while selling and mortgaging could still cover what you owe.
+      const owed = s.debts.filter((x) => x.from === p.id).reduce((n, x) => n + x.amount, 0);
+      const canRaise = liquidationValue(s, theme, p.id);
+      if (canRaise >= owed) fail(`You can still raise ${fmt(theme, canRaise)} by selling buildings and mortgaging, which covers the ${fmt(theme, owed)} you owe. Raise it, then pay.`);
       goBankrupt(s, theme, p.id);
+      return;
+    }
+    case 'forfeit': {
+      // The host removes an absent player: everything goes back to the bank.
+      if (!system) fail('Only the host can remove a player.');
+      const q = player(s, a.pid);
+      if (!q || q.bankrupt) fail('That player is not in the game.');
+      s.debts = s.debts.filter((x) => x.from !== q.id);
+      s.debts.unshift({ from: q.id, to: null, amount: 0, reason: 'forfeit' });
+      log(s, `${q.name} leaves the game.`, 'bad');
+      goBankrupt(s, theme, q.id);
       return;
     }
     case 'proposeTrade': {

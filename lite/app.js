@@ -176,7 +176,7 @@ function actionBar(g, me, myTurn, debtor) {
   if (g.phase === 'over') return `<div class="actions card"><p>Game over.</p><div class="btns">${room.hostId === you ? '<button class="primary" data-rematch>New game, same room</button>' : ''}<button data-leave>Leave room</button></div></div>`;
   if (debtor === me.id) {
     const d = g.debts[0];
-    note = `You owe <b>${money(d.amount)}</b>${d.to ? ` to ${esc(g.players.find((p) => p.id === d.to).name)}` : ' to the bank'}. You have ${money(me.cash)}. Sell buildings or mortgage (tap your squares), then pay.`;
+    note = `You owe <b>${money(d.amount)}</b>${d.to ? ` to ${esc(g.players.find((p) => p.id === d.to).name)}` : ' to the bank'}. You have ${money(me.cash)}. Sell buildings or mortgage (tap your squares), then pay.${room.debtDeadline ? ` If you do nothing, it is settled for you in <span class="timer" data-deadline="${room.debtDeadline - room.serverNow + Date.now()}"></span>.` : ''}`;
     btns.push(`<button class="primary" data-act="payDebt" ${me.cash < d.amount ? 'disabled' : ''}>Pay ${money(d.amount)}</button>`);
     btns.push('<button class="danger" data-act="bankrupt">Declare bankruptcy</button>');
   } else if (debtor) {
@@ -259,9 +259,15 @@ function squareSheet(i) {
 function memberTag(id) {
   const m = room.members.find((x) => x.id === id);
   if (!m) return '';
-  if (m.standIn) return ' <em>computer standing in</em>';
+  const gp = room.game.players.find((p) => p.id === id);
+  const hostTools = room.hostId === you && room.game.phase !== 'over' && gp && !gp.bankrupt;
+  const watchers = room.members.filter((x) => x.role === 'spectator' && x.online);
+  const absentTools = hostTools
+    ? ` <button class="ghost small" data-removeplayer="${m.id}">Remove from game</button>${watchers.map((w) => ` <button class="ghost small" data-reseat="${m.id}" data-watcher="${w.id}">Give seat to ${esc(w.name)}</button>`).join('')}`
+    : '';
+  if (m.standIn) return ` <em>computer standing in</em>${absentTools}`;
   if (m.bot) return ' <em>computer</em>';
-  if (!m.online) return ` <em>offline</em>${room.hostId === you && room.game.phase !== 'over' ? ` <button class="ghost small" data-takeover="${m.id}">Let a computer play</button>` : ''}`;
+  if (!m.online) return ` <em>offline</em>${hostTools ? ` <button class="ghost small" data-takeover="${m.id}">Let a computer play</button>` : ''}${absentTools}`;
   return '';
 }
 
@@ -374,6 +380,8 @@ document.addEventListener('click', (e) => {
   else if (b.dataset.kick) send({ t: 'kick', id: b.dataset.kick });
   else if (b.dataset.addbot !== undefined) send({ t: 'addBot' });
   else if (b.dataset.takeover) send({ t: 'takeOver', id: b.dataset.takeover });
+  else if (b.dataset.removeplayer) { if (confirm('Remove this player from the game? Their properties go back to the bank.')) send({ t: 'removePlayer', id: b.dataset.removeplayer }); }
+  else if (b.dataset.reseat) send({ t: 'reseat', player: b.dataset.reseat, spectator: b.dataset.watcher });
   else if (b.dataset.removebot) send({ t: 'removeBot', id: b.dataset.removebot });
   else if (b.dataset.rematch !== undefined) send({ t: 'rematch' });
   else if (b.dataset.endgame !== undefined) { if (confirm('End the game now? The player with the highest net worth wins.')) send({ t: 'endGame' }); }
@@ -402,8 +410,7 @@ document.addEventListener('input', (e) => {
 });
 
 setInterval(() => {
-  const t = document.querySelector('.timer');
-  if (t) { const left = Math.max(0, Math.round((Number(t.dataset.deadline) - Date.now()) / 1000)); t.textContent = `${left}s left`; }
+  document.querySelectorAll('.timer').forEach((t) => { const left = Math.max(0, Math.round((Number(t.dataset.deadline) - Date.now()) / 1000)); t.textContent = `${left}s left`; });
 }, 500);
 
 connect();

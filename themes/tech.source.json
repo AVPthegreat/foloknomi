@@ -534,7 +534,7 @@
       "index": 30,
       "type": "go_to_lockup",
       "name": "Outage! Go to the Server Room",
-      "description": "Production is down. Go straight to the Server Room. Do not pass Launch Day, do not collect 200."
+      "description": "Production is down. Straight to the Server Room, no salary on the way."
     },
     {
       "index": 31,
@@ -694,7 +694,7 @@
         {
           "id": "A02",
           "title": "Acqui-hire Talks",
-          "text": "A big e-commerce player wants to meet your team. Advance to Flipkart. If you pass Launch Day, collect 200.",
+          "text": "A big e-commerce player wants to meet your team. Head to Flipkart; salary still counts if you loop past Launch Day.",
           "action": {
             "type": "move_to",
             "value": 24
@@ -703,7 +703,7 @@
         {
           "id": "A03",
           "title": "Pivot to Services",
-          "text": "Your app now books plumbers instead of playlists. Advance to Urban Company. If you pass Launch Day, collect 200.",
+          "text": "Your app now books plumbers instead of playlists. Head to Urban Company; salary still counts if you loop past Launch Day.",
           "action": {
             "type": "move_to",
             "value": 11
@@ -712,7 +712,7 @@
         {
           "id": "A04",
           "title": "GPU Hungry",
-          "text": "Your model training needs more juice. Advance to the nearest utility. If nobody owns it, you may buy it. If someone does, roll the dice and pay them 10 times the roll.",
+          "text": "Your model training needs more juice. Jump ahead to the next utility. Unclaimed? It is yours to buy. Claimed? Roll again and hand the owner ten times what you roll.",
           "action": {
             "type": "move_nearest_utility",
             "value": 10
@@ -721,7 +721,7 @@
         {
           "id": "A05",
           "title": "Lift and Shift",
-          "text": "Time to move your servers. Advance to the nearest cloud station. If nobody owns it, you may buy it. If someone does, pay them twice the usual rent.",
+          "text": "Time to move your servers. Jump ahead to the next cloud square. Unclaimed? It is yours to buy. Claimed? The owner charges you double rent.",
           "action": {
             "type": "move_nearest_station",
             "value": 2
@@ -730,7 +730,7 @@
         {
           "id": "A06",
           "title": "Multi-Cloud Strategy",
-          "text": "Your CTO read a blog post. Advance to the nearest cloud station. If nobody owns it, you may buy it. If someone does, pay them twice the usual rent.",
+          "text": "Your CTO read a blog post. Jump ahead to the next cloud square. Unclaimed? It is yours to buy. Claimed? The owner charges you double rent.",
           "action": {
             "type": "move_nearest_station",
             "value": 2
@@ -748,7 +748,7 @@
         {
           "id": "A08",
           "title": "Root Access",
-          "text": "You know the admin password. Leave the Server Room free. Keep this card until you need it, or trade it.",
+          "text": "You know the admin password. Hold on to this: it walks you out of the Server Room once. You can also trade it.",
           "action": {
             "type": "get_out_card",
             "value": null
@@ -767,7 +767,7 @@
         {
           "id": "A10",
           "title": "Friday Deploy",
-          "text": "You pushed straight to production on a Friday evening. Go directly to the Server Room. Do not pass Launch Day, do not collect 200.",
+          "text": "You pushed straight to production on a Friday evening. Straight to the Server Room, no salary on the way.",
           "action": {
             "type": "go_to_lockup",
             "value": null
@@ -796,7 +796,7 @@
         {
           "id": "A13",
           "title": "Cloud Credits Expiring",
-          "text": "Use them before they vanish. Take a trip to AWS Cloud Region. If you pass Launch Day, collect 200.",
+          "text": "Use them before they vanish. Ride over to AWS Cloud Region; salary still counts if you loop past Launch Day.",
           "action": {
             "type": "move_to",
             "value": 5
@@ -878,7 +878,7 @@
         {
           "id": "B05",
           "title": "Incident Pardon",
-          "text": "The post-mortem says it was not your fault. Leave the Server Room free. Keep this card until you need it, or trade it.",
+          "text": "The post-mortem says it was not your fault. Hold on to this: it walks you out of the Server Room once. You can also trade it.",
           "action": {
             "type": "get_out_card",
             "value": null
@@ -888,7 +888,7 @@
         {
           "id": "B06",
           "title": "Leaked API Key",
-          "text": "You committed a secret key to a public repository. Go directly to the Server Room. Do not pass Launch Day, do not collect 200.",
+          "text": "You committed a secret key to a public repository. Straight to the Server Room, no salary on the way.",
           "action": {
             "type": "go_to_lockup",
             "value": null
@@ -923,8 +923,8 @@
         },
         {
           "id": "B10",
-          "title": "Key-Person Policy Matures",
-          "text": "Your founder insurance policy pays out. Collect 100.",
+          "title": "Founder Cover Pays Out",
+          "text": "The insurance you bought on a whim in year one finally pays. Collect 100.",
           "action": {
             "type": "collect",
             "value": 100
@@ -989,7 +989,7 @@
       ]
     }
   },
-  "rules_text": "FOLONOMY: TECH EDITION. THE RULES\n\nGOAL\nBuild the biggest tech empire on the board. Buy companies, collect rent, build offices, and be the last founder still solvent.\n\nSETUP\n2 to 8 players, one phone each. Each player picks a token and takes 1500 from the bank (the starting_cash house rule can change this). The bank holds all other money, the 32 houses and the 12 hotels, and every unsold property. Shuffle the Pivot deck and the Funding Round deck and place them face down. Play goes in the order players joined the room.\n\nYOUR TURN\nRoll two dice and move your token clockwise that many squares. Then do what the square you land on asks: buy it, pay rent, pay a tax, draw a card, or just rest. Each time you pass or land on Launch Day you collect 200 salary from the bank. You never collect salary when a square or card sends you to the Server Room.\n\nDOUBLES\nIf you roll a double, finish your move, then roll again. If you roll a third double in the same turn, do not move: go straight to the Server Room and your turn ends.\n\nBUYING\nWhen you land on a company, cloud station or utility that nobody owns, you may buy it for the printed price. If you decline, it goes to auction.\n\nAUCTIONS\nIn an auction every player may bid, including the one who declined. Bids start at any amount; each bid must beat the last. If nobody raises for a few seconds, the top bid wins. The highest bidder pays the bank and takes the property. If nobody bids, it stays with the bank. (Switch off with the auctions house rule; then a declined property simply stays unsold.)\n\nRENT\nWhen you land on a property someone else owns, you pay them the rent shown. A company's rent depends on its houses or hotel. Cloud stations charge 25, 50, 100 or 200 depending on how many stations the owner holds. Utilities charge the dice roll times 4 if the owner holds one utility, or times 10 if they hold both. No rent is due on a mortgaged property. At a table, the owner must ask for rent before the next player rolls; the app collects it automatically.\n\nFULL SETS\nOwning every company in a colour set doubles the base rent on that set's companies that have no buildings. A mortgaged company in the set still earns nothing, but the others keep the double rent.\n\nBUILDING\nOnce you own a full set and none of it is mortgaged, you may buy houses for those companies at the set's house cost, on your turn or between other players' turns. Build evenly: a company may not get another house while any other company in the set has fewer. After four houses on every company in the set, you may swap a company's four houses for a hotel by paying the house cost once more; the four houses go back to the bank. Selling buildings back to the bank returns half their cost, and selling must also be even.\n\nBUILDING SUPPLY\nThere are only 32 houses and 12 hotels. If the bank runs out, nobody can build until buildings are returned.\n\nMORTGAGES\nYou may mortgage a property with no buildings to the bank for its mortgage value, which is half its price. Sell every building in that colour set first. To lift a mortgage, pay the mortgage value plus 10%, rounded up. A player who receives a mortgaged property in a trade or bankruptcy pays the bank 10% of its mortgage value straight away, and may lift the mortgage then or later.\n\nTHE SERVER ROOM (LOCK-UP)\nYou are sent to the Server Room by landing on \"Outage! Go to the Server Room\", by a card, or by rolling three doubles in one turn. If you reach the Server Room by an ordinary roll, you are just visiting and nothing happens. While locked up you may still collect rent, build, trade and mortgage. To get out, on your turn either pay a 50 fine before rolling, use a get-out card, or roll a double (you move by that roll but do not roll again). If you fail to roll a double on your third try, you must pay the 50 fine and then move by that roll.\n\nCARDS\nLanding on a Pivot or Funding Round square means taking the top card of that deck, doing what it says, and putting it at the bottom. A card that moves you forward past Launch Day pays your 200 salary. A \"nearest cloud station\" card charges twice the usual rent if the station is owned; a \"nearest utility\" card makes you roll and pay 10 times the roll if it is owned. Get-out cards are kept until used or traded, then go to the bottom of their deck.\n\nTAXES AND THE CAFÉ\nTax squares are paid to the bank. The Coworking Café is a free rest stop: nothing happens there unless the rest_square_jackpot house rule is on, in which case all taxes and card fines go into the middle and the next player to land on the Café takes the pot.\n\nTRADING\nAt any time between moves, players may trade properties, cash and get-out cards on any terms they agree. A company can only be traded once every building in its colour set has been sold back to the bank.\n\nDEBTS AND BANKRUPTCY\nIf you owe more than the cash you hold, raise money by selling buildings and mortgaging property. If you still cannot pay, you are bankrupt and out of the game. If you owe another player, they take all your cash, property and get-out cards (with the 10% rule for mortgaged property). If you owe the bank, your buildings return to the bank, your properties are auctioned without mortgages, and your get-out cards go back under their decks.\n\nWINNING\nThe last player left in the game wins. For a shorter game, the host can end it early: the founder with the highest net worth (cash, plus property and buildings at what the bank would pay for them) wins.",
+  "rules_text": "FOLONOMY: TECH EDITION. THE RULES\n\nGOAL\nBuild the biggest tech empire on the board. Buy companies, collect rent, build offices, and be the last founder still solvent.\n\nSETUP\n2 to 8 players, one phone each. Each player picks a token and takes 1500 from the bank (the starting_cash house rule can change this). The bank holds all other money, the 32 houses and the 12 hotels, and every unsold property. Shuffle the Pivot deck and the Funding Round deck and place them face down. Play goes in the order players joined the room.\n\nYOUR TURN\nRoll two dice and move your token clockwise that many squares. Then do what the square you land on asks: buy it, pay rent, pay a tax, draw a card, or just rest. Each time you pass or land on Launch Day you collect 200 salary from the bank. You never collect salary when a square or card sends you to the Server Room.\n\nDOUBLES\nIf you roll a double, finish your move, then roll again. If you roll a third double in the same turn, do not move: go straight to the Server Room and your turn ends.\n\nBUYING\nWhen you land on a company, cloud station or utility that nobody owns, you may buy it for the printed price. If you decline, it goes to auction.\n\nAUCTIONS\nIn an auction every player may bid, including the one who declined. Bids start at any amount; each bid must beat the last. If nobody raises for a few seconds, the top bid wins. The highest bidder pays the bank and takes the property. If nobody bids, it stays with the bank. (Switch off with the auctions house rule; then a declined property simply stays unsold.)\n\nRENT\nWhen you land on a property someone else owns, you pay them the rent shown. A company's rent depends on its houses or hotel. Cloud stations charge 25, 50, 100 or 200 depending on how many stations the owner holds. Utilities charge the dice roll times 4 if the owner holds one utility, or times 10 if they hold both. No rent is due on a mortgaged property. At a table, the owner must ask for rent before the next player rolls; the app collects it automatically.\n\nFULL SETS\nOwning every company in a colour set doubles the base rent on that set's companies that have no buildings. A mortgaged company in the set still earns nothing, but the others keep the double rent.\n\nBUILDING\nOnce you own a full set and none of it is mortgaged, you may buy houses for those companies at the set's house cost, on your turn or between other players' turns. Build evenly: a company may not get another house while any other company in the set has fewer. After four houses on every company in the set, you may swap a company's four houses for a hotel by paying the house cost once more; the four houses go back to the bank. Selling buildings back to the bank returns half their cost, and selling must also be even.\n\nBUILDING SUPPLY\nThere are only 32 houses and 12 hotels. If the bank runs out, nobody can build until buildings are returned.\n\nMORTGAGES\nYou may mortgage a property with no buildings to the bank for its mortgage value, which is half its price. Sell every building in that colour set first. To lift a mortgage, pay the mortgage value plus 10%, rounded up. A player who receives a mortgaged property in a trade or bankruptcy pays the bank 10% of its mortgage value straight away, and may lift the mortgage then or later.\n\nTHE SERVER ROOM (LOCK-UP)\nYou are sent to the Server Room by landing on \"Outage! Go to the Server Room\", by a card, or by rolling three doubles in one turn. If you reach the Server Room by an ordinary roll, you are just visiting and nothing happens. While locked up you may still collect rent, build, trade and mortgage. To get out, on your turn either pay a 50 fine before rolling, use a get-out card, or roll a double (you move by that roll but do not roll again). If you fail to roll a double on your third try, you must pay the 50 fine and then move by that roll.\n\nCARDS\nLanding on a Pivot or Funding Round square means taking the top card of that deck, doing what it says, and putting it at the bottom. A card that moves you forward past Launch Day pays your 200 salary. A \"nearest cloud station\" card charges twice the usual rent if the station is owned; a \"nearest utility\" card makes you roll and pay 10 times the roll if it is owned. Server Room passes are held until used or traded, then slipped under their deck.\n\nTAXES AND THE CAFÉ\nTax squares are paid to the bank. The Coworking Café is a free rest stop: nothing happens there unless the rest_square_jackpot house rule is on, in which case all taxes and card fines go into the middle and the next player to land on the Café takes the pot.\n\nTRADING\nAt any time between moves, players may trade properties, cash and get-out cards on any terms they agree. A company can only be traded once every building in its colour set has been sold back to the bank.\n\nDEBTS AND BANKRUPTCY\nIf you owe more than the cash you hold, raise money by selling buildings and mortgaging property. If you still cannot pay, you are bankrupt and out of the game. If you owe another player, they take all your cash, property and get-out cards (with the 10% rule for mortgaged property). If you owe the bank, your buildings return to the bank, your properties are auctioned without mortgages, and your get-out cards go back under their decks.\n\nWINNING\nThe last player left in the game wins. For a shorter game, the host can end it early: the founder with the highest net worth (cash, plus property and buildings at what the bank would pay for them) wins.",
   "house_rules": {
     "rest_square_jackpot": false,
     "auctions": true,
