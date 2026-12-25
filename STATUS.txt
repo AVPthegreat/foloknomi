@@ -14,3 +14,11 @@ READY v0.2 2026-12-25 18:09 UTC (branch 'next', worktree /home/faurus/dev/folono
     git -C /home/faurus/dev/folonomy merge --ff-only next
     docker restart folonomy        (or re-run the docker command; optional restore-after-restart: add  -v <writable dir>:/state -e STATE_DIR=/state)
   Do not run the merge without the restart right after: the running v0.1 server would serve the new client files to anyone who refreshes.
+
+READY v0.2.1 2026-12-25 18:18 UTC (branch 'next' now also contains the UI team's React client from main; same two deploy commands as v0.2 above)
+  Adds on top of v0.2: host can let a computer play for a friend who LEFT (offline); the friend gets the seat back by reopening the page.
+  Room snapshots tested: with STATE_DIR mounted, a restart brings games back (resume works, same game state).
+  Lite: typed text (chat, trade cash, bids) no longer wiped while computers act; custom bid amount.
+  Rules: selling a hotel when the bank has fewer than 4 houses now gives back what the bank has (was: refused, could force a bankruptcy).
+  After the restart: / serves the React client (client/dist has its ready marker), /lite/ is the plain fallback.
+  Proof: 84 vitest; browser e2e (3 players, reconnect, auction, trade, chat, vs computers, typing while computers act) 0 page errors; server e2e (stand-in + restore after restart) all pass.
