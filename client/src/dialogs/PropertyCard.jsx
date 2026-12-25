@@ -8,6 +8,8 @@
 //   viewer     optional player id: "You own 1 of 3 in this set"
 //   compact    smaller version (no rent table) for the auction
 import { Icon } from './icons.jsx';
+import BrandLogo from '../logos/BrandLogo.jsx';
+import { brandOf } from '../theme.js';
 import { bandOf, groupSquares, money, mortgageValue, readableOn, setNameOf } from './rules.js';
 
 const LEVELS = ['Rent', 'With 1 house', 'With 2 houses', 'With 3 houses', 'With 4 houses', 'With a hotel'];
@@ -34,7 +36,10 @@ export default function PropertyCard({ theme, index, game, viewer, compact = fal
         <span className="fo-deed-type">{typeLabel}</span>
       </div>
       <div className="fo-deed-head">
-        <h3 className="fo-deed-name">{sq.name}</h3>
+        <h3 className="fo-deed-name">
+          {brandOf(sq) ? <BrandLogo brand={brandOf(sq).startsWith('name:') ? null : brandOf(sq)} name={sq.name} className="fo-deed-logo" /> : null}
+          {sq.name}
+        </h3>
         <p className="fo-deed-price"><span className="fo-sr">Price </span>{m(sq.price)}</p>
       </div>
       {setLine && <p className="fo-deed-set"><span className="fo-dlg-dot" style={{ background: band }} aria-hidden="true" />{setLine}</p>}

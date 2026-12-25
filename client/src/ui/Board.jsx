@@ -17,6 +17,7 @@
 //   hopMs            ms per square while a token hops (default 120)
 //   formatMoney(n)   default "$1,500"
 //   typeLabels       override labels per square type, e.g. { chance: 'Pitch Deck' }
+import BrandLogo, { FaurusMark } from '../logos/BrandLogo.jsx';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon, iconForType } from './icons.jsx';
 import {
@@ -80,9 +81,7 @@ function Buildings({ level }) {
 export function Logo({ compact = false }) {
   return (
     <div className={`fo-logo${compact ? ' fo-logo-compact' : ''}`} translate="no">
-      <span className="fo-logo-mark" aria-hidden="true">
-        <span /><span /><span /><span />
-      </span>
+      <span className="fo-logo-mark fo-logo-faurus" aria-hidden="true"><FaurusMark size={22} /></span>
       <span className="fo-logo-word">Folonomy</span>
     </div>
   );
@@ -124,7 +123,7 @@ function SquareDetail({ i, sq, owner, level, isMortgaged, here, formatMoney, typ
             {typeLabel}
           </p>
           <h2 id={titleId} className="fo-detail-name">
-            {sq?.logo ? <img className="fo-detail-logo" src={sq.logo} alt="" /> : null}
+            {sq?.brand ? <BrandLogo brand={sq.brand.startsWith('name:') ? null : sq.brand} name={sq.name} className="fo-detail-logo" /> : null}
             {sq?.name || `Square ${i + 1}`}
           </h2>
         </div>
@@ -183,7 +182,7 @@ function TokenLayer({ tokens, currentPlayerId, hopMs, onMoveEnd }) {
       const k = seen.get(t.position) || 0;
       seen.set(t.position, k + 1);
       const { x, y } = tokenPoint(t.position);
-      const { ox, oy } = clusterOffset(k, counts.get(t.position), t.position % 10 === 0);
+      const { ox, oy } = clusterOffset(k, counts.get(t.position), t.position % 10 === 0, sideOf(t.position));
       return { ...t, x, y, ox, oy };
     });
   }, [tokens]);
@@ -383,10 +382,8 @@ export default function Board({
                   <span className="fo-sq-band"><Buildings level={level} /></span>
                 )}
                 <span className="fo-sq-body">
-                  {sq.logo ? (
-                    <span className="fo-sq-logo"><img src={sq.logo} alt="" loading="lazy" decoding="async" draggable="false" /></span>
-                  ) : sq.monogram ? (
-                    <span className="fo-sq-logo fo-sq-mono">{sq.monogram}</span>
+                  {sq.brand ? (
+                    <BrandLogo brand={sq.brand.startsWith('name:') ? null : sq.brand} name={sq.name} className="fo-sq-logo" />
                   ) : icon && <Icon name={icon} className="fo-sq-icon" />}
                   <span className="fo-sq-name">{sq.name}</span>
                   {sq.price != null && side !== 'corner' && !owner && <span className="fo-sq-price">{formatMoney(sq.price)}</span>}
