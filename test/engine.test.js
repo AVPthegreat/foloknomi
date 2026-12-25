@@ -243,9 +243,12 @@ describe('building', () => {
     const s = give(setup(), 'a', ...SEED);
     P(s, 'a').cash = 5000;
     s.bank.houses = 0;
-    expect(bad(s, 'a', { type: 'build', square: SEED[0] })).toMatch(/no houses left/);
+    expect(bad(s, 'a', { type: 'build', square: SEED[0] })).toBe('The bank has no offices left (all 32 are on the board). Wait until someone sells or upgrades to an HQ.');
+    expect(buildProblem(s, THEME, 'a', SEED[0])).toMatch(/^The bank has no offices left/);
     s.props[SEED[0]].houses = 4; s.props[SEED[1]].houses = 4; s.bank.hotels = 0;
-    expect(bad(s, 'a', { type: 'build', square: SEED[0] })).toMatch(/no hotels left/);
+    expect(bad(s, 'a', { type: 'build', square: SEED[0] })).toBe('The bank has no HQs left (all 12 are on the board). Wait until someone sells one.');
+    // the stock is part of the state every snapshot carries
+    expect(s.bank).toEqual({ houses: 0, hotels: 0 });
   });
   it('selling a hotel when the bank has fewer than 4 houses gives back what it has, rest paid at half', () => {
     let s = give(setup(), 'a', ...SEED);
@@ -774,6 +777,8 @@ describe('final standings (v0.3.0 history)', () => {
     s = ok(s, '__system__', { type: 'forfeit', pid: 'a' });
     s = ok(s, '__system__', { type: 'endEarly' });
     expect(s.winner).toBe('c');
+    expect(s.endedBy).toBe('host');
+    expect(s.log.at(-1).text).toMatch(/^The host ended the game\. C wins/);
     expect(finalStandings(s, THEME).map((r) => [r.id, r.place, r.netWorth])).toEqual([['c', 1, 1700], ['b', 2, 1600], ['d', 3, 1500], ['a', 4, 0]]);
   });
   it('everyone out ends the game with no winner (removals only)', () => {
@@ -783,5 +788,54 @@ describe('final standings (v0.3.0 history)', () => {
     expect(s.phase).toBe('over');
     expect(s.winner).toBe(null);
     expect(finalStandings(s, THEME).map((r) => r.place)).toEqual([1, 2]);
+  });
+});
+
+describe('resign (v0.3.2)', () => {
+  it('out of turn, owing a player: that player takes everything', () => {
+    let s = give(setup(3), 'b', ...SERIES_A);
+    s.props[SERIES_A[0]].houses = 1; // a building goes back to the bank; its half value joins the estate
+    s.debts = [{ from: 'b', to: 'c', amount: 900, reason: 'rent' }];
+    P(s, 'b').cash = 100;
+    s = ok(s, 'b', { type: 'resign' });
+    expect(P(s, 'b').bankrupt).toBe(true);
+    expect(SERIES_A.map((i) => s.props[i].owner)).toEqual(['c', 'c', 'c']);
+    expect(P(s, 'c').cash).toBe(1500 + 100 + Math.floor(THEME.squares[SERIES_A[0]].house / 2));
+    expect(s.log.some((l) => l.text === 'B resigned.')).toBe(true);
+    expect(s.players[s.turn].id).toBe('a'); // not b's turn: nothing else moves
+    expect(s.debts).toEqual([]);
+  });
+  it('owing nobody: the bank takes it and auctions the properties one by one', () => {
+    let s = give(setup(3), 'b', 6, 8);
+    s = ok(s, 'b', { type: 'resign' });
+    expect(s.phase).toBe('auction');
+    expect(s.auction.square).toBe(6);
+    expect(s.auctionQueue).toEqual([8]);
+    expect(s.auction.active).not.toContain('b');
+  });
+  it('on your own turn with auctions off: properties go back unowned and the turn moves on', () => {
+    let s = give(setup(3, { auctions: false }), 'a', 6);
+    s = ok(s, 'a', { type: 'resign' });
+    expect(s.props[6].owner).toBe(null);
+    expect(s.players[s.turn].id).toBe('b');
+    expect(s.phase).toBe('roll');
+  });
+  it('the second-to-last player resigning ends the game; an out player cannot resign again', () => {
+    let s = setup(2);
+    s = ok(s, 'b', { type: 'resign' });
+    expect(s.phase).toBe('over');
+    expect(s.winner).toBe('a');
+    let t = setup(3, { auctions: false });
+    t = ok(t, 'c', { type: 'resign' });
+    expect(bad(t, 'c', { type: 'resign' })).toMatch(/out of the game/);
+  });
+  it('during an auction, the top bidder resigning is dropped from it', () => {
+    let s = setup(3);
+    s = ok(s, 'a', { type: 'roll' }, dice(1, 2));
+    s = ok(s, 'a', { type: 'decline' });
+    s = ok(s, 'c', { type: 'bid', amount: 40 });
+    s = ok(s, 'c', { type: 'resign' });
+    expect(s.auction.bidder).toBe(null);
+    expect(s.auction.active).not.toContain('c');
   });
 });

@@ -486,8 +486,8 @@ export function buildProblem(s, theme, pid, idx) {
   if (pr.houses >= HOTEL) return 'This already has a hotel.';
   const min = Math.min(...set.map((i) => s.props[i].houses));
   if (pr.houses > min) return 'Build evenly: add to the emptier properties in this set first.';
-  if (pr.houses === 4 && s.bank.hotels < 1) return 'The bank has no hotels left.';
-  if (pr.houses < 4 && s.bank.houses < 1) return 'The bank has no houses left.';
+  if (pr.houses === 4 && s.bank.hotels < 1) return `The bank has no HQs left (all ${BANK_HOTELS} are on the board). Wait until someone sells one.`;
+  if (pr.houses < 4 && s.bank.houses < 1) return `The bank has no offices left (all ${BANK_HOUSES} are on the board). Wait until someone sells or upgrades to an HQ.`;
   if (player(s, pid).cash < sq.house) return 'Not enough cash.';
   return null;
 }
@@ -699,8 +699,10 @@ function apply(s, pid, a, theme, rng) {
       s.winner = ranked[0].id;
       s.auction = null; s.auctionQueue = []; s.debts = []; s.trades = [];
       s.endedEarly = true;
+      s.endedBy = a.reason === 'vote' ? 'vote' : 'host';
       fx(s, { kind: 'win', pid: ranked[0].id });
-      log(s, `The host ended the game. ${player(s, ranked[0].id).name} wins with a net worth of ${fmt(theme, ranked[0].w)}.`, 'good');
+      const why = s.endedBy === 'vote' ? 'Everyone agreed to end the game.' : 'The host ended the game.';
+      log(s, `${why} ${player(s, ranked[0].id).name} wins with a net worth of ${fmt(theme, ranked[0].w)}.`, 'good');
       return;
     }
     case 'timeout': {
@@ -788,6 +790,12 @@ function apply(s, pid, a, theme, rng) {
       const owed = s.debts.filter((x) => x.from === p.id).reduce((n, x) => n + x.amount, 0);
       const canRaise = liquidationValue(s, theme, p.id);
       if (canRaise >= owed) fail(`You can still raise ${fmt(theme, canRaise)} by selling buildings and mortgaging, which covers the ${fmt(theme, owed)} you owe. Raise it, then pay.`);
+      goBankrupt(s, theme, p.id);
+      return;
+    }
+    case 'resign': {
+      // Any player, any time. Owing a player: they take everything (as a bankruptcy to them); else the bank does.
+      log(s, `${p.name} resigned.`, 'bad');
       goBankrupt(s, theme, p.id);
       return;
     }

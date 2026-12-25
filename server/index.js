@@ -47,6 +47,13 @@ const DEBT_SECONDS = Number(process.env.DEBT_SECONDS || 90); // then the server 
 const STANDIN_AFTER_MS = Number(process.env.STANDIN_AFTER_MS || 45000); // a computer covers a player offline this long
 const AUTO_END_MS = Number(process.env.AUTO_END_MS || 3000); // grace before an automatic end of turn
 const HOLD_MS = Number(process.env.HOLD_MS || 10000); // 'Wait' adds this much, at most twice
+// v0.3.2: saved games, pause requests, end-game votes.
+const GAME_KEEP_MS = Number(process.env.GAME_KEEP_MS || 14 * 24 * 60 * 60 * 1000); // a started game is kept 14 days after its last activity
+const SAVED_PER_IP = Number(process.env.SAVED_PER_IP || 10); // saved games (nobody online) per address
+const END_VOTE_MS = Number(process.env.END_VOTE_MS || 60000);
+const END_VOTE_COOLDOWN_MS = Number(process.env.END_VOTE_COOLDOWN_MS || 30000);
+const PAUSE_REQUEST_MS = Number(process.env.PAUSE_REQUEST_MS || 120000);
+const PAUSED_MSG = 'The game is paused. The host can resume it.';
 const MANAGE_ACTIONS = new Set(['build', 'sell', 'mortgage', 'unmortgage', 'proposeTrade', 'cancelTrade', 'acceptTrade', 'declineTrade']);
 
 // A timer callback must never take the process down (F19).
@@ -225,7 +232,7 @@ function saveNow() {
     try {
       const data = [...rooms.values()].map((r) => ({
         code: r.code, hostId: r.hostId, settings: r.settings, game: r.game, chat: r.chat.slice(-60), chatSeq: r.chatSeq, touched: r.touched, creatorIp: r.creatorIp,
-        gameId: r.gameId || null, startedAt: r.startedAt || null, recorded: !!r.recorded,
+        gameId: r.gameId || null, startedAt: r.startedAt || null, recorded: !!r.recorded, paused: r.paused || null,
         members: r.members.map((m) => ({
           id: m.id, name: m.name, token: m.token, role: m.role, bot: !!m.bot, standIn: !!m.standIn, userId: m.userId || null, picture: m.picture || null,
         })),
@@ -238,12 +245,21 @@ function saveNow() {
     }
   }
 }
+// How long a room with nobody online is kept after its last activity.
+const keepFor = (r) => (r.game && r.game.phase !== 'over' ? GAME_KEEP_MS : ROOM_IDLE_MS);
+const humanOnline = (room) => room.members.some((x) => !x.bot && x.sockets.size);
+
+function freshGrace(room) {
+  const now = Date.now();
+  for (const x of room.members) if (!x.sockets.size && x.offlineSince) x.offlineSince = now;
+}
+
 function restoreRooms() {
   if (!STATE_FILE || !fs.existsSync(STATE_FILE)) return 0;
   try {
     const data = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
     for (const r of data.rooms || []) {
-      if (Date.now() - r.touched > ROOM_IDLE_MS) continue;
+      if (Date.now() - r.touched > keepFor(r)) continue;
       const room = {
         ...r, members: r.members.map((m) => ({ ...m, sockets: new Set() })), chat: r.chat || [], chatSeq: r.chatSeq || 0,
         turnTimer: null, turnDeadline: null, auctionTimer: null, auctionDeadline: null, lastFx: [], botTimer: null,
@@ -273,7 +289,7 @@ function publicMember(m) {
 function botTick(room) {
   room.botTimer = null;
   const g = room.game;
-  if (!g || g.phase === 'over') return;
+  if (!g || g.phase === 'over' || room.paused) return;
   const bots = room.members.filter((m) => m.bot);
   // rotate who goes first so several computers in an auction take turns
   room.botRot = ((room.botRot || 0) + 1) % Math.max(1, bots.length);
@@ -296,7 +312,7 @@ function botTick(room) {
 function scheduleBots(room) {
   if (room.botTimer) return; // the pending tick re-reads the state when it fires
   const g = room.game;
-  if (!g || g.phase === 'over') return;
+  if (!g || g.phase === 'over' || room.paused) return;
   const bots = room.members.filter((m) => m.bot);
   const botIds = new Set(bots.map((b) => b.id));
   if (!bots.length || !bots.some((b) => botAction(g, THEME, b.id, botIds))) return;
@@ -325,6 +341,9 @@ function snapshot(room) {
     debtDeadline: room.debtDeadline || null,
     autoEndAt: room.autoEndAt || null,
     gameId: room.gameId || null,
+    paused: room.paused || null,
+    pauseRequest: room.pauseRequest || null,
+    endVote: room.endVote ? { by: room.endVote.by, deadline: room.endVote.deadline, yes: room.endVote.yes, need: room.endVote.need } : null,
     serverNow: Date.now(),
   };
 }
@@ -367,6 +386,10 @@ function schedule(room) {
   room.debtDeadline = null;
   const g = room.game;
   if (!g || g.phase === 'over') return;
+  if (room.paused) return; // every clock stays frozen until the host resumes
+  // Nobody here, nothing moves: with no human connected the clocks wait (attach() restarts them).
+  if (!humanOnline(room)) { room.frozen = true; return; }
+  room.frozen = false;
   if (g.debts.length) {
     // Debt clock (F4): if the debtor does nothing, the server sells and mortgages for them, then pays or
     // declares bankruptcy, exactly as a computer would.
@@ -434,6 +457,11 @@ function commit(room, next, force = false) {
     || (prev.rollNo || 0) !== (next.rollNo || 0)
     || (next.auction && (!prev.auction || prev.auction.bidSeq !== next.auction.bidSeq || prev.auction.square !== next.auction.square));
   if (changed) schedule(room);
+  if (next.phase === 'over') {
+    if (room.endVote) { clearTimeout(room.endVoteTimer); room.endVote = null; }
+    room.paused = null;
+    room.pauseRequest = null;
+  }
   if (next.phase === 'over' && !room.recorded) recordFinished(room);
   broadcast(room);
   scheduleBots(room);
@@ -496,7 +524,11 @@ function roomsForUser(userId) {
   const out = [];
   for (const r of rooms.values()) {
     const m = r.members.find((x) => x.userId === userId);
-    if (m) out.push({ code: r.code, role: m.role, started: !!r.game, over: !!(r.game && r.game.phase === 'over') });
+    if (!m) continue;
+    const players = r.game ? r.game.players.map((p) => p.name) : r.members.filter((x) => x.role === 'player').map((x) => x.name);
+    out.push({
+      code: r.code, role: m.role, started: !!r.game, over: !!(r.game && r.game.phase === 'over'), paused: !!r.paused, players, lastActivity: r.touched,
+    });
   }
   return out;
 }
@@ -525,6 +557,12 @@ function attach(ws, room, m) {
   m.offlineSince = null;
   room.touched = Date.now();
   room.lastOnline = Date.now();
+  if (room.frozen && room.game && !m.bot) {
+    // Someone is back in an empty room: clocks restart with full time, and the others get a fresh grace period
+    // before a computer stands in for them (their time away from an empty or saved game does not count).
+    freshGrace(room);
+    schedule(room);
+  }
   send(ws, { t: 'joined', code: room.code, token: m.token, you: m.id, role: m.role, userId: m.userId || null });
   broadcast(room);
 }
@@ -533,6 +571,46 @@ function addChat(room, from, text, kind = 'chat') {
   room.chatSeq += 1;
   room.chat.push({ seq: room.chatSeq, from, text, kind, at: Date.now() });
   if (room.chat.length > 120) room.chat.splice(0, room.chat.length - 120);
+}
+
+// ---------- end-game vote ----------
+function cancelEndVote(room, reason) {
+  clearTimeout(room.endVoteTimer);
+  room.endVoteTimer = null;
+  const v = room.endVote;
+  if (!v) return;
+  room.endVote = null;
+  room.voteCooldown = { ...(room.voteCooldown || {}), [v.by]: Date.now() + END_VOTE_COOLDOWN_MS };
+  if (reason) addChat(room, null, reason, 'system');
+}
+// Ends the game when every needed voter who is still connected and still in the game has said yes.
+function checkEndVote(room) {
+  const v = room.endVote;
+  const g = room.game;
+  if (!v || !g || g.phase === 'over') return false;
+  const blocking = v.need.filter((id) => {
+    if (v.yes.includes(id)) return false;
+    const mb = room.members.find((x) => x.id === id);
+    const gp = g.players.find((p) => p.id === id);
+    return mb && !mb.bot && mb.sockets.size && gp && !gp.bankrupt;
+  });
+  if (blocking.length) return false;
+  clearTimeout(room.endVoteTimer);
+  room.endVoteTimer = null;
+  room.endVote = null;
+  addChat(room, null, 'Everyone agreed, so the game ends now. The richest founder wins.', 'system');
+  runSystem(room, { type: 'endEarly', reason: 'vote' });
+  return true;
+}
+function pauseNow(room, m) {
+  room.paused = { at: Date.now(), by: m.id };
+  room.pauseRequest = null;
+  cancelEndVote(room, room.endVote ? 'The vote to end the game was cancelled because the game was paused.' : null);
+  clearTimeout(room.botTimer);
+  room.botTimer = null;
+  schedule(room); // clears every clock
+  addChat(room, null, `${m.name} paused the game. It is saved for 14 days; the host resumes it when everyone is back.`, 'system');
+  broadcast(room);
 }
 
 function handle(ws, msg) {
@@ -548,10 +626,15 @@ function handle(ws, msg) {
       ws.room = null; ws.member = null;
     }
     const mine = [...rooms.values()].filter((r) => r.creatorIp === ws.ip);
-    // Free this address's empty lobbies first, then apply the cap.
-    for (const r of mine) if (!r.game && !r.members.some((x) => x.sockets.size)) deleteRoom(r);
-    if ([...rooms.values()].filter((r) => r.creatorIp === ws.ip).length >= ROOMS_PER_IP) {
+    // Free this address's empty lobbies and finished games nobody is looking at (already recorded), then apply
+    // the caps: open rooms (someone online) and saved games (started, nobody online) are counted separately.
+    for (const r of mine) if ((!r.game || r.game.phase === 'over') && !r.members.some((x) => x.sockets.size)) deleteRoom(r);
+    const left = [...rooms.values()].filter((r) => r.creatorIp === ws.ip);
+    if (left.filter((r) => r.members.some((x) => x.sockets.size)).length >= ROOMS_PER_IP) {
       return err(ws, `You already have ${ROOMS_PER_IP} rooms open. Finish or leave one first.`);
+    }
+    if (left.filter((r) => r.game && !r.members.some((x) => x.sockets.size)).length >= SAVED_PER_IP) {
+      return err(ws, `There are already ${SAVED_PER_IP} saved games from this address. Finish or end one first.`);
     }
     if (rooms.size >= MAX_ROOMS) return err(ws, 'The server is full right now. Try again later.');
     const room = makeRoom(ws.ip);
@@ -735,6 +818,8 @@ function handle(ws, msg) {
     if (!room.game || room.game.phase !== 'over') return err(ws, 'Finish this game first.');
     room.game = null;
     room.gameId = null; room.startedAt = null; room.recorded = false;
+    room.paused = null; room.pauseRequest = null;
+    cancelEndVote(room, null);
     room.lastFx = [];
     clearTimeout(room.botTimer); room.botTimer = null;
     schedule(room);
@@ -759,10 +844,13 @@ function handle(ws, msg) {
     }
     m.sockets.delete(ws);
     ws.room = null; ws.member = null;
+    if (room.game && room.game.phase !== 'over' && !room.paused && !room.frozen && !humanOnline(room)) schedule(room); // everyone away: clocks wait
+    if (room.endVote && checkEndVote(room)) return undefined;
     return broadcast(room);
   }
   if (t === 'act') {
     if (!room.game) return err(ws, 'The game has not started yet.');
+    if (room.paused) return err(ws, PAUSED_MSG);
     if (m.role !== 'player') return err(ws, 'Spectators can only watch.');
     const r = act(room.game, m.id, msg.action, THEME, rng);
     if (r.error) return err(ws, r.error);
@@ -779,6 +867,7 @@ function handle(ws, msg) {
     return undefined;
   }
   if (t === 'holdTurn') {
+    if (room.paused) return err(ws, PAUSED_MSG);
     const g = room.game;
     if (!g || g.phase !== 'end' || !room.autoEndTimer) return err(ws, 'Your turn is not about to end.');
     if (g.players[g.turn].id !== m.id) return err(ws, 'It is not your turn.');
@@ -786,6 +875,75 @@ function handle(ws, msg) {
     room.autoEnd.holds += 1;
     armAutoEnd(room, Math.max(0, room.autoEndAt - Date.now()) + HOLD_MS);
     return broadcast(room);
+  }
+  if (t === 'pauseGame') {
+    if (m.id !== room.hostId) return err(ws, 'Only the host can pause the game. Ask for a pause instead.');
+    if (!room.game || room.game.phase === 'over') return err(ws, 'No game is running.');
+    if (room.paused) return err(ws, 'The game is already paused.');
+    return pauseNow(room, m);
+  }
+  if (t === 'resumeGame') {
+    if (m.id !== room.hostId) return err(ws, 'Only the host can resume the game.');
+    if (!room.game || !room.paused) return err(ws, 'The game is not paused.');
+    room.paused = null;
+    freshGrace(room); // time away during the pause does not count toward a computer standing in
+    addChat(room, null, `${m.name} resumed the game.`, 'system');
+    schedule(room); // fresh clocks with their full time
+    broadcast(room);
+    return scheduleBots(room);
+  }
+  if (t === 'pauseRequest') {
+    const g = room.game;
+    if (!g || g.phase === 'over') return err(ws, 'No game is running.');
+    if (room.paused) return err(ws, 'The game is already paused.');
+    if (m.role !== 'player' || m.bot) return err(ws, 'Only players can ask for a pause.');
+    if (m.id === room.hostId) return pauseNow(room, m);
+    if (room.pauseRequest && Date.now() - room.pauseRequest.at < PAUSE_REQUEST_MS) return err(ws, 'A pause has already been asked for. Waiting for the host.');
+    room.pauseRequest = { by: m.id, at: Date.now() };
+    addChat(room, null, `${m.name} asks to pause the game.`, 'system');
+    return broadcast(room);
+  }
+  if (t === 'pauseDismiss') {
+    if (m.id !== room.hostId) return err(ws, 'Only the host can answer a pause request.');
+    if (!room.pauseRequest) return err(ws, 'Nobody has asked for a pause.');
+    room.pauseRequest = null;
+    addChat(room, null, 'The host kept the game going.', 'system');
+    return broadcast(room);
+  }
+  if (t === 'endVote') {
+    const g = room.game;
+    if (!g || g.phase === 'over') return err(ws, 'No game is running.');
+    if (room.paused) return err(ws, PAUSED_MSG);
+    const gp = g.players.find((p) => p.id === m.id);
+    if (m.role !== 'player' || m.bot || !gp || gp.bankrupt) return err(ws, 'Only players still in the game can vote.');
+    if (msg.vote === 'propose') {
+      if (room.endVote) return err(ws, 'A vote to end the game is already open.');
+      if (Date.now() < ((room.voteCooldown || {})[m.id] || 0)) return err(ws, 'Your last vote did not pass. Wait a little before asking again.');
+      const need = g.players.filter((p) => !p.bankrupt)
+        .map((p) => room.members.find((x) => x.id === p.id))
+        .filter((x) => x && !x.bot && x.sockets.size)
+        .map((x) => x.id);
+      room.endVote = { by: m.id, deadline: Date.now() + END_VOTE_MS, yes: [m.id], need };
+      addChat(room, null, `${m.name} wants to end the game now (the richest founder wins). Everyone playing has ${Math.round(END_VOTE_MS / 1000)} seconds to answer.`, 'system');
+      room.endVoteTimer = setTimeout(safe('end vote', () => {
+        if (!room.endVote) return;
+        cancelEndVote(room, 'Not everyone answered in time, so the game goes on.');
+        broadcast(room);
+      }), END_VOTE_MS);
+      if (!checkEndVote(room)) broadcast(room);
+      return undefined;
+    }
+    if (msg.vote === 'yes' || msg.vote === 'no') {
+      if (!room.endVote) return err(ws, 'There is no vote open.');
+      if (msg.vote === 'no') {
+        cancelEndVote(room, `${m.name} said no, so the game goes on.`);
+        return broadcast(room);
+      }
+      if (!room.endVote.yes.includes(m.id)) room.endVote.yes.push(m.id);
+      if (!checkEndVote(room)) broadcast(room);
+      return undefined;
+    }
+    return err(ws, 'Vote with propose, yes or no.');
   }
   return err(ws, 'Unknown message.');
 }
@@ -800,7 +958,7 @@ function clientIp(req) {
 }
 function deleteRoom(room) {
   clearTimeout(room.turnTimer); clearTimeout(room.auctionTimer); clearTimeout(room.botTimer);
-  clearTimeout(room.debtTimer); clearTimeout(room.hostTimer); clearTimeout(room.autoEndTimer);
+  clearTimeout(room.debtTimer); clearTimeout(room.hostTimer); clearTimeout(room.autoEndTimer); clearTimeout(room.endVoteTimer);
   rooms.delete(room.code);
 }
 const socketsByIp = new Map();
@@ -844,8 +1002,11 @@ wss.on('connection', (ws, req) => {
       ws.member.sockets.delete(ws);
       if (!ws.member.sockets.size) ws.member.offlineSince = Date.now();
       if (ws.room) {
-        handOverHostIfGone(ws.room);
-        broadcast(ws.room);
+        const r = ws.room;
+        handOverHostIfGone(r);
+        if (r.game && r.game.phase !== 'over' && !r.paused && !r.frozen && !humanOnline(r)) schedule(r); // everyone away: clocks wait
+        if (r.endVote && checkEndVote(r)) return;
+        broadcast(r);
       }
     }
   });
@@ -866,9 +1027,10 @@ setInterval(safe('room sweep', () => {
     const online = room.members.some((x) => x.sockets.size);
     if (online) room.lastOnline = now;
     if (!online && !room.game && now - (room.lastOnline || room.touched) > LOBBY_IDLE_MS) { deleteRoom(room); continue; }
-    if (!online && now - room.touched > ROOM_IDLE_MS) { deleteRoom(room); continue; }
+    if (!online && now - room.touched > keepFor(room)) { deleteRoom(room); continue; }
+    if (room.pauseRequest && now - room.pauseRequest.at > PAUSE_REQUEST_MS) { room.pauseRequest = null; broadcast(room); }
     const g = room.game;
-    if (!g || g.phase === 'over' || !online) continue; // with nobody watching, nothing needs to move
+    if (!g || g.phase === 'over' || !online || room.paused) continue; // with nobody watching (or paused), nothing needs to move
     let changed = false;
     for (const mb of room.members) {
       if (mb.role !== 'player' || mb.bot || mb.sockets.size || !mb.offlineSince) continue;

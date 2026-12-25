@@ -1,101 +1,22 @@
 // End-to-end: a real server process with accounts on, a fake Google key set, real WebSockets.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import WebSocket from 'ws';
 import { signJwt, makeKey, claimsFor, CLIENT_ID } from './jwt-helpers.js';
+import { freePort, procs, startServer as startRaw, call, client, isJoined, roomWhere } from './server-helpers.js';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const key = makeKey('test-k1');
-const freePort = () => new Promise((resolve) => {
-  const s = net.createServer();
-  s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
-});
-
 let jwksServer;
 let jwksPort;
-const procs = [];
-async function startServer(env, stateDir) {
-  const port = await freePort();
-  const out = { text: '' };
-  const child = spawn(process.execPath, ['server/index.js'], {
-    cwd: ROOT,
-    env: {
-      PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', STATE_DIR: stateDir,
-      BOT_MIN_MS: '5', BOT_MAX_MS: '10', BOT_FAST_MS: '1', AUTO_END_MS: '600000', STANDIN_AFTER_MS: '600000', HOST_GRACE_MS: '600000',
-      FOLONOMY_TEST_JWKS_URL: `http://127.0.0.1:${jwksPort}/certs`, ...env,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  procs.push(child);
-  child.stdout.on('data', (d) => { out.text += d; });
-  child.stderr.on('data', (d) => { out.text += d; });
-  await new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`server did not start: ${out.text}`)), 10000);
-    child.stdout.on('data', () => { if (out.text.includes('listening')) { clearTimeout(t); resolve(); } });
-    child.on('exit', (c) => { clearTimeout(t); reject(new Error(`server exited ${c}: ${out.text}`)); });
-  });
-  child.removeAllListeners('exit');
-  const stop = () => new Promise((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) { resolve(); return; }
-    child.once('exit', resolve);
-    child.kill('SIGTERM');
-  });
-  return { port, base: `http://127.0.0.1:${port}`, out, stop };
-}
-
-async function call(base, method, p, { body, cookie, headers = {} } = {}) {
-  const h = { ...headers };
-  if (cookie) h.cookie = cookie;
-  if (body !== undefined && !h['content-type']) h['content-type'] = 'application/json';
-  const res = await fetch(base + p, { method, headers: h, body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) });
-  const text = await res.text();
-  let json = null;
-  try { json = JSON.parse(text); } catch { /* not json */ }
-  return { status: res.status, json, headers: res.headers };
-}
-
+const startServer = (env, stateDir) => startRaw({ FOLONOMY_TEST_JWKS_URL: `http://127.0.0.1:${jwksPort}/certs`, ...env }, stateDir);
 async function signIn(base, sub, name, over = {}) {
   const r = await call(base, 'POST', '/api/auth/google', { body: { credential: signJwt(claimsFor(Date.now(), over, sub, name), key) } });
   const set = r.headers.get('set-cookie') || '';
   return { ...r, setCookie: set, cookie: set.split(';')[0] };
 }
-
-function client(port, headers = {}) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers });
-  const msgs = [];
-  const waiters = [];
-  ws.on('message', (d) => {
-    const m = JSON.parse(d.toString());
-    msgs.push(m);
-    for (const w of [...waiters]) if (w.from <= msgs.length - 1 && w.pred(m)) { waiters.splice(waiters.indexOf(w), 1); clearTimeout(w.t); w.resolve(m); }
-  });
-  const c = {
-    ws, msgs,
-    open: () => new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); }),
-    wait(pred, from = 0, ms = 5000) {
-      const hit = msgs.slice(from).find(pred);
-      if (hit) return Promise.resolve(hit);
-      return new Promise((resolve, reject) => {
-        const w = { pred, from, resolve };
-        w.t = setTimeout(() => { waiters.splice(waiters.indexOf(w), 1); reject(new Error(`timed out waiting; last: ${JSON.stringify(msgs.slice(-2)).slice(0, 400)}`)); }, ms);
-        waiters.push(w);
-      });
-    },
-    // send, then wait for the first reply matching pred
-    req(obj, pred) { const from = msgs.length; ws.send(JSON.stringify(obj)); return c.wait(pred, from); },
-    lastRoom: () => [...msgs].reverse().find((m) => m.t === 'room'),
-    close: () => new Promise((resolve) => { if (ws.readyState === 3) resolve(); else { ws.once('close', resolve); ws.close(); } }),
-  };
-  return c;
-}
-const isJoined = (m) => m.t === 'joined' || m.t === 'error' || m.t === 'resumeFailed';
-const roomWhere = (fn) => (m) => m.t === 'room' && fn(m);
 
 beforeAll(async () => {
   jwksPort = await freePort();
@@ -161,7 +82,7 @@ describe('accounts on (GOOGLE_CLIENT_ID set, no guests)', () => {
       const joinedA = await a1.req({ t: 'create', name: 'Ignored' }, isJoined);
       expect(joinedA).toMatchObject({ t: 'joined', role: 'player', userId: ashaId });
       const code = joinedA.code;
-      expect((await call(base, 'GET', '/api/me', { cookie: asha.cookie })).json.rooms).toEqual([{ code, role: 'player', started: false, over: false }]);
+      expect((await call(base, 'GET', '/api/me', { cookie: asha.cookie })).json.rooms).toEqual([{ code, role: 'player', started: false, over: false, paused: false, players: ['Asha Rao'], lastActivity: expect.any(Number) }]);
       expect(await anon.req({ t: 'join', code, name: 'Mallory' }, isJoined)).toMatchObject({ t: 'error', code: 'signin' });
       expect(await anon.req({ t: 'join', code, name: 'Watcher', spectator: true }, isJoined)).toMatchObject({ t: 'joined', role: 'spectator', userId: null });
       const b1 = await open({ cookie: bilal.cookie });
@@ -339,6 +260,30 @@ describe('v0.3.1: lobby rename, client routes', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   }, 30000);
+});
+
+describe('v0.3.2: saved games in /api/me', () => {
+  it('lists a paused game with its players and last activity', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folonomy-saved-'));
+    const srv = await startServer({ GOOGLE_CLIENT_ID: CLIENT_ID }, dir);
+    try {
+      const asha = await signIn(srv.base, 'g-asha', 'Asha Rao');
+      const c = client(srv.port, { cookie: asha.cookie });
+      await c.open();
+      const code = (await c.req({ t: 'create' }, isJoined)).code;
+      await c.req({ t: 'addBot' }, roomWhere((m) => m.members.some((x) => x.bot)));
+      await c.req({ t: 'start' }, roomWhere((m) => m.game));
+      const before = Date.now();
+      await c.req({ t: 'pauseGame' }, roomWhere((m) => m.paused));
+      await c.close();
+      const rooms = (await call(srv.base, 'GET', '/api/me', { cookie: asha.cookie })).json.rooms;
+      expect(rooms).toEqual([{ code, role: 'player', started: true, over: false, paused: true, players: ['Asha Rao', 'Byte'], lastActivity: expect.any(Number) }]);
+      expect(rooms[0].lastActivity).toBeGreaterThanOrEqual(before - 5);
+    } finally {
+      await srv.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20000);
 });
 
 describe('guest modes', () => {

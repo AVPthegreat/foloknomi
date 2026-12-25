@@ -124,3 +124,10 @@ em { font-style: normal; font-size: 12px; color: var(--muted); border: 1px solid
 .acctcard .row { width: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
 .acctcard p { margin: 0; width: 100%; }
 #gisBtn { min-height: 44px; }
+/* v0.3.2: pause, vote, resign */
+.banner { border-left: 4px solid var(--brass); }
+.banner .btns { margin-top: 8px; }
+.gamectl { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.gamectl button { flex: 1 1 140px; color: var(--paper); border-color: #46604f; }
+.gamectl .endgame { margin-bottom: 0; }
+.gamectl button.danger-text { color: #ff9b8a; border-color: #7a4a43; }

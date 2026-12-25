@@ -62,12 +62,13 @@ function renderAccount() {
   $acct.hidden = false;
   if (acct.user) {
     const u = acct.user;
-    const rejoin = (acct.rooms || []).filter((x) => !x.over).map((x) => `<button type="button" data-rejoin="${esc(x.code)}">Rejoin ${esc(x.code)}</button>`).join('');
+    const open = (acct.rooms || []).filter((x) => !x.over).sort((a, b) => (b.lastActivity || 0) - (a.lastActivity || 0));
+    const rejoin = open.map((x) => `<button type="button" data-rejoin="${esc(x.code)}">${x.started ? (x.paused ? 'Saved game' : 'Game') : 'Lobby'} ${esc(x.code)}${x.players && x.players.length ? `: ${esc(x.players.join(', '))}` : ''}</button>`).join('');
     $acct.innerHTML = `<div class="card acctcard">
       ${u.picture ? `<img src="${esc(u.picture)}" alt="" width="32" height="32" referrerpolicy="no-referrer">` : ''}
       <span>Signed in as <b>${esc(u.displayName)}</b></span>
       <button type="button" class="ghost" data-signout>Sign out</button>
-      ${rejoin ? `<div class="row">${rejoin}</div>` : ''}</div>`;
+      ${rejoin ? `<p class="small muted">Your games</p><div class="row">${rejoin}</div>` : ''}</div>`;
   } else {
     $acct.innerHTML = `<div class="card acctcard"><div id="gisBtn"></div>
       <p class="muted small">${acct.guests ? 'Sign in to keep your wins and rejoin from any phone, or play as a guest.' : 'Sign in with Google to take a seat. You can watch without signing in.'}</p></div>`;
@@ -199,7 +200,7 @@ function game() {
   const lastCard = ui.card;
   if (g.phase === 'over') {
     const w = g.players.find((p) => p.id === g.winner);
-    center = `<h2 class="win">${esc(w.name)} wins</h2><p>${g.endedEarly ? 'Highest net worth when the host ended the game.' : 'Last founder standing.'}</p>`;
+    center = `<h2 class="win">${esc(w.name)} wins</h2><p>${g.endedEarly ? `Highest net worth when ${g.endedBy === 'vote' ? 'everyone agreed to end the game' : 'the host ended the game'}.` : 'Last founder standing.'}</p>`;
   } else {
     center = `<p class="turnline"><i class="tok" style="background:${cur.color}">${esc(cur.name[0])}</i> ${myTurn ? '<b>Your turn</b>' : `${esc(cur.name)}'s turn`}</p>${dice}`;
   }
@@ -222,12 +223,43 @@ function game() {
       ${actionBar(g, me, myTurn, debtor)}
       ${selected !== null ? squareSheet(selected) : ''}
       ${playersPanel(g)}
-      ${room.hostId === you && g.phase !== 'over' ? '<button class="ghost small endgame" data-endgame>End the game now (richest wins)</button>' : ''}
+      ${gameControls(g, me)}
       ${tradePanel(g, me)}
       <div class="tabs"><button class="${ui.tab === 'log' ? 'on' : ''}" data-tab="log">Log</button><button class="${ui.tab === 'chat' ? 'on' : ''}" data-tab="chat">Chat</button></div>
       ${ui.tab === 'log' ? `<ol class="log">${g.log.slice(-40).reverse().map((l) => `<li class="${l.kind}">${esc(l.text)}</li>`).join('')}</ol>` : chatBox()}
     </section>
   </main>`;
+}
+
+// Pause, end-game vote and resign (v0.3.2).
+function gameControls(g, me) {
+  if (g.phase === 'over') return '';
+  const isHost = room.hostId === you;
+  const name = (id) => esc(room.members.find((x) => x.id === id)?.name || 'Someone');
+  const inGame = me && !me.bankrupt;
+  const parts = [];
+  if (room.paused) {
+    parts.push(`<div class="card banner" role="status"><b>Paused</b> by ${name(room.paused.by)}. The game is saved for 14 days.${isHost ? ' <button class="primary small" data-resume>Resume</button>' : ' The host resumes it when everyone is back.'}</div>`);
+  } else if (room.pauseRequest) {
+    parts.push(`<div class="card banner" role="status">${name(room.pauseRequest.by)} asks to pause the game.${isHost ? ' <button class="small" data-pause>Pause now</button> <button class="ghost small" data-pausedismiss>Keep playing</button>' : ' Waiting for the host.'}</div>`);
+  }
+  const v = room.endVote;
+  if (v) {
+    const answered = v.yes.includes(you);
+    const waiting = v.need.filter((id) => !v.yes.includes(id)).map((id) => (id === you ? 'you' : name(id))).join(', ');
+    parts.push(`<div class="card banner" role="status"><b>${name(v.by)}</b> wants to end the game now (the richest founder wins). <span class="timer" data-deadline="${v.deadline - room.serverNow + Date.now()}"></span>
+      ${inGame && v.need.includes(you) && !answered ? '<div class="btns"><button class="primary small" data-vote="yes">Yes, end it</button><button class="small" data-vote="no">No, keep playing</button></div>' : ''}
+      ${waiting ? `<p class="muted small">Waiting for: ${waiting}</p>` : ''}</div>`);
+  }
+  const btns = [];
+  if (!room.paused) {
+    if (isHost) btns.push('<button class="ghost small" data-pause>Pause and save</button>');
+    else if (inGame) btns.push(`<button class="ghost small" data-pauserequest ${room.pauseRequest ? 'disabled' : ''}>Ask to pause</button>`);
+    if (inGame && !v) btns.push('<button class="ghost small" data-vote="propose">Vote to end now</button>');
+  }
+  if (isHost) btns.push('<button class="ghost small endgame" data-endgame>End the game now (richest wins)</button>');
+  if (inGame && !room.paused) btns.push('<button class="ghost small danger-text" data-resign>Resign</button>');
+  return parts.join('') + (btns.length ? `<div class="btns gamectl">${btns.join('')}</div>` : '');
 }
 
 function actionBar(g, me, myTurn, debtor) {
@@ -438,6 +470,12 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.signout !== undefined) { signOut(); return; }
+  if (b.dataset.resign !== undefined) { if (confirm('Resign? You will be out of the game. If you owe a player, they take everything you own; otherwise it goes back to the bank.')) doAct({ type: 'resign' }); return; }
+  if (b.dataset.pause !== undefined) { send({ t: 'pauseGame' }); return; }
+  if (b.dataset.resume !== undefined) { send({ t: 'resumeGame' }); return; }
+  if (b.dataset.pauserequest !== undefined) { send({ t: 'pauseRequest' }); return; }
+  if (b.dataset.pausedismiss !== undefined) { send({ t: 'pauseDismiss' }); return; }
+  if (b.dataset.vote) { send({ t: 'endVote', vote: b.dataset.vote }); return; }
   if (b.dataset.rejoin) { send({ t: 'join', code: b.dataset.rejoin }); return; }
   if (b.dataset.act) { if (b.dataset.act === 'bankrupt' && !confirm('Declare bankruptcy? You will be out of the game.')) return; doAct({ type: b.dataset.act }); }
   else if (b.dataset.bid) doAct({ type: 'bid', amount: Number(b.dataset.bid) });

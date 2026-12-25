@@ -311,8 +311,8 @@ user; a guest seat has no user; a seat a computer was standing in for counts for
 - Snapshot: `room.endVote: null | { by, deadline, yes: [memberId], need: [memberId] }`. `need` = the human players
   still in the game who are connected when it starts; computers (and stand-ins) count as yes. Someone in `need` who
   disconnects no longer blocks it.
-- All of `need` say yes -> the game ends now, richest net worth wins (`game.endedEarly = true`, recorded like the host's
-  `endGame`). Any no, or 60 s without everyone answering -> cancelled (a system chat line says why). Pausing cancels it.
+- All of `need` say yes -> the game ends now, richest net worth wins (`game.endedEarly = true`, `game.endedBy = 'vote'`;
+  the host's `endGame` sets `endedBy: 'host'`; recorded in the history either way). Any no, or 60 s without everyone answering -> cancelled (a system chat line says why). Pausing cancels it.
 - The host's direct `endGame` stays.
 
 ### Building shortage

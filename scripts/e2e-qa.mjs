@@ -37,7 +37,7 @@ function startServer() {
     cwd: new URL('..', import.meta.url).pathname,
     env: {
       ...process.env, PORT: String(PORT), STATE_DIR, LOBBY_IDLE_MS: '1500', SWEEP_MS: '250', DEBT_SECONDS: '1',
-      STANDIN_AFTER_MS: '900', HOST_GRACE_MS: '400', BOT_MIN_MS: '40', BOT_MAX_MS: '60', AUTO_END_MS: '800', HOLD_MS: '1500',
+      STANDIN_AFTER_MS: '1800', HOST_GRACE_MS: '400', BOT_MIN_MS: '40', BOT_MAX_MS: '60', AUTO_END_MS: '800', HOLD_MS: '1500',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
