@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import THEME from '../shared/theme.js';
 import {
   createGame, act, rentFor, netWorth, cleanSettings, buildProblem, mortgageValue, unmortgageCost, whoMustAct, liquidationValue,
+  finalStandings,
 } from '../shared/engine.js';
 
 // ---- helpers ----
@@ -747,5 +748,40 @@ describe('purity', () => {
     act(s, 'a', { type: 'roll' }, THEME, dice(1, 2));
     act(s, 'b', { type: 'roll' }, THEME, dice(1, 2));
     expect(JSON.stringify(s)).toBe(before);
+  });
+});
+
+describe('final standings (v0.3.0 history)', () => {
+  it('records the order players go out, and places the last one out higher', () => {
+    let s = setup(4, { auctions: false });
+    s = ok(s, '__system__', { type: 'forfeit', pid: 'c' });
+    s = ok(s, '__system__', { type: 'forfeit', pid: 'a' });
+    expect(P(s, 'c').outNo).toBe(1);
+    expect(P(s, 'a').outNo).toBe(2);
+    s = ok(s, '__system__', { type: 'forfeit', pid: 'b' });
+    expect(s.phase).toBe('over');
+    expect(s.winner).toBe('d');
+    expect(finalStandings(s, THEME)).toEqual([
+      { id: 'd', place: 1, netWorth: 1500, bankrupt: false },
+      { id: 'b', place: 2, netWorth: 0, bankrupt: true },
+      { id: 'a', place: 3, netWorth: 0, bankrupt: true },
+      { id: 'c', place: 4, netWorth: 0, bankrupt: true },
+    ]);
+  });
+  it('ended early: the winner first, then the players still in by net worth, then the bankrupt', () => {
+    let s = give(setup(4, { auctions: false }), 'c', 39); // c: 1500 + 200 mortgage value
+    P(s, 'b').cash = 1600;
+    s = ok(s, '__system__', { type: 'forfeit', pid: 'a' });
+    s = ok(s, '__system__', { type: 'endEarly' });
+    expect(s.winner).toBe('c');
+    expect(finalStandings(s, THEME).map((r) => [r.id, r.place, r.netWorth])).toEqual([['c', 1, 1700], ['b', 2, 1600], ['d', 3, 1500], ['a', 4, 0]]);
+  });
+  it('everyone out ends the game with no winner (removals only)', () => {
+    let s = setup(2, { auctions: false });
+    P(s, 'b').bankrupt = true; // b already out
+    s = ok(s, '__system__', { type: 'forfeit', pid: 'a' });
+    expect(s.phase).toBe('over');
+    expect(s.winner).toBe(null);
+    expect(finalStandings(s, THEME).map((r) => r.place)).toEqual([1, 2]);
   });
 });

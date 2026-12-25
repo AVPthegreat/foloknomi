@@ -161,6 +161,22 @@ export function netWorth(s, theme, pid) {
   return w;
 }
 
+// Final places once a game is over: 1 = the winner, then the players still in by net worth (seat order on a
+// tie), then the bankrupt players, last out first. Bankrupt players finish with a net worth of 0.
+export function finalStandings(s, theme) {
+  const rows = s.players.map((p, seat) => ({
+    id: p.id, seat, bankrupt: !!p.bankrupt, outNo: p.outNo || 0, netWorth: p.bankrupt ? 0 : netWorth(s, theme, p.id),
+  }));
+  rows.sort((a, b) => {
+    if (a.id === s.winner) return -1;
+    if (b.id === s.winner) return 1;
+    if (a.bankrupt !== b.bankrupt) return a.bankrupt ? 1 : -1;
+    if (!a.bankrupt) return b.netWorth - a.netWorth || a.seat - b.seat;
+    return b.outNo - a.outNo || a.seat - b.seat;
+  });
+  return rows.map((r, i) => ({ id: r.id, place: i + 1, netWorth: r.netWorth, bankrupt: r.bankrupt }));
+}
+
 // Money owed to the bank or to a player. If cash is short, a debt is queued and the debtor
 // must raise money (sell buildings, mortgage) or declare bankruptcy before play goes on.
 function charge(s, theme, pid, amount, to = null, reason = '') {
@@ -367,6 +383,14 @@ function drawCard(s, theme, p, deckId, rng) {
 
 function checkWinner(s, theme) {
   const alive = activePlayers(s);
+  if (alive.length === 0) {
+    // Everyone is out (only possible through removals): the game ends with no winner.
+    s.phase = 'over';
+    s.winner = null;
+    s.auction = null; s.auctionQueue = []; s.debts = []; s.trades = [];
+    log(s, 'Every player is out, so the game ends with no winner.', 'warn');
+    return true;
+  }
   if (alive.length === 1) {
     s.phase = 'over';
     s.winner = alive[0].id;
@@ -400,6 +424,8 @@ function goBankrupt(s, theme, pid) {
   });
   p.cash = 0;
   p.bankrupt = true;
+  s.outCount = (s.outCount || 0) + 1;
+  p.outNo = s.outCount; // order of going out: 1 = first (used for final places)
   s.debts = s.debts.filter((d) => d.from !== pid);
   // Debts owed TO the bankrupt player are cancelled too.
   s.debts = s.debts.filter((d) => d.to !== pid);

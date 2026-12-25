@@ -1,14 +1,18 @@
 // Folonomy game server: serves the built frontend and runs rooms over WebSocket (/ws).
-// Server-authoritative: clients send intents, the engine decides. Writes nothing to disk.
+// Server-authoritative: clients send intents, the engine decides. Writes only to STATE_DIR (room snapshot and
+// the accounts database), never to the app folder.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { createGame, act, cleanSettings, DEFAULT_SETTINGS, MAX_PLAYERS, whoMustAct } from '../shared/engine.js';
+import { createGame, act, cleanSettings, DEFAULT_SETTINGS, MAX_PLAYERS, whoMustAct, finalStandings } from '../shared/engine.js';
 import THEME from '../shared/theme.js';
 import { botAction, botFallback, BOT_NAMES } from '../shared/bot.js';
+import { openDb } from './db.js';
+import { createKeyStore, GOOGLE_JWKS_URL, parseCookies, COOKIE_NAME, sameOrigin } from './auth.js';
+import { createApi } from './api.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8787);
@@ -52,11 +56,43 @@ const MAX_SPECTATORS = 20;
 const STATE_DIR = process.env.STATE_DIR || '';
 const STATE_FILE = STATE_DIR ? path.join(STATE_DIR, 'folonomy-rooms.json') : '';
 
+// ---------- accounts (v0.3.0, see PROTOCOL.md "Accounts") ----------
+const GOOGLE_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+const ACCOUNTS = !!GOOGLE_CLIENT_ID;
+const GUESTS = !ACCOUNTS || process.env.ALLOW_GUESTS === '1';
+const COOKIE_SECURE = process.env.COOKIE_SECURE !== '0';
+const DB_FILE = process.env.DB_PATH || (STATE_DIR ? path.join(STATE_DIR, 'folonomy.db') : ':memory:');
+// Tests point the key set at a local fake; only a loopback address is accepted for that.
+const TEST_JWKS = process.env.FOLONOMY_TEST_JWKS_URL || '';
+const JWKS_URL = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(TEST_JWKS) ? TEST_JWKS : GOOGLE_JWKS_URL;
+let db;
+try {
+  db = openDb(DB_FILE);
+} catch (e) {
+  console.error(`could not open the database at ${DB_FILE} (${e.message}); using memory, so accounts and history are not kept`);
+  db = openDb(':memory:');
+}
+const keyStore = createKeyStore({ url: JWKS_URL });
+
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8',
 };
+
+// Google Identity Services needs its script, its iframe/styles/requests under /gsi/, and avatar images.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' https://accounts.google.com/gsi/client",
+  "frame-src https://accounts.google.com/gsi/",
+  "connect-src 'self' ws: wss: https://accounts.google.com/gsi/",
+  "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/",
+  "img-src 'self' data: https://*.googleusercontent.com",
+  "font-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
 
 // Only these files are served from shared/ (F3: never let a path reach the rest of the project).
 const SHARED_FILES = new Set(['engine.js', 'theme.js', 'bot.js']);
@@ -95,10 +131,10 @@ function serveStatic(req, res) {
     const headers = {
       'content-type': MIME[ext] || 'application/octet-stream',
       'x-content-type-options': 'nosniff',
-      'referrer-policy': 'no-referrer',
+      'referrer-policy': 'strict-origin-when-cross-origin',
       'cache-control': f.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
     };
-    if (ext === '.html') headers['content-security-policy'] = "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:";
+    if (ext === '.html') headers['content-security-policy'] = CSP;
     res.writeHead(200, headers);
     fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
   };
@@ -111,7 +147,11 @@ function serveStatic(req, res) {
 }
 
 const server = http.createServer((req, res) => {
-  try { serveStatic(req, res); } catch (e) {
+  try {
+    const pathname = new URL(req.url, 'http://x').pathname;
+    if (api.handles(pathname)) { api.handle(req, res, pathname); return; }
+    serveStatic(req, res);
+  } catch (e) {
     console.error('http error', e.message);
     if (!res.headersSent) res.writeHead(500);
     res.end();
@@ -173,7 +213,10 @@ function saveNow() {
     try {
       const data = [...rooms.values()].map((r) => ({
         code: r.code, hostId: r.hostId, settings: r.settings, game: r.game, chat: r.chat.slice(-60), chatSeq: r.chatSeq, touched: r.touched, creatorIp: r.creatorIp,
-        members: r.members.map((m) => ({ id: m.id, name: m.name, token: m.token, role: m.role, bot: !!m.bot, standIn: !!m.standIn })),
+        gameId: r.gameId || null, startedAt: r.startedAt || null, recorded: !!r.recorded,
+        members: r.members.map((m) => ({
+          id: m.id, name: m.name, token: m.token, role: m.role, bot: !!m.bot, standIn: !!m.standIn, userId: m.userId || null, picture: m.picture || null,
+        })),
       }));
       const tmp = `${STATE_FILE}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify({ v: 1, savedAt: Date.now(), rooms: data }));
@@ -196,6 +239,7 @@ function restoreRooms() {
       };
       for (const m of room.members) m.offlineSince = Date.now();
       rooms.set(room.code, room);
+      if (room.game && room.game.phase === 'over' && !room.recorded) recordFinished(room); // ended just before a restart
       if (room.game) { schedule(room); scheduleBots(room); }
     }
     return rooms.size;
@@ -206,7 +250,8 @@ function restoreRooms() {
 }
 
 function publicMember(m) {
-  const out = { id: m.id, name: m.name, role: m.role, online: m.bot ? true : m.sockets.size > 0 };
+  const out = { id: m.id, name: m.name, role: m.role, online: m.bot ? true : m.sockets.size > 0, userId: m.userId || null };
+  if (m.picture) out.picture = m.picture;
   if (m.bot) out.bot = true;
   if (m.standIn) out.standIn = true;
   return out;
@@ -267,6 +312,7 @@ function snapshot(room) {
     auctionDeadline: room.auctionDeadline,
     debtDeadline: room.debtDeadline || null,
     autoEndAt: room.autoEndAt || null,
+    gameId: room.gameId || null,
     serverNow: Date.now(),
   };
 }
@@ -376,8 +422,35 @@ function commit(room, next, force = false) {
     || (prev.rollNo || 0) !== (next.rollNo || 0)
     || (next.auction && (!prev.auction || prev.auction.bidSeq !== next.auction.bidSeq || prev.auction.square !== next.auction.square));
   if (changed) schedule(room);
+  if (next.phase === 'over' && !room.recorded) recordFinished(room);
   broadcast(room);
   scheduleBots(room);
+}
+
+// Store a finished game in the history exactly once (games.id = room.gameId; INSERT OR IGNORE).
+function recordFinished(room) {
+  const g = room.game;
+  if (!g || g.phase !== 'over' || room.recorded) return;
+  if (!room.gameId) room.gameId = crypto.randomUUID(); // a game restored from a snapshot older than v0.3.0
+  try {
+    const byId = new Map(room.members.map((m) => [m.id, m]));
+    const players = finalStandings(g, THEME).map((r) => {
+      const m = byId.get(r.id);
+      const gp = g.players.find((p) => p.id === r.id);
+      return {
+        userId: (m && m.userId) || null, seatName: gp.name, isComputer: !!(m && m.bot && !m.standIn),
+        place: r.place, finalNetWorth: r.netWorth, bankrupt: r.bankrupt,
+      };
+    });
+    db.recordGame({
+      id: room.gameId, roomCode: room.code, startedAt: room.startedAt || Date.now(), endedAt: Date.now(),
+      endedEarly: !!g.endedEarly, winnerUserId: (g.winner && byId.get(g.winner)?.userId) || null, settings: g.settings, players,
+    });
+    room.recorded = true;
+    saveSoon();
+  } catch (e) {
+    console.error('could not record the finished game:', e.message);
+  }
 }
 
 // If the host's last tab closes, host controls pass to another online human player (after a short grace
@@ -399,7 +472,23 @@ function handOverHostIfGone(room) {
 }
 
 function send(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
-function err(ws, message) { send(ws, { t: 'error', message }); }
+function err(ws, message, code) { send(ws, code ? { t: 'error', message, code } : { t: 'error', message }); }
+
+// The signed-in account on this socket, re-checked against the database (sign-out and expiry apply at once).
+function accountUser(ws) {
+  if (!ACCOUNTS || !ws.sessionToken) return null;
+  try { return db.userForToken(ws.sessionToken); } catch (e) { console.error('session check failed:', e.message); return null; }
+}
+const seatNeedsAccount = () => ACCOUNTS && !GUESTS;
+function roomsForUser(userId) {
+  const out = [];
+  for (const r of rooms.values()) {
+    const m = r.members.find((x) => x.userId === userId);
+    if (m) out.push({ code: r.code, role: m.role, started: !!r.game, over: !!(r.game && r.game.phase === 'over') });
+  }
+  return out;
+}
+const api = createApi({ db, config: { clientId: GOOGLE_CLIENT_ID, guests: GUESTS, cookieSecure: COOKIE_SECURE }, keyStore, clientIp, roomsForUser });
 
 function attach(ws, room, m) {
   if (ws.room && ws.member) ws.member.sockets.delete(ws);
@@ -409,7 +498,7 @@ function attach(ws, room, m) {
   m.offlineSince = null;
   room.touched = Date.now();
   room.lastOnline = Date.now();
-  send(ws, { t: 'joined', code: room.code, token: m.token, you: m.id, role: m.role });
+  send(ws, { t: 'joined', code: room.code, token: m.token, you: m.id, role: m.role, userId: m.userId || null });
   broadcast(room);
 }
 
@@ -422,7 +511,9 @@ function addChat(room, from, text, kind = 'chat') {
 function handle(ws, msg) {
   const t = msg.t;
   if (t === 'create') {
-    const name = cleanName(msg.name);
+    const user = accountUser(ws);
+    if (!user && seatNeedsAccount()) return err(ws, 'Sign in with Google to create a room.', 'signin');
+    const name = user ? user.display_name : cleanName(msg.name);
     if (!name) return err(ws, 'Type your name first.');
     // One room per socket: a lobby this socket made and is alone in goes away (F2).
     if (ws.room && !ws.room.game && ws.room.members.length === 1 && ws.member && ws.room.hostId === ws.member.id) {
@@ -437,7 +528,7 @@ function handle(ws, msg) {
     }
     if (rooms.size >= MAX_ROOMS) return err(ws, 'The server is full right now. Try again later.');
     const room = makeRoom(ws.ip);
-    const m = { id: newId(), name, token: newToken(), role: 'player', sockets: new Set() };
+    const m = { id: newId(), name, token: newToken(), role: 'player', sockets: new Set(), userId: user ? user.id : null, picture: (user && user.picture) || null };
     room.members.push(m);
     room.hostId = m.id;
     return attach(ws, room, m);
@@ -446,10 +537,26 @@ function handle(ws, msg) {
     const code = String(msg.code || '').toUpperCase().trim();
     const room = rooms.get(code);
     if (!room) return err(ws, `No room with code ${code || '(blank)'}. Check the code with your host.`);
-    const name = cleanName(msg.name);
-    if (!name) return err(ws, 'Type your name first.');
     const wantsWatch = !!msg.spectator;
     const players = room.members.filter((x) => x.role === 'player');
+    const user = accountUser(ws);
+    if (user) {
+      // Rejoin by account from any device: this account already has a member here, so attach to it.
+      const mine = room.members.find((x) => x.userId === user.id);
+      if (mine) {
+        if (mine.role === 'spectator' && !wantsWatch && !room.game && players.length < MAX_PLAYERS) mine.role = 'player';
+        if (mine.standIn) {
+          mine.bot = false;
+          mine.standIn = false;
+          addChat(room, null, `${mine.name} is back and playing again.`, 'system');
+        }
+        mine.picture = user.picture || null;
+        return attach(ws, room, mine);
+      }
+    }
+    if (!wantsWatch && !user && seatNeedsAccount()) return err(ws, 'Sign in with Google to take a seat. You can watch without an account.', 'signin');
+    const name = user ? user.display_name : cleanName(msg.name);
+    if (!name) return err(ws, 'Type your name first.');
     if (!wantsWatch) {
       if (room.game) return err(ws, 'This game has already started. You can join as a spectator.');
       if (players.length >= MAX_PLAYERS) return err(ws, `The room is full (${MAX_PLAYERS} players). You can watch instead.`);
@@ -457,8 +564,15 @@ function handle(ws, msg) {
       return err(ws, 'Too many spectators in this room.');
     }
     // Names are unique across players AND spectators, so nobody can pose as a player in chat (F14).
-    if (room.members.some((x) => x.name.toLowerCase() === name.toLowerCase())) return err(ws, 'Someone in this room already has that name. Pick another.');
-    const m = { id: newId(), name, token: newToken(), role: wantsWatch ? 'spectator' : 'player', sockets: new Set() };
+    if (room.members.some((x) => x.name.toLowerCase() === name.toLowerCase())) {
+      return err(ws, user
+        ? `Someone in this room is already called ${name}. Change your display name, or ask them to pick another.`
+        : 'Someone in this room already has that name. Pick another.', 'nameTaken');
+    }
+    const m = {
+      id: newId(), name, token: newToken(), role: wantsWatch ? 'spectator' : 'player', sockets: new Set(),
+      userId: user ? user.id : null, picture: (user && user.picture) || null,
+    };
     room.members.push(m);
     if (wantsWatch) addChat(room, null, `${name} is watching.`, 'system');
     return attach(ws, room, m);
@@ -467,6 +581,13 @@ function handle(ws, msg) {
     const room = rooms.get(String(msg.code || '').toUpperCase());
     const m = room && typeof msg.token === 'string' && room.members.find((x) => x.token === msg.token);
     if (!m) return send(ws, { t: 'resumeFailed' });
+    const user = accountUser(ws);
+    if (m.userId && user && user.id !== m.userId) return send(ws, { t: 'resumeFailed' }); // someone else's seat
+    if (!m.userId && user && !room.members.some((x) => x.userId === user.id)) {
+      // A seat taken as a guest on this device becomes this account's once it signs in.
+      m.userId = user.id;
+      m.picture = user.picture || null;
+    }
     if (m.standIn) {
       m.bot = false;
       m.standIn = false;
@@ -502,6 +623,9 @@ function handle(ws, msg) {
     const players = room.members.filter((x) => x.role === 'player');
     if (players.length < 2) return err(ws, 'You need at least two players.');
     room.game = createGame({ players: players.map((x) => ({ id: x.id, name: x.name })), settings: room.settings, theme: THEME, rng });
+    room.gameId = crypto.randomUUID();
+    room.startedAt = Date.now();
+    room.recorded = false;
     addChat(room, null, 'The game has started. Good luck.', 'system');
     schedule(room);
     broadcast(room);
@@ -560,9 +684,13 @@ function handle(ws, msg) {
     if (!seat || !watcher) return err(ws, 'Pick an absent player and the spectator who should take that seat.');
     if (seat.sockets.size) return err(ws, `${seat.name} is online on another device.`);
     if (!watcher.sockets.size) return err(ws, `${watcher.name} is not connected.`);
+    if (seat.userId && watcher.userId !== seat.userId) {
+      return err(ws, `That seat belongs to ${seat.name}'s account. They can sign in on the new device and rejoin with the room code.`);
+    }
+    if (!seat.userId && watcher.userId) { seat.userId = watcher.userId; seat.picture = watcher.picture || null; }
     seat.token = watcher.token;
     seat.bot = false; seat.standIn = false; seat.offlineSince = null;
-    for (const s of watcher.sockets) { s.member = seat; seat.sockets.add(s); send(s, { t: 'joined', code: room.code, token: seat.token, you: seat.id, role: 'player' }); }
+    for (const s of watcher.sockets) { s.member = seat; seat.sockets.add(s); send(s, { t: 'joined', code: room.code, token: seat.token, you: seat.id, role: 'player', userId: seat.userId || null }); }
     room.members = room.members.filter((x) => x.id !== watcher.id);
     addChat(room, null, `${watcher.name} took back ${seat.name}'s seat.`, 'system');
     broadcast(room);
@@ -579,6 +707,7 @@ function handle(ws, msg) {
     if (m.id !== room.hostId) return err(ws, 'Only the host can start a new game.');
     if (!room.game || room.game.phase !== 'over') return err(ws, 'Finish this game first.');
     room.game = null;
+    room.gameId = null; room.startedAt = null; room.recorded = false;
     room.lastFx = [];
     clearTimeout(room.botTimer); room.botTimer = null;
     schedule(room);
@@ -655,6 +784,8 @@ wss.on('connection', (ws, req) => {
   // F1: a bad frame (invalid UTF-8, too big) makes ws emit 'error'; without a listener that killed the process.
   ws.on('error', () => ws.terminate());
   ws.ip = clientIp(req);
+  // The session cookie counts only for a socket opened by this site's own pages (no cross-site hijacking).
+  ws.sessionToken = ACCOUNTS && sameOrigin(req) ? parseCookies(req.headers.cookie)[COOKIE_NAME] || '' : '';
   const n = (socketsByIp.get(ws.ip) || 0) + 1;
   socketsByIp.set(ws.ip, n);
   ws.on('close', () => {
@@ -727,9 +858,17 @@ setInterval(safe('room sweep', () => {
 
 const restored = restoreRooms();
 if (restored) console.log(`Restored ${restored} room(s) from ${STATE_FILE}`);
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { saveNow(); process.exit(0); });
+setInterval(safe('session purge', () => db.purgeExpiredSessions()), 60 * 60 * 1000).unref();
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => {
+    saveNow();
+    try { db.close(); } catch { /* already closed */ }
+    process.exit(0);
+  });
+}
 server.listen(PORT, HOST, () => {
-  console.log(`Folonomy listening on http://${HOST}:${PORT} (static: ${path.relative(ROOT, STATIC)})`);
+  const acc = ACCOUNTS ? `accounts on${GUESTS ? ', guests allowed' : ''}` : 'accounts off (guest play)';
+  console.log(`Folonomy listening on http://${HOST}:${PORT} (static: ${path.relative(ROOT, STATIC)}; ${acc}; db: ${DB_FILE === ':memory:' ? 'memory' : DB_FILE})`);
 });
 
 export { whoMustAct };
