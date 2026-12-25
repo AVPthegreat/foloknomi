@@ -12,11 +12,23 @@ import THEME from '../shared/theme.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '0.0.0.0';
-const STATIC = fs.existsSync(path.join(ROOT, 'dist', 'index.html')) ? path.join(ROOT, 'dist') : path.join(ROOT, 'lite');
+// Frontend: STATIC_DIR if set, else the React client build (client/dist), else dist/, else the plain lite/ client.
+// The lite client is always reachable at /lite/ as a fallback.
+const pickStatic = () => {
+  if (process.env.STATIC_DIR) return path.resolve(process.env.STATIC_DIR);
+  for (const d of ['client/dist', 'dist']) if (fs.existsSync(path.join(ROOT, d, 'index.html'))) return path.join(ROOT, d);
+  return path.join(ROOT, 'lite');
+};
+const STATIC = pickStatic();
+const LITE = path.join(ROOT, 'lite');
 const AUCTION_SECONDS = Number(process.env.AUCTION_SECONDS || 12);
 const ROOM_IDLE_MS = 6 * 60 * 60 * 1000;
 const MAX_ROOMS = 200;
 const MAX_SPECTATORS = 20;
+// Optional: STATE_DIR (a writable folder outside the app) keeps a snapshot of every room so a restart
+// can restore games in progress. Without it, rooms live only in memory.
+const STATE_DIR = process.env.STATE_DIR || '';
+const STATE_FILE = STATE_DIR ? path.join(STATE_DIR, 'folonomy-rooms.json') : '';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -26,6 +38,11 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/api/theme') {
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
+    res.end(JSON.stringify(THEME));
+    return;
+  }
   if (url.pathname === '/healthz') {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
@@ -34,7 +51,9 @@ const server = http.createServer((req, res) => {
   let rel;
   try { rel = decodeURIComponent(url.pathname); } catch { res.writeHead(400); res.end(); return; }
   if (rel.endsWith('/')) rel += 'index.html';
-  const base = rel.startsWith('/shared/') ? ROOT : STATIC;
+  let base = STATIC;
+  if (rel.startsWith('/shared/')) base = ROOT;
+  else if (rel === '/lite' || rel.startsWith('/lite/')) { base = LITE; rel = rel.slice(5) || '/index.html'; if (rel === '/') rel = '/index.html'; }
   const file = path.normalize(path.join(base, rel));
   const send = (f) => {
     const ext = path.extname(f);
@@ -52,7 +71,7 @@ const server = http.createServer((req, res) => {
   fs.stat(file, (err, st) => {
     if (!err && st.isFile()) send(file);
     else if (base === ROOT || path.extname(rel)) { res.writeHead(404); res.end('Not found'); }
-    else send(path.join(STATIC, 'index.html')); // SPA fallback
+    else send(path.join(base, 'index.html')); // SPA fallback
   });
 });
 
@@ -95,6 +114,49 @@ function makeRoom() {
   return room;
 }
 
+let saveTimer = null;
+function saveSoon() {
+  if (!STATE_FILE || saveTimer) return;
+  saveTimer = setTimeout(saveNow, 1000);
+}
+function saveNow() {
+  if (!STATE_FILE) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  {
+    try {
+      const data = [...rooms.values()].map((r) => ({
+        code: r.code, hostId: r.hostId, settings: r.settings, game: r.game, chat: r.chat.slice(-60), chatSeq: r.chatSeq, touched: r.touched,
+        members: r.members.map((m) => ({ id: m.id, name: m.name, token: m.token, role: m.role })),
+      }));
+      const tmp = `${STATE_FILE}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, savedAt: Date.now(), rooms: data }));
+      fs.renameSync(tmp, STATE_FILE);
+    } catch (e) {
+      console.error('could not save room snapshot:', e.message);
+    }
+  }
+}
+function restoreRooms() {
+  if (!STATE_FILE || !fs.existsSync(STATE_FILE)) return 0;
+  try {
+    const data = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+    for (const r of data.rooms || []) {
+      if (Date.now() - r.touched > ROOM_IDLE_MS) continue;
+      const room = {
+        ...r, members: r.members.map((m) => ({ ...m, sockets: new Set() })), chat: r.chat || [], chatSeq: r.chatSeq || 0,
+        turnTimer: null, turnDeadline: null, auctionTimer: null, auctionDeadline: null, lastFx: [],
+      };
+      rooms.set(room.code, room);
+      if (room.game) schedule(room);
+    }
+    return rooms.size;
+  } catch (e) {
+    console.error('could not restore rooms:', e.message);
+    return 0;
+  }
+}
+
 function publicMember(m) {
   return { id: m.id, name: m.name, role: m.role, online: m.sockets.size > 0 };
 }
@@ -121,6 +183,7 @@ function snapshot(room) {
 }
 
 function broadcast(room) {
+  saveSoon();
   const snap = snapshot(room);
   for (const m of room.members) {
     const msg = JSON.stringify({ ...snap, you: m.id });
@@ -258,6 +321,22 @@ function handle(ws, msg) {
     schedule(room);
     return broadcast(room);
   }
+  if (t === 'endGame') {
+    if (m.id !== room.hostId) return err(ws, 'Only the host can end the game.');
+    if (!room.game || room.game.phase === 'over') return err(ws, 'No game is running.');
+    const r = act(room.game, '__system__', { type: 'endEarly' }, THEME, rng);
+    if (r.error) return err(ws, r.error);
+    return commit(room, r.state);
+  }
+  if (t === 'rematch') {
+    if (m.id !== room.hostId) return err(ws, 'Only the host can start a new game.');
+    if (!room.game || room.game.phase !== 'over') return err(ws, 'Finish this game first.');
+    room.game = null;
+    room.lastFx = [];
+    schedule(room);
+    addChat(room, null, 'Back in the lobby for a new game.', 'system');
+    return broadcast(room);
+  }
   if (t === 'kick') {
     if (m.id !== room.hostId) return err(ws, 'Only the host can remove players.');
     if (room.game) return err(ws, 'Players cannot be removed once the game starts.');
@@ -332,6 +411,9 @@ setInterval(() => {
   }
 }, 30000).unref();
 
+const restored = restoreRooms();
+if (restored) console.log(`Restored ${restored} room(s) from ${STATE_FILE}`);
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { saveNow(); process.exit(0); });
 server.listen(PORT, HOST, () => {
   console.log(`Folonomy listening on http://${HOST}:${PORT} (static: ${path.relative(ROOT, STATIC)})`);
 });
