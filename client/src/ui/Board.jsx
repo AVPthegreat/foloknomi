@@ -53,6 +53,7 @@ export function readableOn(color) {
 }
 
 const initialOf = (name) => (String(name || '?').trim()[0] || '?').toUpperCase();
+const shortName = (name) => { const w = String(name || '').trim().split(/\s+/)[0] || '?'; return w.length > 7 ? `${w.slice(0, 6)}…` : w; };
 
 const OWNABLE = new Set(['property', 'station', 'utility']);
 
@@ -122,7 +123,10 @@ function SquareDetail({ i, sq, owner, level, isMortgaged, here, formatMoney, typ
             {kind !== 'property' && iconForType(sq?.type) ? <Icon name={iconForType(sq.type)} size={14} /> : null}
             {typeLabel}
           </p>
-          <h2 id={titleId} className="fo-detail-name">{sq?.name || `Square ${i + 1}`}</h2>
+          <h2 id={titleId} className="fo-detail-name">
+            {sq?.logo ? <img className="fo-detail-logo" src={sq.logo} alt="" /> : null}
+            {sq?.name || `Square ${i + 1}`}
+          </h2>
         </div>
         <button ref={closeRef} type="button" className="fo-iconbtn" onClick={onClose} aria-label="Close square details">
           <Icon name="close" size={18} />
@@ -361,6 +365,7 @@ export default function Board({
               className="fo-sq"
               data-side={side}
               data-kind={kind}
+              data-home={sq.home ? "" : undefined}
               data-owned={owner ? 'true' : undefined}
               data-mortgaged={isMortgaged ? 'true' : undefined}
               data-current={i === currentPos ? 'true' : undefined}
@@ -378,9 +383,19 @@ export default function Board({
                   <span className="fo-sq-band"><Buildings level={level} /></span>
                 )}
                 <span className="fo-sq-body">
-                  {icon && <Icon name={icon} className="fo-sq-icon" />}
+                  {sq.logo ? (
+                    <span className="fo-sq-logo"><img src={sq.logo} alt="" loading="lazy" decoding="async" draggable="false" /></span>
+                  ) : sq.monogram ? (
+                    <span className="fo-sq-logo fo-sq-mono">{sq.monogram}</span>
+                  ) : icon && <Icon name={icon} className="fo-sq-icon" />}
                   <span className="fo-sq-name">{sq.name}</span>
-                  {sq.price != null && side !== 'corner' && <span className="fo-sq-price">{formatMoney(sq.price)}</span>}
+                  {sq.price != null && side !== 'corner' && !owner && <span className="fo-sq-price">{formatMoney(sq.price)}</span>}
+                  {owner && side !== 'corner' && (
+                    <span className="fo-sq-ownertag" style={{ '--own': owner.color, color: readableOn(owner.color) }}>
+                      <span className="fo-sq-ownerfull">{shortName(owner.name)}</span>
+                      <span className="fo-sq-ownerinit">{initialOf(owner.name)}</span>
+                    </span>
+                  )}
                 </span>
                 {owner && <span className="fo-sq-owner" />}
                 {isMortgaged && <span className="fo-sq-mort" />}

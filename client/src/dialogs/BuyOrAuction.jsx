@@ -14,13 +14,14 @@
 //   error     latest server error text ({t:'error', message}) to show inside the dialog
 //   onClose() optional: lets the player hide the card to look at the board (Escape / close). The choice
 //             is still owed, so give the player a way to reopen it.
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 import Dialog, { ErrorNote, usePending } from './Dialog.jsx';
 import PropertyCard from './PropertyCard.jsx';
 import { Icon } from './icons.jsx';
 import { bandOf, money, nameOf } from './rules.js';
 
 export default function BuyOrAuction({ game, theme, you, onAct, error, onClose }) {
+  const shortId = useId();
   const buyRef = useRef(null);
   const auctionRef = useRef(null);
   const [busy, run] = usePending(game && game.seq, error);
@@ -53,7 +54,7 @@ export default function BuyOrAuction({ game, theme, you, onAct, error, onClose }
         ref={buyRef}
         className="fo-btn fo-btn-primary fo-btn-grow"
         disabled={!canBuy || busy}
-        aria-describedby={!canBuy ? 'fo-buy-short' : undefined}
+        aria-describedby={mine && short > 0 ? shortId : undefined}
         onClick={run(() => onAct({ type: 'buy' }))}
         data-autofocus={canBuy ? '' : undefined}
       >
@@ -81,8 +82,8 @@ export default function BuyOrAuction({ game, theme, you, onAct, error, onClose }
         </dl>
       )}
       {mine && short > 0 && (
-        <p id="fo-buy-short" className="fo-dlg-note">
-          You need {m(short)} more to buy it. Mortgage or sell offices first, or {auctions ? 'put it up for auction, where you can still bid' : 'pass on it'}.
+        <p id={shortId} className="fo-dlg-note">
+          You need {m(short)} more to buy it. Mortgage or sell houses first, or {auctions ? 'put it up for auction, where you can still bid' : 'pass on it'}.
         </p>
       )}
       {mine && auctions && short <= 0 && (

@@ -122,7 +122,7 @@
 .fo-dlg .fo-btn-danger:not(:disabled):hover { background: #f05b60; }
 .fo-dlg .fo-btn-danger-ghost { background: transparent; border-color: rgba(255, 133, 133, 0.45); color: #ffa3a3; }
 .fo-dlg .fo-btn-danger-ghost:not(:disabled):hover { background: rgba(255, 133, 133, 0.1); }
-.fo-dlg .fo-btn-sm { min-height: 40px; padding: 0 12px; font-size: 14px; border-radius: 10px; }
+.fo-dlg .fo-btn-sm { min-height: 40px; padding: 0 12px; font-size: 13.5px; border-radius: 10px; gap: 6px; }
 .fo-dlg .fo-btn-block { width: 100%; }
 .fo-dlg .fo-iconbtn {
   display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none; padding: 0;
@@ -361,11 +361,11 @@
 
 /* ---------- card ---------- */
 .fo-dlg-card .fo-dlg-body { align-items: stretch; }
-.fo-cardx { --deck: var(--fo-accent); width: min(100%, 330px); margin: 2px auto 0; perspective: 1100px; }
+.fo-cardx { --deck: var(--fo-accent); width: min(100%, 330px); margin: 2px auto 6px; perspective: 1100px; }
 .fo-cardx-flip { display: grid; transform-style: preserve-3d; transform: rotateY(180deg); }
 .fo-cardx-face {
-  grid-area: 1 / 1; min-height: 230px; border-radius: 16px;
-  backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: 0 24px 50px -18px rgba(0, 0, 0, 0.85);
+  grid-area: 1 / 1; min-height: 200px; border-radius: 16px;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: 0 16px 32px -20px rgba(0, 0, 0, 0.9);
 }
 .fo-cardx-back { position: relative; overflow: hidden; display: grid; place-items: center; background: #141925; border: 1px solid color-mix(in oklab, var(--deck) 55%, transparent); }
 .fo-cardx-grid {

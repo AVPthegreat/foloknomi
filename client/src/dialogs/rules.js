@@ -8,8 +8,8 @@
 
 export const BANK_HOUSES = 32;
 export const BANK_HOTELS = 12;
-export const HOTEL = 5; // houses === 5 means an HQ (the engine calls it a hotel)
-// Words: the engine's houses/hotels are shown to players as offices/HQs, as in the ui kit.
+export const HOTEL = 5; // houses === 5 means a hotel (the engine calls it a hotel)
+// Words: the engine's houses/hotels are shown to players as houses/hotels, as in the ui kit.
 
 // ---------- money and names ----------
 export function money(theme, n) {
@@ -101,16 +101,16 @@ export function buildProblem(game, theme, pid, idx) {
   const sq = theme.squares[idx];
   const pr = game.props[idx];
   if (game.phase === 'auction') return 'Wait for the auction to finish.';
-  if (!sq || sq.type !== 'property') return 'Only company squares can have offices.';
+  if (!sq || sq.type !== 'property') return 'Only company squares can have houses.';
   if (pr.owner !== pid) return 'You do not own this.';
   if (!ownsSet(game, theme, pid, sq.group)) return 'You need the whole colour set first.';
   const set = groupSquares(theme, sq.group);
   if (set.some((i) => game.props[i].mortgaged)) return 'Unmortgage every property in the set first.';
-  if (pr.houses >= HOTEL) return 'This already has an HQ.';
+  if (pr.houses >= HOTEL) return 'This already has a hotel.';
   const min = Math.min(...set.map((i) => game.props[i].houses));
   if (pr.houses > min) return 'Build evenly: add to the emptier properties in this set first.';
-  if (pr.houses === 4 && game.bank.hotels < 1) return 'The bank has no HQs left.';
-  if (pr.houses < 4 && game.bank.houses < 1) return 'The bank has no offices left.';
+  if (pr.houses === 4 && game.bank.hotels < 1) return 'The bank has no hotels left.';
+  if (pr.houses < 4 && game.bank.houses < 1) return 'The bank has no houses left.';
   if (playerOf(game, pid).cash < sq.house) return 'Not enough cash.';
   return null;
 }
@@ -123,7 +123,7 @@ export function sellProblem(game, theme, pid, idx) {
   const set = groupSquares(theme, sq.group);
   const max = Math.max(...set.map((i) => game.props[i].houses));
   if (pr.houses < max) return 'Sell evenly: sell from the fuller properties in this set first.';
-  if (pr.houses === HOTEL && game.bank.houses < 4) return `The bank has only ${game.bank.houses} offices left, so this HQ cannot be broken up yet.`;
+  if (pr.houses === HOTEL && game.bank.houses < 4) return `The bank has only ${game.bank.houses} houses left, so this hotel cannot be broken up yet.`;
   return null;
 }
 export function mortgageProblem(game, theme, pid, idx) {
@@ -132,7 +132,7 @@ export function mortgageProblem(game, theme, pid, idx) {
   if (game.phase === 'auction') return 'Wait for the auction to finish.';
   if (!pr || pr.owner !== pid) return 'You do not own this.';
   if (pr.mortgaged) return 'Already mortgaged.';
-  if (sq.type === 'property' && groupSquares(theme, sq.group).some((i) => game.props[i].houses > 0)) return 'Sell the offices in this set first.';
+  if (sq.type === 'property' && groupSquares(theme, sq.group).some((i) => game.props[i].houses > 0)) return 'Sell the houses in this set first.';
   return null;
 }
 export function unmortgageProblem(game, theme, pid, idx) {
@@ -148,7 +148,7 @@ export function unmortgageProblem(game, theme, pid, idx) {
 export function tradeProblem(game, theme, idx) {
   const sq = theme.squares[idx];
   if (sq.type === 'property' && groupSquares(theme, sq.group).some((j) => game.props[j].houses > 0)) {
-    return `Sell the offices in the ${theme.groups[sq.group].name} set before trading it.`;
+    return `Sell the houses in the ${theme.groups[sq.group].name} set before trading it.`;
   }
   return null;
 }
@@ -167,7 +167,7 @@ export function ownedBySet(game, theme, pid) {
   return [...sets.values()];
 }
 
-// The most cash a player could raise right now: sell every office and HQ, then mortgage everything.
+// The most cash a player could raise right now: sell every house and hotel, then mortgage everything.
 export function raisableCash(game, theme, pid) {
   let buildings = 0;
   let mortgages = 0;

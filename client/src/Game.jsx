@@ -1,6 +1,7 @@
-// The game screen: the board (fills a phone's width, left side on a laptop), the centre stage
-// (whose turn, dice, where the mover landed), and the sheet/side panel with the legal actions,
-// trade offers, players, the event log and chat.
+// The game screen. Laptop ("desk"): the board in the middle, players + all events on the left, your cash, room,
+// actions and your own money log on the right. Phone: the board on top and a sheet with tabs (Actions, Players,
+// All events, My money, Chat). The board centre shows whose turn it is, the dice, where the mover landed, and big
+// headlines for a moment when anyone buys, wins an auction, pays rent or tax, or draws a card.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Board from './ui/Board.jsx';
 import Dice from './ui/Dice.jsx';
@@ -14,7 +15,7 @@ import {
   buildProblem, sellProblem, mortgageProblem, unmortgageProblem, mortgageValue, unmortgageCost,
 } from './theme.js';
 import { Avatar, ChatBox, EventLog, Modal, useNow } from './bits.jsx';
-import { describeSide } from './dialogs.jsx';
+import { describeSide } from './offers.js';
 import {
   TradeDialog, BuildDialog, MortgageDialog, DebtDialog, AuctionDialog, WinnerScreen,
 } from './dialogs/index.js';
@@ -41,6 +42,7 @@ export default function Game({ room, you, net }) {
   const cur = g.players[g.turn];
   const over = g.phase === 'over';
   const wide = useMedia('(min-width: 900px)');
+  const desk = useMedia('(min-width: 1100px) and (min-height: 620px)');
   const sideRef = useRef(null);
   const [selected, setSelected] = useState(null);
   const [dialog, setDialog] = useState(null); // 'build' | 'mortgage' | 'trade' | { trade: offerId } | 'menu'
@@ -50,32 +52,55 @@ export default function Game({ room, you, net }) {
   const [roll, setRoll] = useState({ id: 0, values: g.dice || [3, 4] });
   const [card, setCard] = useState(null);
   const [shownPos, setShownPos] = useState(() => Object.fromEntries(g.players.map((p) => [p.id, p.pos])));
-  const tab = tabPick && !(wide && tabPick === 'players') ? tabPick : wide ? 'log' : 'players';
+  const tab = tabPick || 'actions';
+  const [deskTab, setDeskTab] = useState('log');
+  const logVisible = deskTab === 'log' && (desk || tab === 'log');
+  const [heads, setHeads] = useState([]); // queued centre headlines
+  const [head, setHead] = useState(null); // the one on show
+  const lastHeadSeq = useRef(g.log.length ? g.log[g.log.length - 1].seq : 0);
   const holdUntil = useRef(0);
   const lastFx = useRef(0);
   const seenLog = useRef(g.log.length ? g.log[g.log.length - 1].seq : 0);
   const [unreadLog, setUnreadLog] = useState(0);
 
-  // Read new animation hints (fx) once per snapshot.
+  // Read new animation hints (fx) once per snapshot. The timers outlive later snapshots (a computer player often
+  // acts again before a card is shown), so they are only cleared when the game screen goes away.
+  const fxTimers = useRef([]);
+  useEffect(() => () => { fxTimers.current.forEach(clearTimeout); fxTimers.current = []; }, []);
   useEffect(() => {
     const fresh = (room.fx || []).filter((f) => f.seq > lastFx.current);
-    if (!fresh.length) return undefined;
+    if (!fresh.length) return;
     lastFx.current = fresh[fresh.length - 1].seq;
-    const timers = [];
-    const later = (fn, ms = 0) => timers.push(setTimeout(fn, ms));
+    const later = (fn, ms = 0) => {
+      const id = setTimeout(() => { fxTimers.current = fxTimers.current.filter((x) => x !== id); fn(); }, ms);
+      fxTimers.current.push(id);
+    };
     const dice = [...fresh].reverse().find((f) => f.kind === 'dice');
     if (dice) {
       later(() => setRoll({ id: dice.seq, values: dice.dice }));
       if (!prefersReducedMotion()) holdUntil.current = Date.now() + 700;
     }
     const c = [...fresh].reverse().find((f) => f.kind === 'card');
+    const settle = Math.max(0, holdUntil.current - Date.now()) + (dice ? 650 : 0);
+    const news = [];
     if (c) {
       const parts = cardParts(c.deck, c.card, c.text);
       const drawer = g.players.find((p) => p.id === c.pid);
-      later(() => setCard({ key: c.seq, deck: c.deck, mine: c.pid === you, who: drawer?.name, ...parts }), Math.max(0, holdUntil.current - Date.now()) + 450);
+      // Your own card opens big over the board; somebody else's shows as a centre headline.
+      if (c.pid === you) later(() => setCard({ key: c.seq, deck: c.deck, mine: true, who: drawer?.name, ...parts }), settle);
+      else news.push({ id: `c${c.seq}`, kind: 'card', eyebrow: `${THEME.decks[c.deck]?.name || 'Card'} · ${drawer?.name || 'someone'}`, main: parts.title, sub: parts.text, color: drawer?.color, ms: 3600 });
+    }
+    for (const l of g.log) {
+      if (l.seq <= lastHeadSeq.current) continue;
+      const h = headlineFor(l, g);
+      if (h) news.push(h);
+    }
+    if (g.log.length) lastHeadSeq.current = Math.max(lastHeadSeq.current, g.log[g.log.length - 1].seq);
+    if (news.length) {
+      const at = Date.now() + settle;
+      setHeads((q) => [...q, ...news.map((n) => ({ ...n, at }))].slice(-3));
     }
     if (fresh.some((f) => f.kind === 'move' && f.pid === you)) buzz(12);
-    return () => timers.forEach(clearTimeout);
   }, [room, g.players, you]);
 
   // Token positions follow the state, but wait for the dice to land first.
@@ -83,6 +108,16 @@ export default function Game({ room, you, net }) {
     const t = setTimeout(() => setShownPos(Object.fromEntries(g.players.map((p) => [p.id, p.pos]))), Math.max(0, holdUntil.current - Date.now()));
     return () => clearTimeout(t);
   }, [g.seq, g.players]);
+
+  // Headlines: one at a time, each for about 2 seconds (cards a little longer), after the dice and the move.
+  useEffect(() => {
+    if (!heads.length) return undefined;
+    const h = heads[0];
+    const wait = Math.max(0, h.at - Date.now());
+    const t1 = setTimeout(() => setHead(h), wait);
+    const t2 = setTimeout(() => { setHead(null); setHeads((q) => q.slice(1)); }, wait + (h.ms || 2200));
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [heads]);
 
   // Card auto-closes after a while so nobody has to tap it away.
   useEffect(() => {
@@ -94,11 +129,11 @@ export default function Game({ room, you, net }) {
   // Unread events badge on the Log tab.
   const lastLogSeq = g.log.length ? g.log[g.log.length - 1].seq : 0;
   useEffect(() => {
-    if (tab === 'log') { seenLog.current = lastLogSeq; const t = setTimeout(() => setUnreadLog(0), 0); return () => clearTimeout(t); }
+    if (logVisible) { seenLog.current = lastLogSeq; const t = setTimeout(() => setUnreadLog(0), 0); return () => clearTimeout(t); }
     const n = g.log.filter((l) => l.seq > seenLog.current).length;
     const t = setTimeout(() => setUnreadLog(n), 0);
     return () => clearTimeout(t);
-  }, [lastLogSeq, tab, g.log]);
+  }, [lastLogSeq, logVisible, g.log]);
 
   // Tab title + a buzz when it becomes your turn.
   const myTurn = !!me && !me.bankrupt && !over && cur.id === me.id && !g.debts.length && g.phase !== 'auction';
@@ -108,9 +143,12 @@ export default function Game({ room, you, net }) {
     if (mustAct) buzz([30, 40, 30]);
   }, [mustAct, over, cur.name]);
 
-  // When it becomes your move, bring the actions into view (the sheet may be scrolled down to the log).
+  // When it becomes your move, bring the actions into view (the sheet may be on another tab or scrolled down).
   useEffect(() => {
-    if (mustAct && sideRef.current) sideRef.current.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    if (!mustAct) return undefined;
+    const t = setTimeout(() => setTab((k) => (k && k !== 'actions' ? 'actions' : k)), 0);
+    if (sideRef.current) sideRef.current.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    return () => clearTimeout(t);
   }, [mustAct]);
 
   const owners = useMemo(() => {
@@ -136,7 +174,7 @@ export default function Game({ room, you, net }) {
 
   const dieSize = wide ? 54 : 34;
   const centre = (
-    <Centre g={g} room={room} you={you} me={me} cur={cur} roll={roll} dieSize={dieSize} shownPos={shownPos} skew={net.clockSkew} />
+    <Centre g={g} room={room} you={you} me={me} cur={cur} roll={roll} dieSize={dieSize} shownPos={shownPos} skew={net.clockSkew} head={head} />
   );
   let overlay = null;
   if (over) overlay = hidden.winner ? <Winner g={g} room={room} you={you} onResults={() => setHidden((h) => ({ ...h, winner: false }))} /> : null;
@@ -158,56 +196,100 @@ export default function Game({ room, you, net }) {
 
   const detailExtra = useCallback((i) => <SquareActions g={g} i={i} you={you} me={me} />, [g, you, me]);
 
-  const sheet = (
+  const header = <TurnHeader g={g} room={room} you={you} me={me} cur={cur} skew={net.clockSkew} onMenu={() => setDialog('menu')} />;
+  const actions = (
     <>
-      <TurnHeader g={g} room={room} you={you} me={me} cur={cur} skew={net.clockSkew} onMenu={() => setDialog('menu')} />
       <Offers g={g} you={you} me={me} onOpen={(id) => setDialog({ trade: id })} />
       <ActionPanel g={g} room={room} you={you} me={me} cur={cur} skew={net.clockSkew}
         onBuild={() => setDialog('build')} onMortgage={() => setDialog('mortgage')} onTrade={() => setDialog('trade')}
         onDebt={() => { setHidden((h) => ({ ...h, debt: null })); setDialog(null); }}
         onAuction={() => { setHidden((h) => ({ ...h, auction: null })); setDialog(null); }} />
-      {wide && (
-        <PlayerPanel players={panelPlayers} squares={SQUARES} currentPlayerId={over ? null : cur.id} mortgaged={mortgaged} buildings={buildings}
-          onPropertyClick={onPropertyChip} formatMoney={money} title="Players" className="side-players" />
-      )}
-      <div className="tabs" role="tablist" aria-label="Game info">
-        {(wide ? [['log', 'Events'], ['chat', 'Chat']] : [['players', 'Players'], ['log', 'Events'], ['chat', 'Chat']]).map(([k, label]) => (
-          <button key={k} type="button" role="tab" id={`tab-${k}`} aria-controls={`pane-${k}`} aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>
-            {label}
-            {k === 'log' && unreadLog > 0 ? <span className="badge" aria-label={`${unreadLog} new`}>{unreadLog > 9 ? '9+' : unreadLog}</span> : null}
-          </button>
-        ))}
-      </div>
-      <div className="pane" role="tabpanel" id={`pane-${tab}`} aria-labelledby={`tab-${tab}`}>
-        {tab === 'players' && (
-          <PlayerPanel players={panelPlayers} squares={SQUARES} currentPlayerId={over ? null : cur.id} mortgaged={mortgaged} buildings={buildings}
-            onPropertyClick={onPropertyChip} formatMoney={money} title="Players" />
-        )}
-        {tab === 'log' && <EventLog game={g} />}
-        {tab === 'chat' && <ChatBox room={room} compact />}
-      </div>
     </>
   );
+  const players = (
+    <PlayerPanel players={panelPlayers} squares={SQUARES} currentPlayerId={over ? null : cur.id} mortgaged={mortgaged} buildings={buildings}
+      onPropertyClick={onPropertyChip} formatMoney={money} title="Players" className="side-players" />
+  );
+  const logBadge = unreadLog > 0 ? <span className="badge" aria-label={`${unreadLog} new`}>{unreadLog > 9 ? '9+' : unreadLog}</span> : null;
+
+  const board = (
+    <main className="game-board" aria-label="Board">
+      <Board squares={SQUARES} owners={owners} buildings={buildings} mortgaged={mortgaged} tokens={tokens}
+        currentPlayerId={over ? null : cur.id} detailSquare={selected} onDetailClose={() => setSelected(null)} onSquareClick={openSquare}
+        overlay={overlay} formatMoney={money} typeLabels={TYPE_LABELS} renderDetailExtra={detailExtra} hopMs={wide ? 130 : 115}
+        label="Folonomy board. Tap a square for details.">
+        {centre}
+      </Board>
+    </main>
+  );
+
+  let body;
+  if (desk) {
+    body = (
+      <>
+        <aside className="desk-col desk-left" aria-label="Players and all events">
+          <section className="desk-card desk-players">{players}</section>
+          <section className="desk-card desk-events" aria-label="All events">
+            <Tabs label="All events and chat" value={deskTab} onChange={setDeskTab}
+              items={[['log', 'All events', logBadge], ['chat', 'Chat', null]]} idPrefix="d" />
+            <div className="desk-scroll" role="tabpanel" id={`d-pane-${deskTab}`} aria-labelledby={`d-tab-${deskTab}`}>
+              {deskTab === 'log' ? <EventLog game={g} /> : <ChatBox room={room} compact />}
+            </div>
+          </section>
+        </aside>
+        {board}
+        <aside className="desk-col desk-right" aria-label="You, your actions and your money">
+          {header}
+          <section className="desk-card desk-actions" ref={sideRef}>{actions}</section>
+          <section className="desk-card desk-money" aria-labelledby="money-title">
+            <h2 id="money-title" className="desk-title">My money</h2>
+            <div className="desk-scroll"><MoneyLog g={g} me={me} /></div>
+          </section>
+        </aside>
+      </>
+    );
+  } else {
+    const items = [
+      ['actions', 'Actions', mustAct && tab !== 'actions' ? <span className="dot" role="img" aria-label="your move" /> : null],
+      ['players', 'Players', null],
+      ['log', 'All events', logBadge],
+      ['money', 'My money', null],
+    ];
+    body = (
+      <>
+        {board}
+        <aside className="game-side" data-expanded={expanded ? 'true' : undefined} aria-label="Your turn and the players">
+          {!wide && (
+            <button type="button" className="sheet-handle" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+              <span className="sheet-grip" aria-hidden="true" />
+              <span className="fo-sr">{expanded ? 'Show the board' : 'Expand this panel'}</span>
+            </button>
+          )}
+          <div className="side-scroll" ref={sideRef}>
+            {header}
+            <Tabs label="Game panels" value={tab} onChange={setTab} items={items} idPrefix="m" />
+            <div className="pane" role="tabpanel" id={`m-pane-${tab}`} aria-labelledby={`m-tab-${tab}`}>
+              {tab === 'actions' && actions}
+              {tab === 'players' && players}
+              {tab === 'log' && (
+                <>
+                  <Tabs label="Events or chat" value={deskTab} onChange={setDeskTab} items={[['log', 'Events', null], ['chat', 'Chat', null]]} idPrefix="s" sub />
+                  <div role="tabpanel" id={`s-pane-${deskTab}`} aria-labelledby={`s-tab-${deskTab}`}>
+                    {deskTab === 'log' ? <EventLog game={g} /> : <ChatBox room={room} compact />}
+                  </div>
+                </>
+              )}
+              {tab === 'money' && <MoneyLog g={g} me={me} />}
+            </div>
+          </div>
+        </aside>
+      </>
+    );
+  }
 
   return (
-    <div className="game" data-wide={wide ? 'true' : undefined}>
-      <main className="game-board" aria-label="Board">
-        <Board squares={SQUARES} owners={owners} buildings={buildings} mortgaged={mortgaged} tokens={tokens}
-          currentPlayerId={over ? null : cur.id} detailSquare={selected} onDetailClose={() => setSelected(null)} onSquareClick={openSquare}
-          overlay={overlay} formatMoney={money} typeLabels={TYPE_LABELS} renderDetailExtra={detailExtra} hopMs={wide ? 130 : 115}
-          label="Folonomy board. Tap a square for details.">
-          {centre}
-        </Board>
-      </main>
-      <aside className="game-side" data-expanded={expanded ? 'true' : undefined} aria-label="Your turn and the players">
-        {!wide && (
-          <button type="button" className="sheet-handle" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-            <span className="sheet-grip" aria-hidden="true" />
-            <span className="fo-sr">{expanded ? 'Show the board' : 'Expand this panel'}</span>
-          </button>
-        )}
-        <div className="side-scroll" ref={sideRef}>{sheet}</div>
-      </aside>
+    <div className="game" data-wide={wide ? 'true' : undefined} data-layout={desk ? 'desk' : wide ? 'side' : 'phone'}>
+      {body}
 
       {dialog === 'build' && <BuildDialog game={g} theme={THEME} you={you} onAct={act} error={err} onClose={() => setDialog(null)} />}
       {dialog === 'mortgage' && <MortgageDialog game={g} theme={THEME} you={you} onAct={act} error={err} onClose={() => setDialog(null)} />}
@@ -231,8 +313,114 @@ export default function Game({ room, you, net }) {
   );
 }
 
+// Tabs with arrow-key movement (the WAI-ARIA tabs pattern). items: [key, label, badge?, spokenLabel?]
+function Tabs({ label, value, onChange, items, idPrefix, sub }) {
+  const move = (e) => {
+    const i = items.findIndex(([k]) => k === value);
+    let j = null;
+    if (e.key === 'ArrowRight') j = (i + 1) % items.length;
+    else if (e.key === 'ArrowLeft') j = (i - 1 + items.length) % items.length;
+    else if (e.key === 'Home') j = 0;
+    else if (e.key === 'End') j = items.length - 1;
+    if (j == null) return;
+    e.preventDefault();
+    onChange(items[j][0]);
+    document.getElementById(`${idPrefix}-tab-${items[j][0]}`)?.focus();
+  };
+  return (
+    <div className={sub ? 'tabs sub' : 'tabs'} role="tablist" aria-label={label} onKeyDown={move}>
+      {items.map(([k, text, badge, spoken]) => (
+        <button key={k} type="button" role="tab" id={`${idPrefix}-tab-${k}`} aria-controls={`${idPrefix}-pane-${k}`} aria-selected={value === k}
+          tabIndex={value === k ? 0 : -1} className="tab" data-icon={spoken ? 'true' : undefined} aria-label={spoken} onClick={() => onChange(k)}>
+          {text}{badge}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---------------- headlines and the money log (read from the engine's log lines) ----------------
+const esc = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const amountIn = (text) => {
+  const m = new RegExp(`${esc(THEME.currency)}\\s?(\\d[\\d,]*)`).exec(text);
+  return m ? Number(m[1].replace(/,/g, '')) : null;
+};
+const byName = (g, name) => g.players.find((p) => p.name === name);
+
+function headlineFor(l, g) {
+  const c = esc(THEME.currency);
+  const amt = `(${c}\\s?[\\d,]+)`;
+  let m;
+  if ((m = new RegExp(`^(.+?) buys (.+) for ${amt}\\.$`).exec(l.text))) {
+    return { id: `l${l.seq}`, kind: 'buy', eyebrow: 'Bought', main: `${m[1]} bought ${m[2]}`, sub: `for ${m[3]}`, color: byName(g, m[1])?.color };
+  }
+  if ((m = new RegExp(`^(.+?) wins (.+) at auction for ${amt}\\.$`).exec(l.text))) {
+    return { id: `l${l.seq}`, kind: 'buy', eyebrow: 'Won at auction', main: `${m[1]} won ${m[2]}`, sub: `for ${m[3]}`, color: byName(g, m[1])?.color };
+  }
+  if ((m = new RegExp(`^(.+?) pays ${amt} rent to (.+?) for (.+)\\.$`).exec(l.text))) {
+    return { id: `l${l.seq}`, kind: 'rent', eyebrow: `Rent · ${m[4]}`, main: `${m[1]} paid ${m[3]} ${m[2]}`, sub: null, color: byName(g, m[3])?.color };
+  }
+  if ((m = new RegExp(`^(.+?) pays ${amt} for (.+)\\.$`).exec(l.text)) && byName(g, m[1])) {
+    return { id: `l${l.seq}`, kind: 'tax', eyebrow: m[3], main: `${m[1]} paid ${m[2]}`, sub: null, color: byName(g, m[1])?.color };
+  }
+  return null;
+}
+
+// Only the lines that moved your own money: salary, buys, rent paid or received, tax, fines, sales, mortgages, cards.
+function myMoney(g, me) {
+  if (!me) return [];
+  const n = esc(me.name);
+  const out = new RegExp(`(^|\\. )${n} (pays|buys|wins) `);
+  const inn = new RegExp(`(^|\\. )${n} (passes|collects|sells|mortgages|receives|gets) `);
+  const toMe = new RegExp(` to ${n}( for |\\.|$)`);
+  const drew = new RegExp(`^${n} draws `);
+  const rows = [];
+  for (const l of g.log) {
+    const amount = amountIn(l.text);
+    let sign = 0;
+    if (drew.test(l.text)) sign = 0;
+    else if (amount == null) continue;
+    else if (out.test(l.text)) sign = -1;
+    else if (inn.test(l.text)) sign = 1;
+    else if (toMe.test(l.text) && / pays /.test(l.text)) sign = 1;
+    else continue;
+    const card = drew.test(l.text);
+    const text = card
+      ? l.text.replace(drew, 'You drew ')
+      : l.text.replace(new RegExp(`(^|\\. )${n} (\\w+)`), (x, a, v) => `${a}You ${v.endsWith('sses') ? v.slice(0, -2) : v.replace(/s$/, '')}`)
+        .replace(' fine and moves.', ' fine and move.').replace(toMe, (x) => x.replace(me.name, 'you'));
+    rows.push({ seq: l.seq, sign, amount: card ? null : amount, text });
+  }
+  return rows.reverse();
+}
+
+function MoneyLog({ g, me }) {
+  const rows = useMemo(() => myMoney(g, me), [g, me]);
+  if (!me) return <p className="note">Watchers have no money. Pick a seat in the next game.</p>;
+  const got = rows.filter((r) => r.sign > 0).reduce((a, r) => a + r.amount, 0);
+  const paid = rows.filter((r) => r.sign < 0).reduce((a, r) => a + r.amount, 0);
+  return (
+    <div className="money-log">
+      <p className="money-sum">
+        <span>In <b className="fo-num pos">{money(got)}</b></span>
+        <span>Out <b className="fo-num neg">{money(paid)}</b></span>
+      </p>
+      {rows.length ? (
+        <ol className="money-rows">
+          {rows.map((r) => (
+            <li key={r.seq} data-sign={r.sign > 0 ? 'in' : r.sign < 0 ? 'out' : 'card'}>
+              <span className="money-amt fo-num">{r.amount == null ? 'Card' : `${r.sign > 0 ? '+' : '-'}${money(r.amount)}`}</span>
+              <span className="money-text">{r.text}</span>
+            </li>
+          ))}
+        </ol>
+      ) : <p className="note">Salary, buys, rent you pay or collect, taxes and your cards show up here.</p>}
+    </div>
+  );
+}
+
 // ---------------- centre stage ----------------
-function Centre({ g, room, you, me, cur, roll, dieSize, shownPos, skew }) {
+function Centre({ g, room, you, me, cur, roll, dieSize, shownPos, skew, head }) {
   const over = g.phase === 'over';
   const pos = shownPos[cur.id] ?? cur.pos;
   const sq = THEME.squares[pos];
@@ -253,8 +441,14 @@ function Centre({ g, room, you, me, cur, roll, dieSize, shownPos, skew }) {
         <span className="centre-dot" aria-hidden="true" />
         <span>{line}</span>
       </p>
-      <Dice values={roll.values} rollId={roll.id} size={dieSize} label="Last roll" />
-      {g.phase === 'auction' && a ? (
+      <Dice values={roll.values} rollId={roll.id} size={dieSize} label="Last roll" showTotal={roll.id > 0 || !!g.dice} />
+      {head ? (
+        <div className="landed headline" data-kind={head.kind} data-band="true" style={{ '--band': head.color || 'var(--fo-line-strong)' }} key={head.id}>
+          <p className="landed-eyebrow">{head.eyebrow}</p>
+          <p className="landed-name">{head.main}</p>
+          {head.sub ? <p className="landed-sub">{head.sub}</p> : null}
+        </div>
+      ) : g.phase === 'auction' && a ? (
         <div className="landed" style={{ '--band': THEME.squares[a.square].group ? THEME.groups[THEME.squares[a.square].group].color : 'var(--fo-line-strong)' }} key={`auc-${a.square}`}>
           <p className="landed-eyebrow">Up for auction{left != null ? ` · ${left}s` : ''}</p>
           <p className="landed-name">{THEME.squares[a.square].name}</p>
@@ -290,7 +484,7 @@ function TurnHeader({ g, room, you, me, cur, skew, onMenu }) {
         <div className="turn-id">
           {me ? (
             <>
-              <p className="turn-label">{me.bankrupt ? 'You are out of the game' : over ? 'Final cash' : mine ? 'Your move · cash' : 'Your cash'}</p>
+              <p className="turn-label">{me.bankrupt ? 'You are out of the game' : over ? 'Final cash' : mine ? 'Your move' : 'Your cash'}</p>
               <p className="turn-money"><Cash value={me.cash} formatMoney={money} /></p>
             </>
           ) : (
@@ -319,10 +513,11 @@ function Act({ a, busy, onRun }) {
   return (
     <button type="button" className="act" data-primary={a.primary && !off ? 'true' : undefined} data-danger={a.danger ? 'true' : undefined}
       data-busy={busy ? 'true' : undefined} aria-disabled={off || busy ? 'true' : undefined} data-key={a.key}
+      aria-keyshortcuts={SHORTCUTS[a.key] && a.action ? SHORTCUTS[a.key].toUpperCase() : undefined}
       onClick={() => { if (off) { toast(a.reason || 'Not right now.', 'info'); return; } if (!busy) onRun(a); }}>
       {a.icon ? <Icon name={a.icon} size={20} className="act-icon" /> : null}
       <span className="act-text">
-        <span className="act-label">{busy ? 'Sending…' : a.label}</span>
+        <span className="act-label">{busy ? 'Sending…' : a.label}{SHORTCUTS[a.key] && a.action && !off ? <kbd className="kbd" aria-hidden="true">{SHORTCUTS[a.key].toUpperCase()}</kbd> : null}</span>
         <span className="act-hint">{off ? a.reason : a.hint}</span>
       </span>
     </button>
@@ -342,11 +537,30 @@ function useBusy(g) {
   return [busy, setBusy];
 }
 
+const SHORTCUTS = { roll: 'r', buy: 'b', decline: 'a', endTurn: 'e', payFine: 'p', payDebt: 'p', useCard: 'c' };
+
 function ActionPanel({ g, room, you, me, cur, skew, onBuild, onMortgage, onTrade, onDebt, onAuction }) {
   const [busy, setBusy] = useBusy(g);
+  const autoAt = room.autoEndAt && cur.id === you && g.phase === 'end' ? room.autoEndAt : null;
+  const now = useNow(!!autoAt, 200);
   const run = (a) => {
     if (a.action) { if (act(a.action)) setBusy(a.key); } else a.run?.();
   };
+  // Laptop shortcuts for the main step (R roll, B buy, A auction, E end turn, P pay, C card). Ignored while typing or in a dialog.
+  const keysRef = useRef({});
+  keysRef.current = {};
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const t = e.target;
+      if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (document.querySelector('.fo-dlg-layer, dialog[open]')) return;
+      const fn = keysRef.current[String(e.key).toLowerCase()];
+      if (fn) { e.preventDefault(); fn(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   if (!me) return <div className="actions-panel"><p className="note">You are watching this game. Chat is open to you.</p></div>;
   if (g.phase === 'over') return null;
   if (me.bankrupt) return <div className="actions-panel"><p className="note">You are out of this game. Stay and watch the finish.</p></div>;
@@ -420,6 +634,25 @@ function ActionPanel({ g, room, you, me, cur, skew, onBuild, onMortgage, onTrade
           : { key: 'decline', icon: 'end', label: 'Skip it', hint: 'It stays with the bank', action: { type: 'decline' } },
       ];
       if (short > 0 && owns) main.splice(1, 0, { ...manage, label: 'Raise money', hint: 'Mortgage something to afford it' });
+    } else if (g.phase === 'end' && autoAt) {
+      // The server ends the turn by itself shortly (room setting "Auto end turn"); Wait buys 10 seconds, twice a turn.
+      const next = nextPlayer(g);
+      const ms = Math.max(0, autoAt - skew - now);
+      const secs = Math.ceil(ms / 1000);
+      keysRef.current.e = () => act({ type: 'endTurn' });
+      return (
+        <div className="actions-panel">
+          <div className="autoend" role="timer" aria-live="off" aria-label={`Your turn ends in ${secs} seconds`}>
+            <p className="autoend-title">{secs > 0 ? <>Turn ends in <span className="fo-num">{secs}</span>…</> : 'Ending your turn…'}</p>
+            <p className="autoend-sub">{next ? `Then ${next.name} rolls.` : ''} You can still build, mortgage or trade.</p>
+            <span className="autoend-bar" key={autoAt} style={{ animationDuration: `${ms}ms` }} aria-hidden="true" />
+            <button type="button" className="fo-btn autoend-wait" onClick={() => send({ t: 'holdTurn' })}>
+              <Icon name="clock" size={18} /> Wait 10 seconds
+            </button>
+          </div>
+          <div className="acts-extra">{extra.map((a) => <Act key={a.key} a={a} busy={false} onRun={run} />)}</div>
+        </div>
+      );
     } else if (g.phase === 'end') {
       const next = nextPlayer(g);
       main = [{ key: 'endTurn', icon: 'end', label: 'End turn', hint: next ? `Pass the dice to ${next.name}` : 'Pass the dice', primary: true, action: { type: 'endTurn' } }];
@@ -429,6 +662,7 @@ function ActionPanel({ g, room, you, me, cur, skew, onBuild, onMortgage, onTrade
     note = `${cur.name} is ${verb}. You can build, mortgage or trade meanwhile.`;
   }
 
+  for (const a of main) if (SHORTCUTS[a.key] && !a.disabled && a.action) keysRef.current[SHORTCUTS[a.key]] = () => run(a);
   return (
     <div className="actions-panel">
       {title ? <h2 className="actions-title">{title}</h2> : null}

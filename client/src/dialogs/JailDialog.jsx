@@ -53,7 +53,7 @@ export default function JailDialog({ game, theme, you, onAct, error, onClose }) 
           <span className="fo-option-icon"><Icon name="key" size={22} /></span>
           <span className="fo-option-text">
             <span className="fo-option-title">Use a get-out card</span>
-            <span className="fo-option-sub">{cards ? `You hold ${cards}. Leave free, then roll as usual.` : 'You hold none. They come from Pivot and Funding Round cards.'}</span>
+            <span className="fo-option-sub">{cards ? `You hold ${cards}. Leave free, then roll as usual.` : `You hold none. They come from ${Object.values(theme.decks).map((d) => d.name).join(' and ')} cards.`}</span>
           </span>
         </button>
       </div>

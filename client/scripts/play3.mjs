@@ -14,6 +14,7 @@ const SHOTS = path.join(here, '..', 'shots');
 fs.mkdirSync(SHOTS, { recursive: true });
 const BASE = process.argv[2] || 'http://127.0.0.1:8790';
 const TURNS = Number(process.argv[3] || 40);
+const CASH = process.argv[4] || '';
 const exe = path.join(os.homedir(), '.cache/faurus-chrome/chrome-headless-shell-linux-arm64/headless_shell');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errors = [];
@@ -53,6 +54,7 @@ try {
   const [addBtn] = await host.$$('xpath/.//button[contains(., "Add computer")]');
   if (addBtn) await addBtn.click();
   await sleep(900);
+  if (CASH) { await host.evaluate((v) => document.querySelector(`input[type="radio"][value="${v}"]`)?.click(), CASH); await sleep(400); }
   await shot(host, 'phone-lobby');
   await shot(guest, 'laptop-lobby');
   const [startBtn] = await host.$$('xpath/.//button[contains(., "Start game")]');
@@ -76,6 +78,15 @@ try {
         const drop = btns.find((b) => /drop out/i.test(b.textContent));
         const pay = btns.find((b) => /^\s*pay/i.test(b.textContent));
         const quick = btns.find((b) => /^\s*\+\s*10\b/.test(b.textContent));
+        const owe = /owe/i.test(dlg.textContent);
+        if (owe) {
+          window.__debtSeen = (window.__debtSeen || 0) + 1;
+          const raise = btns.find((b) => /^\s*(sell|mortgage)/i.test(b.textContent));
+          if (pay) { pay.click(); return 'debt-pay'; }
+          if (raise) { raise.click(); return 'debt-raise'; }
+          const bk = btns.find((b) => /bankrupt/i.test(b.textContent));
+          if (bk) { bk.click(); return 'debt-bankrupt'; }
+        }
         if (quick && Math.random() < 0.4) { quick.click(); return 'dlg-bid'; }
         if (drop) { drop.click(); return 'dlg-drop'; }
         if (pay) { pay.click(); return 'dlg-pay'; }
@@ -102,7 +113,7 @@ try {
       const r = await step(p, tag);
       if (r) {
         did = true;
-        if (r === 'endTurn') turns += 1;
+        if (r === 'endTurn' || r === 'roll') turns += 1;
         await sleep(r === 'roll' ? 1500 : 500);
         // a few screenshots of interesting moments
         const state = await p.evaluate(() => ({
@@ -110,6 +121,9 @@ try {
           buy: !!document.querySelector('.act[data-key="buy"]'),
           auction: !!document.querySelector('.auction'),
           dialog: !!document.querySelector('.fo-dlg-layer'),
+          debt: !!document.querySelector('.fo-dlg-layer') && /owe/i.test(document.querySelector('.fo-dlg-layer').textContent),
+          autoend: !!document.querySelector('.autoend'),
+          headline: !!document.querySelector('.headline'),
           bk: false,
         }));
         for (const k of Object.keys(state)) {
@@ -133,8 +147,13 @@ try {
       await sleep(400);
       await shot(host, 'phone-detail');
       await host.keyboard.press('Escape');
+      await host.evaluate(() => document.querySelector('.sheet-handle')?.click());
+      await sleep(500);
+      await shot(host, 'phone-sheet-expanded');
+      await host.evaluate(() => document.querySelector('.sheet-handle')?.click());
+      await sleep(300);
       // events tab on laptop
-      await guest.evaluate(() => [...document.querySelectorAll('.tab')].find((t) => t.textContent.includes('Events'))?.click());
+      await guest.evaluate(() => [...document.querySelectorAll('.tab')].find((t) => /events/i.test(t.textContent))?.click());
       await sleep(300);
       await shot(guest, 'laptop-events');
       await guest.evaluate(() => [...document.querySelectorAll('.tab')].find((t) => t.textContent.includes('Players'))?.click());

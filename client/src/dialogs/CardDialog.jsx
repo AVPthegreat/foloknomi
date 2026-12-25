@@ -77,7 +77,7 @@ export default function CardDialog({ deckName = 'Card', deckId, text, drawnBy, k
             <p className="fo-cardx-title">{title}</p>
             {body && <p id="fo-card-text" className="fo-cardx-text">{body}</p>}
             {!body && <span id="fo-card-text" className="fo-sr">{title}</span>}
-            {keep && <p className="fo-cardx-keep"><Icon name="key" size={16} />Kept in your hand until you use it</p>}
+            {keep && <p className="fo-cardx-keep"><Icon name="key" size={16} />{drawnBy ? `${drawnBy} keeps this card until it is used` : 'You keep this card until you use it'}</p>}
           </div>
         </div>
       </div>
