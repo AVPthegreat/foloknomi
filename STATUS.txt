@@ -35,3 +35,10 @@ READY v0.2.2 2026-12-25 18:37 UTC next=86f9999 or later (later commits are docs 
   Proof: 91 vitest; scripts/e2e-qa.mjs 19/19 checks (one per fix incl. crash frames, path traversal, flood, debt clock, stand-in, remove, reseat, clock after double, auto end/hold/reset);
   e2e-server (stand-in, restore after restart, host hand-over) pass; browser e2e 0 page errors; 1 human vs 3 computers to a winner (220 turns, 0 errors). ws 8.23.4 is installed in the main folder.
   Release: copy branch next at 86f9999 (+ node_modules from the main folder) and restart with STATE_DIR as before; games in snapshots survive.
+
+READY v0.2.3 2026-12-25 18:50 UTC next=d8f203f or later (theme only on top of v0.2.2)
+  Faurus is now the dearest company: square 39 (₹400, Trillion Club) with that square's full rent table and ₹200 office cost unchanged.
+  Apple moved to square 37 (₹350, Trillion Club), Google to square 31 (₹300, Global Tech); Meta is off the board. The Pivot card that sent you to square 39 now reads "Demo Day at Faurus ... Advance to Faurus."
+  Disclaimer (theme + /api/theme + lite home): "An original game. Company names and logos belong to their owners and are used only as square labels, for fun; no affiliation or endorsement."
+  Proof: 92 vitest (new test pins Faurus/Apple/Google squares, prices and rents, no Meta, no "Advance to Apple", disclaimer text); browser e2e 0 page errors; e2e-qa 19/19; shots/ regenerated (laptop-game.png shows the Faurus card).
+  Release: same as v0.2.2 (copy next + main node_modules, restart with STATE_DIR). Saved games keep their state; the board labels change after the restart.
