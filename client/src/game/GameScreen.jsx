@@ -13,7 +13,10 @@ import { ChatBox, EventLog } from '../bits.jsx';
 import { TradeDialog, BuildDialog, MortgageDialog, DebtDialog, AuctionDialog, WinnerScreen } from '../dialogs/index.js';
 import useGameFx, { buzz } from './useGameFx.js';
 import Centre from './Centre.jsx';
-import { Tabs, TurnHeader, ActionPanel, Offers, MoneyLog, SquareActions, MenuDialog } from './Panels.jsx';
+import { Tabs, TurnHeader, ActionPanel, Offers, MoneyLog, SquareActions, MenuDialog, VoteLine, PauseRequestLine } from './Panels.jsx';
+import { SquareSheet, BoardGuide, EndVoteSheet, PausedBanner } from './Sheets.jsx';
+import { pausedOf, pauseRequestOf, whoIsBack, endVoteOf } from './protocol.js';
+import { toast } from '../net.js';
 import { boardView, panelPlayers, standings, mustAct as mustActOf, lastSeq } from './logic.js';
 
 function useMedia(q) {
@@ -36,7 +39,7 @@ export default function GameScreen({ room, you, skew }) {
   const desk = useMedia('(min-width: 1100px) and (min-height: 620px)');
   const sideRef = useRef(null);
   const [selected, setSelected] = useState(null);
-  const [dialog, setDialog] = useState(null); // 'build' | 'mortgage' | 'trade' | { trade } | 'menu'
+  const [dialog, setDialog] = useState(null); // 'build' | 'mortgage' | 'trade' | { trade } | 'menu' | 'guide'
   const [hidden, setHidden] = useState({}); // automatic dialogs the player closed
   const [tabPick, setTab] = useState(null);
   const [logTab, setLogTab] = useState('log');
@@ -44,6 +47,22 @@ export default function GameScreen({ room, you, skew }) {
   const tab = tabPick || 'actions';
   const { roll, card, dismissCard, shownPos, head } = useGameFx(room, you);
   const must = mustActOf(g, you);
+  const paused = pausedOf(room);
+  const vote = endVoteOf(room, you);
+  const voteKey = vote ? `${vote.by}:${vote.deadline}` : null;
+  const pauseReq = room.hostId === you ? pauseRequestOf(room) : null;
+
+  // A vote that closes without ending the game: say so (the server's system chat line says why).
+  const lastVote = useRef(null);
+  useEffect(() => {
+    const was = lastVote.current;
+    lastVote.current = voteKey;
+    if (was && !voteKey && g.phase !== 'over') {
+      const last = [...(room.chat || [])].reverse().find((c) => c.kind === 'system');
+      const line = last && /goes on|vote to end the game was cancelled/i.test(last.text) ? last : null;
+      toast(line ? line.text : 'The vote to end the game did not pass. Play goes on.', 'info', 5000);
+    }
+  }, [voteKey, g.phase, room.chat]);
 
   // unread events badge
   const logVisible = logTab === 'log' && (desk || tab === 'log');
@@ -68,10 +87,10 @@ export default function GameScreen({ room, you, skew }) {
 
   const view = useMemo(() => boardView(g, shownPos), [g, shownPos]);
   const players = useMemo(() => panelPlayers(g, you, room.members), [g, you, room.members]);
-  const openSquare = useCallback((i) => setSelected((s) => (s === i ? null : i)), []);
+  const openSquare = useCallback((i) => setSelected(i), []);
   const onChip = useCallback((i) => { setSelected(i); setExpanded(false); }, []);
-  const detailExtra = useCallback((i) => <SquareActions g={g} i={i} you={you} />, [g, you]);
   const onOpen = useCallback((what) => {
+    if (what === 'vote') { setHidden((h) => ({ ...h, vote: null })); return; }
     if (what === 'debt') { setHidden((h) => ({ ...h, debt: null })); setDialog(null); } else if (what === 'auction') { setHidden((h) => ({ ...h, auction: null })); setDialog(null); } else setDialog(what);
   }, []);
 
@@ -90,8 +109,17 @@ export default function GameScreen({ room, you, skew }) {
   const showAuction = !!auctionKey && g.auction.active.includes(you) && hidden.auction !== auctionKey && !dialog && !showDebt && me && !me.bankrupt;
   const err = recentError();
 
+  const showVote = !!vote && hidden.vote !== voteKey && !dialog && !showDebt && !over && selected == null;
   const header = <TurnHeader g={g} room={room} you={you} skew={skew} onMenu={() => setDialog('menu')} brand={desk} />;
-  const actions = <><Offers g={g} you={you} onOpen={onOpen} /><ActionPanel g={g} room={room} you={you} skew={skew} onOpen={onOpen} /></>;
+  const actions = (
+    <>
+      {pauseReq ? <PauseRequestLine req={pauseReq} /> : null}
+      {vote && !showVote ? <VoteLine vote={vote} onOpen={() => onOpen('vote')} /> : null}
+      <Offers g={g} you={you} onOpen={onOpen} />
+      <ActionPanel g={g} room={room} you={you} skew={skew} onOpen={onOpen} paused={!!paused} />
+      <GuideLink onOpen={() => setDialog('guide')} />
+    </>
+  );
   const playerList = (
     <PlayerPanel players={players} squares={SQUARES} currentPlayerId={over ? null : cur.id} mortgaged={view.mortgaged} buildings={view.buildings}
       onPropertyClick={onChip} formatMoney={money} title="Players" className="side-players" />
@@ -100,7 +128,7 @@ export default function GameScreen({ room, you, skew }) {
   const events = (prefix, items) => (
     <>
       <Tabs label="All events and chat" value={logTab} onChange={setLogTab} items={items} idPrefix={prefix} sub={prefix === 's'} />
-      <div className={prefix === 'd' ? 'desk-scroll' : undefined} role="tabpanel" id={`${prefix}-pane-${logTab}`} aria-labelledby={`${prefix}-tab-${logTab}`}>
+      <div className={prefix === 'd' ? 'desk-scroll' : undefined} role="tabpanel" tabIndex={0} id={`${prefix}-pane-${logTab}`} aria-labelledby={`${prefix}-tab-${logTab}`}>
         {logTab === 'log' ? <EventLog game={g} /> : <ChatBox room={room} compact />}
       </div>
     </>
@@ -108,8 +136,8 @@ export default function GameScreen({ room, you, skew }) {
   const board = (
     <main className="game-board" aria-label="Board">
       <Board squares={SQUARES} owners={view.owners} buildings={view.buildings} mortgaged={view.mortgaged} tokens={view.tokens}
-        currentPlayerId={over ? null : cur.id} detailSquare={selected} onDetailClose={() => setSelected(null)} onSquareClick={openSquare}
-        overlay={overlay} formatMoney={money} typeLabels={TYPE_LABELS} renderDetailExtra={detailExtra} hopMs={wide ? 130 : 115}
+        currentPlayerId={over ? null : cur.id} detailSquare={null} onSquareClick={openSquare}
+        overlay={overlay} formatMoney={money} typeLabels={TYPE_LABELS} hopMs={wide ? 130 : 115}
         label="Folonomy board. Tap a square for details.">
         <Centre g={g} room={room} you={you} roll={roll} dieSize={wide ? 54 : 34} shownPos={shownPos} skew={skew} head={head} />
       </Board>
@@ -130,7 +158,7 @@ export default function GameScreen({ room, you, skew }) {
           <section className="desk-card desk-actions" ref={sideRef}>{actions}</section>
           <section className="desk-card desk-money" aria-labelledby="money-title">
             <h2 id="money-title" className="desk-title">My money</h2>
-            <div className="desk-scroll"><MoneyLog g={g} you={you} /></div>
+            <div className="desk-scroll" tabIndex={0} role="region" aria-labelledby="money-title"><MoneyLog g={g} you={you} /></div>
           </section>
         </aside>
       </>
@@ -168,7 +196,8 @@ export default function GameScreen({ room, you, skew }) {
   }
 
   return (
-    <div className="game" data-wide={wide ? 'true' : undefined} data-layout={desk ? 'desk' : wide ? 'side' : 'phone'}>
+    <div className="game" data-wide={wide ? 'true' : undefined} data-layout={desk ? 'desk' : wide ? 'side' : 'phone'} data-paused={paused ? 'true' : undefined}>
+      {paused && !over ? <PausedBanner paused={paused} who={whoIsBack(room)} isHost={room.hostId === you} /> : null}
       {body}
       {dialog === 'build' && <BuildDialog game={g} theme={THEME} you={you} onAct={act} error={err} onClose={() => setDialog(null)} />}
       {dialog === 'mortgage' && <MortgageDialog game={g} theme={THEME} you={you} onAct={act} error={err} onClose={() => setDialog(null)} />}
@@ -184,7 +213,12 @@ export default function GameScreen({ room, you, skew }) {
         <WinnerScreen game={g} theme={THEME} you={you} isHost={room.hostId === you} onPlayAgain={room.hostId === you ? () => send({ t: 'rematch' }) : undefined}
           onLeave={leaveRoom} onClose={() => setHidden((h) => ({ ...h, winner: true }))} />
       )}
-      <MenuDialog open={dialog === 'menu'} onClose={() => setDialog(null)} room={room} you={you} />
+      <MenuDialog open={dialog === 'menu'} onClose={() => setDialog(null)} room={room} you={you} onGuide={() => setDialog('guide')} />
+      <BoardGuide open={dialog === 'guide'} g={g} onClose={() => { markGuideSeen(); setDialog(null); }} />
+      <SquareSheet g={g} i={showDebt || showAuction ? null : selected} you={you} onClose={() => setSelected(null)} onGuide={() => { setSelected(null); setDialog('guide'); }}>
+        {selected != null ? <SquareActions g={g} i={selected} you={you} /> : null}
+      </SquareSheet>
+      {showVote && <EndVoteSheet vote={vote} you={you} room={room} skew={skew} onHide={() => setHidden((h) => ({ ...h, vote: voteKey }))} />}
     </div>
   );
 }
@@ -197,7 +231,7 @@ function Results({ g, room, you, onOpen }) {
     <div className="winner" role="dialog" aria-modal="false" aria-labelledby="win-title" style={{ '--pc': w?.color }}>
       <Icon name="crown" size={34} className="winner-crown" />
       <h2 id="win-title" className="winner-name">{w ? (w.id === you ? 'You win' : `${w.name} wins`) : 'Game over'}</h2>
-      <p className="muted small">{g.endedEarly ? 'The host ended the game. Highest net worth wins.' : 'Last founder standing.'}</p>
+      <p className="muted small">{g.endedEarly ? 'The game was ended early. Highest net worth wins.' : 'Last founder standing.'}</p>
       <ol className="standings">
         {standings(g).map((p, k) => (
           <li key={p.id}>
@@ -213,5 +247,20 @@ function Results({ g, room, you, onOpen }) {
         {isHost ? <button type="button" className="btn btn-primary" onClick={() => send({ t: 'rematch' })}>Play again</button> : null}
       </div>
     </div>
+  );
+}
+
+// "New here? Board guide": shown until the guide has been opened once on this device.
+const GUIDE_KEY = 'folonomy:guideSeen';
+function markGuideSeen() { try { localStorage.setItem(GUIDE_KEY, '1'); } catch { /* ignore */ } }
+function GuideLink({ onOpen }) {
+  let seen = false;
+  try { seen = localStorage.getItem(GUIDE_KEY) === '1'; } catch { /* ignore */ }
+  return (
+    <p className="guide-link small" data-seen={seen ? 'true' : undefined}>
+      {seen ? null : <span className="muted">First game? </span>}
+      <button type="button" className="link-btn" onClick={onOpen}>Board guide</button>
+      <span className="muted"> · tap any square to see how it works</span>
+    </p>
   );
 }

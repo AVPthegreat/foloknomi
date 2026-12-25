@@ -75,7 +75,7 @@ export default function WinnerScreen({ game, theme, you, order, isHost = false, 
           </div>
           <p className="fo-win-name">{winner.name}</p>
           <p className="fo-win-worth"><span className="fo-dlg-k">Net worth</span><span className="fo-num">{m(netWorth(game, theme, winner.id))}</span></p>
-          <p className="fo-dlg-hint">{game.endedEarly ? 'The host ended the game early: the highest net worth wins' : 'Last founder standing'}{owned(winner.id) ? ` with ${owned(winner.id)} properties` : ''}.</p>
+          <p className="fo-dlg-hint">{game.endedEarly ? 'The game was ended early: the highest net worth wins' : 'Last founder standing'}{owned(winner.id) ? ` with ${owned(winner.id)} properties` : ''}.</p>
         </div>
       )}
       <h3 className="fo-dlg-subhead">Final ranking</h3>

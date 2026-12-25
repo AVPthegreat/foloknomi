@@ -20,7 +20,7 @@ import { useState } from 'react';
 import Dialog, { ErrorNote, Levels } from './Dialog.jsx';
 import { Icon } from './icons.jsx';
 import {
-  HOTEL, money, mortgageProblem, mortgageValue, nameOf, ownedBySet, playerOf, raisableCash, sellProblem, sellValue,
+  HOTEL, money, mortgageProblem, mortgageValue, nameOf, ownedBySet, playerOf, raisableCash, sellGain, sellProblem,
 } from './rules.js';
 
 const REASONS = { rent: 'rent', tax: 'a tax square', card: 'a card', fine: 'the Notice Period fine', build: 'building' };
@@ -95,8 +95,8 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
           <h3 className="fo-dlg-subhead"><Icon name="flag" size={16} />Leave the game?</h3>
           <p>
             {creditor
-              ? `${creditor.name} takes your cash, every property you own (mortgages stay, and they pay the 10% interest) and any get-out cards. Your houses go back to the bank for half their cost first.`
-              : 'Your properties go back to the bank and are auctioned to the other players. Your houses go back to the bank.'}
+              ? `${creditor.name} takes your cash, every property you own (mortgages stay, and they pay the 10% interest) and any get-out cards. Your offices go back to the bank for half their cost first.`
+              : 'Your properties go back to the bank and are auctioned to the other players. Your offices go back to the bank.'}
           </p>
           <p>You cannot rejoin this game, but you can stay and watch.</p>
         </div>
@@ -104,9 +104,9 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
         <>
           <h3 className="fo-dlg-subhead">Ways to raise cash</h3>
           {hopeless ? (
-            <p className="fo-dlg-note fo-warn">Even after selling every house and mortgaging everything you would have {m(me.cash + can.total)}, which is {m(d.amount - me.cash - can.total)} short. A trade could still help; otherwise bankruptcy is the way out.</p>
+            <p className="fo-dlg-note fo-warn">Even after selling every office and mortgaging everything you would have {m(me.cash + can.total)}, which is {m(d.amount - me.cash - can.total)} short. A trade could still help; otherwise bankruptcy is the way out.</p>
           ) : (
-            <p className="fo-dlg-hint">Selling houses could raise {m(can.buildings)} and mortgages {m(can.mortgages)}.</p>
+            <p className="fo-dlg-hint">Selling offices could raise {m(can.buildings)} and mortgages {m(can.mortgages)}.</p>
           )}
           {rows.length === 0 && <p className="fo-dlg-note">You own no properties to sell or mortgage.</p>}
           <ul className="fo-debt-rows">
@@ -120,7 +120,7 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
               if (pr.houses > 0) {
                 btn = (
                   <button type="button" className="fo-btn fo-btn-soft fo-btn-sm" disabled={!!sellWhy} onClick={() => onAct({ type: 'sell', square: i })}>
-                    {pr.houses === HOTEL ? 'Sell hotel' : 'Sell house'} +{m(sellValue(sq))}<span className="fo-sr"> on {sq.name}</span>
+                    {pr.houses === HOTEL ? 'Sell HQ' : 'Sell office'} +{m(sellGain(game, theme, you, i))}<span className="fo-sr"> on {sq.name}</span>
                   </button>
                 );
                 if (sellWhy) note = sellWhy;

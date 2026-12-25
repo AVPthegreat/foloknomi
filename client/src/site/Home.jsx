@@ -1,7 +1,7 @@
 // "/": start a room, join one by code, sign in, and your record at a glance.
 import { useEffect, useId, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { useNet, send, savedName, saveName, clearProblem } from '../net.js';
+import { useNet, send, savedName, saveName, clearProblem, savedSeats, forgetSeat, resumeSeat } from '../net.js';
 import { useAccount, getProfile, pct } from '../api.js';
 import { THEME, money } from '../theme.js';
 import GoogleButton from '../GoogleButton.jsx';
@@ -57,20 +57,7 @@ export default function Home() {
         </p>
       ) : null}
 
-      {!net.room && user && rooms?.length ? (
-        <section className="notice" aria-label="Your open rooms">
-          <p className="small"><b>Your open rooms</b></p>
-          <ul className="room-list">
-            {rooms.map((r) => (
-              <li key={r.code}>
-                <span className="mono">{r.code}</span>
-                <span className="muted small">{r.role === 'spectator' ? 'watching' : r.started ? 'game on' : 'in the lobby'}</span>
-                <Link className="btn btn-sm" to={`/r/${r.code}`}>{r.started && r.role !== 'spectator' ? 'Take your seat' : 'Open'}</Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      {!net.room ? <SavedGames rooms={user ? rooms : []} /> : null}
 
       <section className="hero">
         <p className="eyebrow">A board game for friends, one phone each</p>
@@ -174,4 +161,48 @@ function YourRecord({ user, titleId }) {
       )}
     </>
   );
+}
+
+// Games this device (or your account) has a seat in that are not finished: paused and saved, or left mid-game.
+function SavedGames({ rooms }) {
+  useNet((st) => st.seatsRev); // re-render when a seat is forgotten
+  const local = savedSeats();
+  const byCode = new Map(local.map((x) => [x.code, { ...x, source: 'device' }]));
+  for (const r of rooms || []) {
+    if (r.role === 'spectator' || r.over) continue;
+    const cur = byCode.get(r.code) || { code: r.code, players: r.players || [] };
+    byCode.set(r.code, { ...cur, players: r.players?.length ? r.players : cur.players, started: r.started, paused: r.paused ?? cur.paused, account: true, savedAt: r.lastActivity || cur.savedAt });
+  }
+  const list = [...byCode.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+  if (!list.length) return null;
+  return (
+    <section className="saved box" aria-labelledby="saved-title">
+      <h2 id="saved-title" className="h4">Your saved games</h2>
+      <ul className="saved-list">
+        {list.map((x) => (
+          <li key={x.code}>
+            <div className="saved-main">
+              <p className="saved-code"><span className="mono" translate="no">{x.code}</span>
+                <span className="tag" data-tone={x.paused ? 'paused' : 'live'}>{x.paused ? 'Paused' : x.started === false ? 'In the lobby' : 'In progress'}</span>
+              </p>
+              <p className="muted small">{x.players?.length ? x.players.join(', ') : 'Players not known yet'}{x.savedAt ? ` · ${ago(x.savedAt)}` : ''}</p>
+            </div>
+            <div className="saved-btns">
+              <Link className="btn btn-sm btn-primary" to={`/r/${x.code}`} onClick={() => { if (x.source === 'device') resumeSeat(x.code); }}>{x.paused ? 'Resume' : 'Take your seat'}</Link>
+              {x.source === 'device' && !x.account ? <button type="button" className="btn btn-sm btn-quiet" onClick={() => forgetSeat(x.code)} aria-label={`Remove room ${x.code} from this list`}>Remove</button> : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ago(t) {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  return `${Math.round(h / 24)} d ago`;
 }

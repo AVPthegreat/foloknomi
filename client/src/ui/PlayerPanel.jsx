@@ -134,7 +134,7 @@ export default function PlayerPanel({
                           const sq = squares[i] || {};
                           const level = Number(buildings?.[i] || 0);
                           const m = mortSet.has(i);
-                          const name = `${sq.name || `Square ${i + 1}`}${level ? `, ${level >= 5 ? 'hotel' : `${level} ${level === 1 ? 'house' : 'houses'}`}` : ''}${m ? ', mortgaged' : ''}`;
+                          const name = `${sq.name || `Square ${i + 1}`}${level ? `, ${level >= 5 ? 'HQ' : `${level} ${level === 1 ? 'office' : 'offices'}`}` : ''}${m ? ', mortgaged' : ''}`;
                           return (
                             <button
                               key={i}

@@ -8,6 +8,8 @@ import { THEME, money, JAIL_NAME } from '../theme.js';
 import { Avatar, Modal, useNow } from '../bits.jsx';
 import { FaurusMark } from '../logos/BrandLogo.jsx';
 import { SHORTCUTS, actionModel, auctionView, offersView, myMoney, squareActions } from './logic.js';
+import { W } from '../words.js';
+import { resign, pauseGame, unpauseGame, requestPause, dismissPause, proposeEnd, pausedOf, pauseRequestOf, endVoteOf } from './protocol.js';
 
 // ---------- tabs (WAI-ARIA pattern, arrow keys) ----------
 export function Tabs({ label, value, onChange, items, idPrefix, sub }) {
@@ -69,7 +71,7 @@ export function TurnHeader({ g, room, you, skew, onMenu, brand = false }) {
   const now = useNow(!!room.turnDeadline && !over, 500);
   const left = room.turnDeadline ? Math.max(0, Math.ceil((room.turnDeadline - skew - now) / 1000)) : null;
   const latest = [...g.log].reverse().find((l) => l.kind !== 'turn') || null;
-  const mine = me && cur.id === me.id && !over;
+  const mine = me && cur.id === me.id && !over && !room.paused;
   const self = me || { name: room.members.find((m) => m.id === you)?.name || 'Watching', color: '#6b625a' };
   return (
     <section className="turn-head" style={{ '--pc': me ? me.color : cur.color }} data-mine={mine ? 'true' : undefined} aria-label="You">
@@ -109,7 +111,7 @@ export function TurnHeader({ g, room, you, skew, onMenu, brand = false }) {
 }
 
 // ---------- the actions ----------
-export function ActionPanel({ g, room, you, skew, onOpen }) {
+export function ActionPanel({ g, room, you, skew, onOpen, paused = false }) {
   const [busy, setBusy] = useBusy(g.seq);
   const model = actionModel(g, room, you);
   const now = useNow(model.kind === 'autoend', 200);
@@ -134,6 +136,7 @@ export function ActionPanel({ g, room, you, skew, onOpen }) {
   }, []);
 
   if (model.kind === 'over') return null;
+  if (paused) return <div className="actions-panel"><h2 className="actions-title">The game is paused</h2><p className="note">Nothing moves until the host resumes it. Your seat, cash and companies are saved.</p></div>;
   if (model.kind === 'watch' || model.kind === 'out') return <div className="actions-panel"><p className="note">{model.note}</p></div>;
   if (model.kind === 'auction') {
     return (
@@ -274,31 +277,108 @@ export function SquareActions({ g, i, you }) {
   );
 }
 
+// ---------- a player asked the host to pause ----------
+export function PauseRequestLine({ req }) {
+  return (
+    <div className="vote-line" role="status">
+      <p><b>{req.byName}</b> asks to pause and save the game.</p>
+      <span className="btn-row">
+        <button type="button" className="btn btn-sm" onClick={dismissPause}>Not now</button>
+        <button type="button" className="btn btn-sm btn-primary" onClick={pauseGame}>Pause</button>
+      </span>
+    </div>
+  );
+}
+
+// ---------- an open end-game vote, when its sheet is closed ----------
+export function VoteLine({ vote, onOpen }) {
+  return (
+    <div className="vote-line" role="status">
+      <p><b>{vote.byName}</b> asked to end the game.{vote.youVoted ? ' You voted.' : ''}</p>
+      <button type="button" className="btn btn-sm" onClick={onOpen}>{vote.youVoted ? 'See votes' : 'Vote'}</button>
+    </div>
+  );
+}
+
 // ---------- the menu ----------
-export function MenuDialog({ open, onClose, room, you }) {
+export function MenuDialog({ open, onClose, room, you, onGuide }) {
+  const [ask, setAsk] = useState(null); // null | 'resign' | 'pause'
   const isHost = room.hostId === you;
   const g = room.game;
+  const me = g ? g.players.find((p) => p.id === you) : null;
+  const live = g && g.phase !== 'over';
+  const seated = !!me && !me.bankrupt && live;
+  const paused = !!pausedOf(room);
+  const voting = !!endVoteOf(room, you);
+  const close = () => { setAsk(null); onClose(); };
+  const debt = g?.debts?.find((d) => d.from === you && d.to);
+  const owes = debt ? g.players.find((p) => p.id === debt.to)?.name : null;
+  if (ask === 'resign') {
+    return (
+      <Modal open={open} onClose={close} title="Resign from this game?"
+        footer={<><button type="button" className="btn" onClick={() => setAsk(null)}>Keep playing</button>
+          <button type="button" className="btn btn-danger" onClick={() => { resign(); close(); }}>Resign</button></>}>
+        <ul className="rules-list">
+          <li>You are out for good. This cannot be undone.</li>
+          {owes ? (
+            <li>You owe {owes} right now, so {owes} takes everything you have: cash, companies and get-out cards.</li>
+          ) : (
+            <li>Your {W.offices} and {W.hqs} go back to the bank, and so do your cash and companies{g?.settings?.auctions ? ': the companies are auctioned to the other players one by one' : ''}.</li>
+          )}
+          {g && g.players.filter((p) => !p.bankrupt).length === 2 ? <li>With one player left, they win at once.</li> : <li>If it is your turn, play moves on to the next player.</li>}
+          <li>You can stay and watch the rest of the game.</li>
+        </ul>
+      </Modal>
+    );
+  }
+  if (ask === 'pause') {
+    return (
+      <Modal open={open} onClose={close} title="Pause and save the game?"
+        footer={<><button type="button" className="btn" onClick={() => setAsk(null)}>Not now</button>
+          <button type="button" className="btn btn-primary" onClick={() => { pauseGame(); close(); }}>Pause and save</button></>}>
+        <ul className="rules-list">
+          <li>The game stops for everyone: no turns, no timers, no auctions.</li>
+          <li>Everything is saved. Friends can close the app and come back later with the room link ({location.host}/r/{room.code}) or from Your saved games on the home page.</li>
+          <li>You resume it when everyone is back.</li>
+        </ul>
+      </Modal>
+    );
+  }
   return (
-    <Modal open={open} onClose={onClose} title="Game menu">
+    <Modal open={open} onClose={close} title="Game menu">
       <div className="menu-list">
         <div className="menu-item">
           <p><b>Room {room.code}</b></p>
-          <p className="muted small">Friends can watch from {location.host}/r/{room.code}.</p>
+          <p className="muted small">Friends can watch or come back at {location.host}/r/{room.code}.</p>
         </div>
         <div className="menu-item">
           <p><b>Quick rules</b></p>
           <ul className="rules-list">
             <li>Roll, move, and buy what you land on. Others pay you rent there.</li>
-            <li>Own a full colour set to double its rent and build houses (evenly), then a hotel.</li>
+            <li>Own a full colour set to double its rent and build {W.offices} (evenly), then an {W.hq}.</li>
             <li>Passing {THEME.squares[0].name} pays {money(THEME.salary)}. Doubles roll again; three doubles send you to {JAIL_NAME}.</li>
-            <li>Short of cash? Sell houses or mortgage. If you still cannot pay, you are out.</li>
+            <li>Short of cash? Sell {W.offices} or mortgage. If you still cannot pay, you are out.</li>
           </ul>
-          <p className="small"><a className="link" href="/rules" target="_blank" rel="noopener">The full rules</a></p>
+          <p className="small"><button type="button" className="link-btn" onClick={() => { close(); onGuide(); }}>Board guide</button> · <a className="link" href="/rules" target="_blank" rel="noopener">The full rules</a></p>
         </div>
-        {isHost && g && g.phase !== 'over' ? (
-          <button type="button" className="btn" onClick={() => { if (confirm('End the game now? The highest net worth wins.')) { send({ t: 'endGame' }); onClose(); } }}>End the game now</button>
+        {isHost && live ? (
+          paused
+            ? <button type="button" className="btn btn-primary" onClick={() => { unpauseGame(); close(); }}>Resume the game</button>
+            : <button type="button" className="btn" onClick={() => setAsk('pause')}>Pause and save</button>
         ) : null}
-        <button type="button" className="btn" onClick={() => { if (confirm('Leave this game? Your seat stays in the game, but this device will not be able to take it back.')) leaveRoom(); }}>Leave the game</button>
+        {!isHost && seated && !paused ? (
+          <button type="button" className="btn" disabled={!!pauseRequestOf(room)} onClick={() => { requestPause(); close(); }}>
+            {pauseRequestOf(room) ? 'Pause asked for: waiting for the host' : 'Ask the host to pause'}
+          </button>
+        ) : null}
+        {seated && !voting && !paused ? (
+          <button type="button" className="btn" onClick={() => { proposeEnd(); close(); }}>Ask everyone to end the game</button>
+        ) : null}
+        {isHost && live ? (
+          <button type="button" className="btn" onClick={() => { if (confirm('End the game now for everyone? The highest net worth wins.')) { send({ t: 'endGame' }); close(); } }}>End the game now (host)</button>
+        ) : null}
+        {seated ? <button type="button" className="btn btn-danger-quiet" onClick={() => setAsk('resign')}>Resign</button> : null}
+        <button type="button" className="btn btn-quiet" onClick={() => { if (confirm('Leave this screen? Your seat stays in the game and is saved on this device: pick it up again from Your saved games on the home page.')) leaveRoom(); }}>Leave the game</button>
       </div>
     </Modal>
   );

@@ -110,7 +110,7 @@ function SidePicker({ game, theme, owner, side, onChange, label, cashInputId }) 
         </div>
       ) : <p className="fo-trade-none">No properties.</p>}
       {sets.some((s) => s.squares.some((i) => tradeProblem(game, theme, i))) && (
-        <p className="fo-dlg-hint">Sets with houses cannot be traded until the houses are sold.</p>
+        <p className="fo-dlg-hint">Sets with offices cannot be traded until the offices are sold.</p>
       )}
       <div className="fo-trade-row">
         <label className="fo-dlg-label" htmlFor={cashInputId}>Cash</label>

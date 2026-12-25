@@ -193,7 +193,7 @@ function readable(color) {
 export function Levels({ houses, label }) {
   // 0-4 houses as small blocks, 5 = one wide block (hotel)
   return (
-    <span className="fo-dlg-levels" role="img" aria-label={label || (houses === 5 ? 'hotel' : `${houses} house${houses === 1 ? '' : 's'}`)}>
+    <span className="fo-dlg-levels" role="img" aria-label={label || (houses === 5 ? 'HQ' : `${houses} office${houses === 1 ? '' : 's'}`)}>
       {houses === 5 ? <span className="fo-dlg-hq" /> : [0, 1, 2, 3].map((k) => <span key={k} className="fo-dlg-house" data-on={k < houses ? '' : undefined} />)}
     </span>
   );

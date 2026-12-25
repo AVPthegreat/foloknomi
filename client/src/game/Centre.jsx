@@ -6,6 +6,7 @@ import BrandLogo from '../logos/BrandLogo.jsx';
 import { THEME, SQUARES, money } from '../theme.js';
 import { useNow } from '../bits.jsx';
 import { squareSummary, playerById } from './logic.js';
+import { W } from '../words.js';
 
 const bandOf = (i) => { const sq = THEME.squares[i]; return sq && sq.group ? THEME.groups[sq.group].color : null; };
 
@@ -67,6 +68,10 @@ export default function Centre({ g, room, you, roll, dieSize, shownPos, skew, he
       </p>
       <Dice values={roll.values} rollId={roll.id} size={dieSize} label="Last roll" showTotal={roll.id > 0 || !!g.dice} />
       {body}
+      <p className="bank-stock" data-low={g.bank.houses <= 4 || g.bank.hotels <= 1 ? 'true' : undefined}>
+        <span className="fo-sr">The bank has </span>
+        <span aria-hidden="true">Bank: </span><b className="fo-num">{g.bank.houses}</b> {g.bank.houses === 1 ? W.office : W.offices} · <b className="fo-num">{g.bank.hotels}</b> {g.bank.hotels === 1 ? W.hq : W.hqs}
+      </p>
     </div>
   );
 }
