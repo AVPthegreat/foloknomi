@@ -31,6 +31,7 @@ Nothing from v0.1 was renamed or removed.
 | `kick` | `id` | host, lobby only | Remove a member (not yourself). |
 | `addBot` | `name?` | host, lobby only | **v0.2** Add a computer player (up to 8 players total). Default names: Byte, Kernel, Cache, Pixel, Router, Socket, Lambda. |
 | `removeBot` | `id` | host, lobby only | **v0.2** Remove a computer player. |
+| `takeOver` | `id` | host, game running | **v0.2** A computer plays for an OFFLINE human (`members[].standIn: true`, `bot: true`). That human gets the seat back automatically on `resume`. |
 | `endGame` | | host, game running | **v0.2** End now; highest net worth wins (`game.endedEarly = true`). |
 | `rematch` | | host, game over | **v0.2** Back to the lobby with the same members and settings. |
 | `act` | `action: {...}` | player in the game | A game action, see below. |
@@ -74,7 +75,7 @@ Errors never change state: you get `{ t: 'error', message }` with a plain senten
 ```
 {
   t: 'room', you, code, hostId, serverNow,
-  members: [{ id, name, role: 'player'|'spectator', online: bool, bot?: true /* v0.2 */ }],
+  members: [{ id, name, role: 'player'|'spectator', online: bool, bot?: true, standIn?: true /* v0.2 */ }],
   settings: { startingCash, auctions, jackpot, turnTimer },
   chat: [{ seq, from: memberId|null (null = system line), text, kind: 'chat'|'system', at }],
   turnDeadline: ms epoch | null,     // turn timer; compare with serverNow for clock skew
