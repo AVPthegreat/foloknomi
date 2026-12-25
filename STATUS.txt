@@ -7,7 +7,7 @@ Restart needed for newer versions: will be noted below with a time.
 READY v0.2 2026-12-25 18:09 UTC (branch 'next', worktree /home/faurus/dev/folonomy-next, tested on :8788)
   What changed: COMPUTER PLAYERS (host: "Add a computer player" in the lobby, up to 7; they roll, buy, bid, build, raise money, make set-completing trade offers, never stall);
   tech theme from folonomy-parts/theme-tech.json (Launch Day, Server Room, Coworking Café, Pivot / Funding Round, own colour palette); host "End the game now" (richest wins) and
-  "New game, same room"; /api/theme; /lite/ fallback; serves client/dist automatically once the UI team builds it; fixes a rounding bug (lifting a ₹200 mortgage cost ₹221 instead of ₹220).
+  "New game, same room"; /api/theme; /lite/ fallback; serves client/dist only once the UI build writes client/dist/.folonomy-ready (else the plain client); fixes a rounding bug (lifting a ₹200 mortgage cost ₹221 instead of ₹220).
   Proof: 84 vitest tests (65 rules + 19 computer, incl. 8 full computer games to a winner, 0 refused moves); 1 human vs 3 computers over the real server to the end (128 turns, 0 errors);
   headless browser run: 3 players + refresh/reconnect + auction + trade + chat + vs-computers, 0 page errors.
   RESTART NEEDED (kills games in progress, so only between games). Run these two back to back:
