@@ -100,6 +100,8 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+const STATIC_FILE_EXT = new Set([...Object.keys(MIME), '.map', '.jpg', '.jpeg', '.webp', '.gif', '.woff', '.ttf', '.mp3', '.wav']);
+
 // Only these files are served from shared/ (F3: never let a path reach the rest of the project).
 const SHARED_FILES = new Set(['engine.js', 'theme.js', 'bot.js']);
 
@@ -146,9 +148,12 @@ function serveStatic(req, res) {
   };
   fs.stat(file, (e, st) => {
     if (!e && st.isFile()) send(file);
-    else if (base !== STATIC && base !== LITE) { res.writeHead(404); res.end('Not found'); }
-    else if (path.extname(rel)) { res.writeHead(404); res.end('Not found'); }
-    else send(path.join(base, 'index.html')); // SPA fallback
+    else if (base !== STATIC && base !== LITE) { res.writeHead(404); res.end('Not found'); } // /shared/
+    else if (base === LITE && path.extname(rel)) { res.writeHead(404); res.end('Not found'); } // lite: as before
+    // React client: a missing build file is a real 404 (never HTML in place of a script); every other path is a
+    // client route (/r/:code, /u/:id, /leaderboard, /rules, ...) and gets index.html, so the app shows its own 404.
+    else if (rel.startsWith('/assets/') || STATIC_FILE_EXT.has(path.extname(rel).toLowerCase())) { res.writeHead(404); res.end('Not found'); }
+    else send(path.join(base, 'index.html'));
   });
 }
 
@@ -156,6 +161,7 @@ const server = http.createServer((req, res) => {
   try {
     const pathname = new URL(req.url, 'http://x').pathname;
     if (api.handles(pathname)) { api.handle(req, res, pathname); return; }
+    if (pathname === '/ws') { res.writeHead(426, { 'content-type': 'text/plain; charset=utf-8', upgrade: 'websocket' }); res.end('This address is for the game connection (WebSocket).'); return; }
     serveStatic(req, res);
   } catch (e) {
     console.error('http error', e.message);
@@ -494,7 +500,22 @@ function roomsForUser(userId) {
   }
   return out;
 }
-const api = createApi({ db, config: { clientId: GOOGLE_CLIENT_ID, guests: GUESTS, cookieSecure: COOKIE_SECURE }, keyStore, clientIp, roomsForUser });
+// A new display name also renames the account's seat in any LOBBY (a running or finished game keeps its names).
+function renameInLobbies(userId, name) {
+  for (const room of rooms.values()) {
+    if (room.game) continue;
+    const m = room.members.find((x) => x.userId === userId);
+    if (!m || m.name === name) continue;
+    if (room.members.some((x) => x !== m && x.name.toLowerCase() === name.toLowerCase())) continue; // taken in this room
+    const old = m.name;
+    m.name = name;
+    addChat(room, null, `${old} is now called ${name}.`, 'system');
+    broadcast(room);
+  }
+}
+const api = createApi({
+  db, config: { clientId: GOOGLE_CLIENT_ID, guests: GUESTS, cookieSecure: COOKIE_SECURE }, keyStore, clientIp, roomsForUser, onRename: renameInLobbies,
+});
 
 function attach(ws, room, m) {
   if (ws.room && ws.member) ws.member.sockets.delete(ws);

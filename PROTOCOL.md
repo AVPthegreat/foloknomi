@@ -13,6 +13,7 @@ Nothing from v0.1 was renamed or removed.
 | --- | --- |
 | `/` | The frontend, picked once at server start: `STATIC_DIR` env if set; else `client/dist/` **only if** both `client/dist/index.html` and the marker file `client/dist/.folonomy-ready` exist (write the marker as the LAST step of a passing build, so a half-built client is never served); else `lite/`. Unknown paths without an extension fall back to `index.html` (SPA). |
 | `/lite/` | **v0.2** The plain fallback client, always available. |
+| client routes | **v0.3.1** Any other path that is not `/api/*`, `/ws`, `/assets/*`, `/shared/*` or `/lite/*` and is not an existing file gets the client's `index.html` (200), e.g. `/r/:code`, `/u/:id`, `/leaderboard`, `/rules`, and unknown paths (the app shows its own 404). A missing `/assets/*` file or a missing path ending in a file extension (`.js`, `.css`, `.png`, `.map`, ...) is a real 404. Build the client with absolute asset URLs (Vite `base: '/'`). A plain HTTP request to `/ws` gets 426. |
 | `/api/theme` | **v0.2** The theme as JSON (same object as `shared/theme.js` default export). |
 | `/shared/theme.js`, `/shared/engine.js` | ES modules (theme data and pure rule helpers), importable by the browser. A Vite client can also import them from `../shared/` at build time. |
 | `/healthz` | `{ ok: true, rooms: n }` |
@@ -214,8 +215,9 @@ different host is refused (403). Bodies over 8 KB get 413. Times are ms since th
 | `POST /api/auth/logout` | `{}` | `{ ok: true }`, deletes the session and clears the cookie | 415, 403 |
 | `GET /api/me` | | `{ user: Me\|null, rooms: [{ code, role: 'player'\|'spectator', started: bool, over: bool }], accounts, guests, googleClientId }` (`rooms`: open rooms where this account has a seat, so a new phone can rejoin without typing the code) | |
 | `PATCH /api/me` | `{ display_name }` (`displayName` also accepted) | `{ user: Me }` | 400 empty, too long or bad characters; 401 not signed in; 409 the name is taken; 429 (20 per 10 min) |
-| `GET /api/profile/:id` | | `Profile` | 404 no such player |
-| `GET /api/leaderboard` | | `{ wins: [Row], winRate: [Row], bestNetWorth: [Row] }`, top 20 each | |
+| `GET /api/profile/:id` | | `Profile` | 401 not signed in (**v0.3.1**, accounts on only); 404 no such player |
+| `GET /api/leaderboard` | | `{ wins: [Row], winRate: [Row], bestNetWorth: [Row] }`, top 20 each | 401 not signed in (**v0.3.1**, accounts on only) |
+| any other `/api/...` | | | 404 `{ error: 'Not found.' }` (**v0.3.1**; `/api/theme` is unchanged) |
 
 ```
 Me      = { id, displayName, name /* Google name */, picture: url|null, email, createdAt }   // only ever sent to its owner
@@ -232,7 +234,11 @@ Row     = Public & { games, wins, winRate, bestNetWorth }
   games. `bestNetWorth`: the best final net worth in any game. Only signed-in seats count (guests and computers have no account).
 - Display names: 1 to 24 characters after cleaning (control characters and `< >` removed, spaces collapsed, trimmed);
   letters (any script), digits, spaces and `. _ - '` only; unique ignoring case. First sign-in uses the Google name
-  (a number is added if taken; "Player" if there is none). Changing it does not rename a seat in a game already running.
+  (a number is added if taken; "Player" if there is none). **v0.3.1:** changing it also renames the account's seat in
+  every LOBBY it is in (a system chat line says so; skipped in a room where someone else already uses that name). A game
+  that is running or finished keeps the names it started with.
+- **v0.3.1:** with accounts on, profiles and the leaderboard are members only (a private friends game): send them only
+  to a signed-in page, show a sign-in prompt on 401.
 - Email addresses never appear in other people's views, in game data, or in logs.
 
 ### WebSocket and accounts

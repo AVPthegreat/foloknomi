@@ -187,7 +187,10 @@ describe('accounts on (GOOGLE_CLIENT_ID set, no guests)', () => {
       const over = await a1.req({ t: 'endGame' }, roomWhere((m) => m.game && m.game.phase === 'over'));
       expect(over.game.winner).toBe(joinedA.you);
       await a1.req({ t: 'chat', text: 'gg' }, roomWhere((m) => m.chat.some((c) => c.text === 'gg'))); // another commit: no second record
-      let pa = (await call(base, 'GET', `/api/profile/${ashaId}`)).json;
+      // members only: not signed in = 401
+      expect((await call(base, 'GET', `/api/profile/${ashaId}`)).status).toBe(401);
+      expect((await call(base, 'GET', '/api/leaderboard')).json).toEqual({ error: 'Sign in to see profiles and the leaderboard.' });
+      let pa = (await call(base, 'GET', `/api/profile/${ashaId}`, { cookie: bilal.cookie })).json;
       expect(pa.stats).toEqual({ games: 1, wins: 1, winRate: 1, bestNetWorth: 1500, currentStreak: 1 });
       expect(pa.recent[0]).toMatchObject({ gameId: started.gameId, roomCode: code, place: 1, seats: 3, endedEarly: true, won: true, netWorth: 1500 });
 
@@ -200,18 +203,18 @@ describe('accounts on (GOOGLE_CLIENT_ID set, no guests)', () => {
       await a1.wait(roomWhere((m) => m.members.some((x) => x.id === joinedB.you && !x.online)), a1.msgs.length - 1);
       const won = await a1.req({ t: 'removePlayer', id: joinedB.you }, roomWhere((m) => m.game && m.game.phase === 'over'));
       expect(won.game.endedEarly).toBeUndefined();
-      pa = (await call(base, 'GET', `/api/profile/${ashaId}`)).json;
+      pa = (await call(base, 'GET', `/api/profile/${ashaId}`, { cookie: asha.cookie })).json;
       expect(pa.stats).toMatchObject({ games: 2, wins: 2, currentStreak: 2 });
       expect(pa.recent[0]).toMatchObject({ gameId: g2.gameId, endedEarly: false, place: 1, seats: 2 });
-      const pb = (await call(base, 'GET', `/api/profile/${bilalId}`)).json;
+      const pb = (await call(base, 'GET', `/api/profile/${bilalId}`, { cookie: asha.cookie })).json;
       expect(pb.stats).toEqual({ games: 2, wins: 0, winRate: 0, bestNetWorth: 1500, currentStreak: 0 });
       expect(pb.recent.map((r) => [r.place, r.bankrupt])).toEqual([[2, true], [2, false]]);
-      const lb = (await call(base, 'GET', '/api/leaderboard')).json;
+      const lb = (await call(base, 'GET', '/api/leaderboard', { cookie: asha.cookie })).json;
       expect(lb.wins.map((r) => [r.displayName, r.wins])).toEqual([['Asha Rao', 2]]);
       expect(lb.winRate).toEqual([]); // nobody has 3 games yet
       expect(lb.bestNetWorth.map((r) => r.displayName)).toEqual(['Asha Rao', 'Bilal Khan']);
       expect(JSON.stringify([pa, pb, lb])).not.toContain('@');
-      expect((await call(base, 'GET', '/api/profile/nope')).status).toBe(404);
+      expect((await call(base, 'GET', '/api/profile/nope', { cookie: asha.cookie })).status).toBe(404);
 
       // display names
       expect((await call(base, 'PATCH', '/api/me', { cookie: bilal.cookie, body: { display_name: 'asha rao' } })).status).toBe(409);
@@ -237,7 +240,7 @@ describe('accounts on (GOOGLE_CLIENT_ID set, no guests)', () => {
       for (const c of sockets) await c.close();
       await srv.stop();
       srv = await startServer({ GOOGLE_CLIENT_ID: CLIENT_ID }, dir);
-      expect((await call(srv.base, 'GET', `/api/profile/${ashaId}`)).json.stats.games).toBe(2);
+      expect((await call(srv.base, 'GET', `/api/profile/${ashaId}`, { cookie: asha.cookie })).json.stats.games).toBe(2);
       const a2 = client(srv.port, { cookie: asha.cookie });
       sockets.push(a2);
       await a2.open();
@@ -262,6 +265,80 @@ describe('accounts on (GOOGLE_CLIENT_ID set, no guests)', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   }, 60000);
+});
+
+describe('v0.3.1: lobby rename, client routes', () => {
+  it('a new display name renames the seat in a lobby, not in a running game', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folonomy-ren-'));
+    const srv = await startServer({ GOOGLE_CLIENT_ID: CLIENT_ID }, dir);
+    const socks = [];
+    try {
+      const asha = await signIn(srv.base, 'g-asha', 'Asha Rao');
+      const bilal = await signIn(srv.base, 'g-bilal', 'Bilal Khan');
+      const a = client(srv.port, { cookie: asha.cookie }); socks.push(a); await a.open();
+      const b = client(srv.port, { cookie: bilal.cookie }); socks.push(b); await b.open();
+      const code = (await a.req({ t: 'create' }, isJoined)).code;
+      await b.req({ t: 'join', code }, isJoined);
+      await a.wait(roomWhere((m) => m.members.length === 2));
+      // a second lobby (Chitra's) where an anonymous watcher already uses the new name: Bilal's seat there keeps its name
+      const chitra = await signIn(srv.base, 'g-chitra', 'Chitra');
+      const c = client(srv.port, { cookie: chitra.cookie }); socks.push(c); await c.open();
+      const code2 = (await c.req({ t: 'create' }, isJoined)).code;
+      const w = client(srv.port); socks.push(w); await w.open();
+      await w.req({ t: 'join', code: code2, name: 'Bilal K', spectator: true }, isJoined);
+      const b2 = client(srv.port, { cookie: bilal.cookie }); socks.push(b2); await b2.open();
+      await b2.req({ t: 'join', code: code2 }, isJoined);
+      const r = await call(srv.base, 'PATCH', '/api/me', { cookie: bilal.cookie, body: { display_name: 'Bilal K' } });
+      expect(r.status).toBe(200);
+      const renamed = await a.wait(roomWhere((m) => m.members.some((x) => x.name === 'Bilal K')), a.msgs.length - 1);
+      expect(renamed.chat.some((x) => x.kind === 'system' && x.text === 'Bilal Khan is now called Bilal K.')).toBe(true);
+      await c.req({ t: 'chat', text: 'check' }, roomWhere((m) => m.chat.some((x) => x.text === 'check')));
+      expect(c.lastRoom().members.map((x) => x.name)).toEqual(['Chitra', 'Bilal K', 'Bilal Khan']);
+      expect((await call(srv.base, 'GET', '/api/me', { cookie: bilal.cookie })).json.rooms.map((x) => x.code).sort()).toEqual([code, code2].sort());
+      // mid-game: names stay as they were
+      await a.req({ t: 'start' }, roomWhere((m) => m.game));
+      await call(srv.base, 'PATCH', '/api/me', { cookie: bilal.cookie, body: { display_name: 'BK' } });
+      const after = await a.req({ t: 'chat', text: 'hi' }, roomWhere((m) => m.chat.some((x) => x.text === 'hi')));
+      expect(after.members.map((x) => x.name)).toEqual(['Asha Rao', 'Bilal K']);
+      expect(after.game.players.map((x) => x.name)).toEqual(['Asha Rao', 'Bilal K']);
+    } finally {
+      for (const c of socks) await c.close().catch(() => {});
+      await srv.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  it('client routes get index.html; /api, /ws, /assets, /shared, /lite keep their own handling', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folonomy-routes-'));
+    const srv = await startServer({}, dir); // accounts off: profiles and the leaderboard stay open
+    try {
+      const home = await fetch(`${srv.base}/`);
+      const indexHtml = await home.text();
+      for (const p of ['/r/ABCD', '/u/0123456789abcdef', '/leaderboard', '/rules', '/some/unknown/page']) {
+        const r = await fetch(srv.base + p);
+        expect([p, r.status, r.headers.get('content-type')]).toEqual([p, 200, 'text/html; charset=utf-8']);
+        expect(r.headers.get('content-security-policy')).toContain('gsi/client');
+        expect(await r.text()).toBe(indexHtml);
+      }
+      const st = async (p) => (await fetch(srv.base + p)).status;
+      expect(await st('/assets/missing-file.js')).toBe(404);
+      expect(await st('/missing.js')).toBe(404);
+      expect(await st('/shared/nope.js')).toBe(404);
+      expect(await st('/shared/engine.js')).toBe(200);
+      expect(await st('/lite/')).toBe(200);
+      expect(await st('/lite/missing.css')).toBe(404);
+      expect(await st('/ws')).toBe(426);
+      const api404 = await fetch(`${srv.base}/api/nothing-here`);
+      expect([api404.status, (await api404.json()).error]).toEqual([404, 'Not found.']);
+      expect((await fetch(`${srv.base}/api/theme`)).headers.get('content-type')).toContain('application/json');
+      expect(await st('/api/leaderboard')).toBe(200); // accounts off: open
+      // the lite page works from a deep link too (absolute asset paths)
+      expect(await (await fetch(`${srv.base}/lite/`)).text()).toContain('src="/lite/app.js"');
+    } finally {
+      await srv.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30000);
 });
 
 describe('guest modes', () => {

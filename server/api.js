@@ -47,7 +47,7 @@ function readJson(req) {
   });
 }
 
-export function createApi({ db, config, keyStore, clientIp, roomsForUser, onSignOut = () => {}, now = Date.now }) {
+export function createApi({ db, config, keyStore, clientIp, roomsForUser, onSignOut = () => {}, onRename = () => {}, now = Date.now }) {
   const signInLimit = createLimiter({ max: 20, windowMs: 10 * 60000, now });
   const writeLimit = createLimiter({ max: 20, windowMs: 10 * 60000, now });
   const readLimit = createLimiter({ max: 300, windowMs: 60000, now });
@@ -120,14 +120,20 @@ export function createApi({ db, config, keyStore, clientIp, roomsForUser, onSign
         const raw = body.display_name ?? body.displayName;
         const r = db.setDisplayName(u.id, raw);
         if (r.error) return json(res, r.status, { error: r.error });
+        onRename(u.id, r.user.display_name); // lobby seats follow the new name
         return json(res, 200, { user: meUser(r.user) });
       }
       return json(res, 405, { error: 'Use GET or PATCH.' }, { allow: 'GET, PATCH' });
     }
 
+    // A private friends game: with accounts on, names and pictures are shown only to signed-in players.
+    const membersOnly = () => accounts() && !userOf(req);
+    const SIGN_IN_TO_SEE = 'Sign in to see profiles and the leaderboard.';
+
     if (pathname.startsWith('/api/profile/')) {
       if (method !== 'GET') return json(res, 405, { error: 'Use GET.' }, { allow: 'GET' });
       if (!readLimit.take(ip)) return json(res, 429, { error: 'Too many requests. Slow down.' });
+      if (membersOnly()) return json(res, 401, { error: SIGN_IN_TO_SEE });
       const id = pathname.slice('/api/profile/'.length);
       const p = /^[a-f0-9]{16}$/.test(id) ? db.profile(id) : null;
       if (!p) return json(res, 404, { error: 'No player with that id.' });
@@ -137,6 +143,7 @@ export function createApi({ db, config, keyStore, clientIp, roomsForUser, onSign
     if (pathname === '/api/leaderboard') {
       if (method !== 'GET') return json(res, 405, { error: 'Use GET.' }, { allow: 'GET' });
       if (!readLimit.take(ip)) return json(res, 429, { error: 'Too many requests. Slow down.' });
+      if (membersOnly()) return json(res, 401, { error: SIGN_IN_TO_SEE });
       return json(res, 200, db.leaderboard(20));
     }
 
@@ -144,7 +151,8 @@ export function createApi({ db, config, keyStore, clientIp, roomsForUser, onSign
   }
 
   return {
-    handles: (pathname) => pathname === '/api/me' || pathname === '/api/leaderboard' || pathname.startsWith('/api/auth/') || pathname.startsWith('/api/profile/'),
+    // Every /api/ path is answered here (unknown ones get a JSON 404), except /api/theme which the static server sends.
+    handles: (pathname) => (pathname === '/api' || pathname.startsWith('/api/')) && pathname !== '/api/theme',
     async handle(req, res, pathname) {
       try {
         await route(req, res, pathname);
