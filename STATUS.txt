@@ -11,7 +11,7 @@ READY v0.2 2026-12-25 18:09 UTC (branch 'next', worktree /home/faurus/dev/folono
   Proof: 84 vitest tests (65 rules + 19 computer, incl. 8 full computer games to a winner, 0 refused moves); 1 human vs 3 computers over the real server to the end (128 turns, 0 errors);
   headless browser run: 3 players + refresh/reconnect + auction + trade + chat + vs-computers, 0 page errors.
   RESTART NEEDED (kills games in progress, so only between games). Run these two back to back:
-    git -C /home/faurus/dev/folonomy merge --ff-only next
+    git -C /home/faurus/dev/folonomy merge --no-edit next      (fast-forward today; still works if the UI team commits more to main)
     docker restart folonomy        (or re-run the docker command; optional restore-after-restart: add  -v <writable dir>:/state -e STATE_DIR=/state)
   Do not run the merge without the restart right after: the running v0.1 server would serve the new client files to anyone who refreshes.
 
