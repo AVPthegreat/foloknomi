@@ -1,5 +1,5 @@
 // MortgageDialog: mortgage a property for half its price, or lift a mortgage for that amount plus 10%.
-// A mortgaged property charges no rent. Properties in a set with offices must have the offices sold first.
+// A mortgaged property charges no rent. Properties in a set with houses must have the houses sold first.
 //
 // Show it when: the player opens Mortgage (any turn, not during an auction).
 //
@@ -30,11 +30,22 @@ export default function MortgageDialog({ game, theme, you, onAct, error, onClose
 
   return (
     <Dialog title="Mortgages" eyebrow={`Your cash ${m(me ? me.cash : 0)}`} icon="mortgage" onClose={onClose} size="md">
-      <div className="fo-seg" role="tablist" aria-label="Mortgage or lift">
-        <button type="button" role="tab" id="fo-mt-raise" aria-selected={tab === 'raise'} aria-controls="fo-mt-panel" className="fo-seg-btn" onClick={() => setTab('raise')}>
+      <div
+        className="fo-seg"
+        role="tablist"
+        aria-label="Mortgage or lift"
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          e.preventDefault();
+          const next = tab === 'raise' ? 'lift' : 'raise';
+          setTab(next);
+          e.currentTarget.querySelector(`#fo-mt-${next}`)?.focus();
+        }}
+      >
+        <button type="button" role="tab" id="fo-mt-raise" aria-selected={tab === 'raise'} tabIndex={tab === 'raise' ? 0 : -1} aria-controls="fo-mt-panel" className="fo-seg-btn" onClick={() => setTab('raise')}>
           Mortgage <span className="fo-seg-n fo-num">{all.length - mortgaged.length}</span>
         </button>
-        <button type="button" role="tab" id="fo-mt-lift" aria-selected={tab === 'lift'} aria-controls="fo-mt-panel" className="fo-seg-btn" onClick={() => setTab('lift')}>
+        <button type="button" role="tab" id="fo-mt-lift" aria-selected={tab === 'lift'} tabIndex={tab === 'lift' ? 0 : -1} aria-controls="fo-mt-panel" className="fo-seg-btn" onClick={() => setTab('lift')}>
           Lift mortgage <span className="fo-seg-n fo-num">{mortgaged.length}</span>
         </button>
       </div>

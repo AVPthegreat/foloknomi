@@ -1,5 +1,5 @@
 // DebtDialog: you owe more cash than you have. Shows the debt, the shortfall, every way to raise cash right
-// here (sell offices, mortgage), Pay once you can, and bankruptcy as a last step with a second confirmation.
+// here (sell houses, mortgage), Pay once you can, and bankruptcy as a last step with a second confirmation.
 // Play is blocked until the debt is settled, so this dialog cannot be dismissed with Escape unless the
 // app passes onClose (e.g. to let the player open Trade and sell something to another player).
 //
@@ -9,7 +9,7 @@
 // Props
 //   game, theme, you   room.game, shared/theme.js, your member id
 //   onAct(action)      sends {t:'act', action}. This dialog sends exactly:
-//                        { type: 'sell', square }        sell one office level (half its cost)
+//                        { type: 'sell', square }        sell one house level (half its cost)
 //                        { type: 'mortgage', square }    mortgage for half the price
 //                        { type: 'payDebt' }             pay game.debts[0] in full
 //                        { type: 'bankrupt' }            give up: you leave the game
@@ -48,7 +48,7 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
     );
   }
 
-  // one row per property with its best next step: sell an office first, else mortgage
+  // one row per property with its best next step: sell a house first, else mortgage
   const rows = ownedBySet(game, theme, you).flatMap((set) => set.squares.map((i) => ({ i, set })));
 
   const footer = confirming ? (
@@ -95,8 +95,8 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
           <h3 className="fo-dlg-subhead"><Icon name="flag" size={16} />Leave the game?</h3>
           <p>
             {creditor
-              ? `${creditor.name} takes your cash, every property you own (mortgages stay, and they pay the 10% interest) and any get-out cards. Your offices go back to the bank for half their cost first.`
-              : 'Your properties go back to the bank and are auctioned to the other players. Your offices go back to the bank.'}
+              ? `${creditor.name} takes your cash, every property you own (mortgages stay, and they pay the 10% interest) and any get-out cards. Your houses go back to the bank for half their cost first.`
+              : 'Your properties go back to the bank and are auctioned to the other players. Your houses go back to the bank.'}
           </p>
           <p>You cannot rejoin this game, but you can stay and watch.</p>
         </div>
@@ -104,9 +104,9 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
         <>
           <h3 className="fo-dlg-subhead">Ways to raise cash</h3>
           {hopeless ? (
-            <p className="fo-dlg-note fo-warn">Even after selling every office and mortgaging everything you would have {m(me.cash + can.total)}, which is {m(d.amount - me.cash - can.total)} short. A trade could still help; otherwise bankruptcy is the way out.</p>
+            <p className="fo-dlg-note fo-warn">Even after selling every house and mortgaging everything you would have {m(me.cash + can.total)}, which is {m(d.amount - me.cash - can.total)} short. A trade could still help; otherwise bankruptcy is the way out.</p>
           ) : (
-            <p className="fo-dlg-hint">Selling offices could raise {m(can.buildings)} and mortgages {m(can.mortgages)}.</p>
+            <p className="fo-dlg-hint">Selling houses could raise {m(can.buildings)} and mortgages {m(can.mortgages)}.</p>
           )}
           {rows.length === 0 && <p className="fo-dlg-note">You own no properties to sell or mortgage.</p>}
           <ul className="fo-debt-rows">
@@ -120,7 +120,7 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
               if (pr.houses > 0) {
                 btn = (
                   <button type="button" className="fo-btn fo-btn-soft fo-btn-sm" disabled={!!sellWhy} onClick={() => onAct({ type: 'sell', square: i })}>
-                    {pr.houses === HOTEL ? 'Sell HQ' : 'Sell office'} +{m(sellValue(sq))}<span className="fo-sr"> on {sq.name}</span>
+                    {pr.houses === HOTEL ? 'Sell hotel' : 'Sell house'} +{m(sellValue(sq))}<span className="fo-sr"> on {sq.name}</span>
                   </button>
                 );
                 if (sellWhy) note = sellWhy;

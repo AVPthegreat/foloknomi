@@ -292,6 +292,11 @@ export default function WaitingRoom({
                 render={timerText} spoken={timerSpoken}
               />
               <Switch
+                id={`${uid}-autoend`} icon="clock" label="Auto end turn"
+                desc="Your turn ends by itself 3 seconds after your move is settled. Tap Wait for more time."
+                checked={s.autoEndTurn !== false} onChange={(v) => setSetting('autoEndTurn', v)} disabled={!isHost || !connected}
+              />
+              <Switch
                 id={`${uid}-auctions`} icon="auction" label="Auctions"
                 desc="If a player passes on a company, everyone bids for it."
                 checked={!!s.auctions} onChange={(v) => setSetting('auctions', v)} disabled={!isHost || !connected}

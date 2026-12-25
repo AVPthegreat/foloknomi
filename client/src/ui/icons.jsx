@@ -19,6 +19,9 @@ const P = {
   station: 'M5 4h14v6H5z M5 14h14v6H5z M8 7h.01 M8 17h.01 M12 10v4 M11 7h5 M11 17h5',
   utility: 'M13 3 5 13.5h6L10 21l8-10.5h-6L13 3Z',
   close: 'M6 6l12 12 M18 6 6 18',
+  clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z M12 7.5V12l3 2',
+  chat: 'M4 5h16v11H9l-5 4V5Z M8 9.5h8 M8 12.5h5',
+  wallet: 'M4 7h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7Z M4 7l11-3v3 M15.5 13h.01',
   crown: 'M4 17 3 8l5 4 4-6 4 6 5-4-1 9H4Z M4 20h16',
   lock: 'M7 11V8a5 5 0 0 1 10 0v3 M5.5 11h13v9.5h-13z M12 15v2',
   wifiOff: 'M3 3l18 18 M8.5 16.5a5 5 0 0 1 7 0 M5 12.5a10 10 0 0 1 4.2-2.4 M19 12.5a10 10 0 0 0-3-1.9 M12 20h.01',
@@ -27,10 +30,10 @@ const P = {
 const ALIASES = {
   start: 'go', launch: 'go', go: 'go',
   jail: 'jail', audit: 'jail', just_visiting: 'jail',
-  parking: 'parking', free: 'parking', free_parking: 'parking', break: 'parking',
-  gotojail: 'gotojail', go_to_jail: 'gotojail', 'go-to-jail': 'gotojail',
+  parking: 'parking', rest: 'parking', break: 'parking',
+  gotojail: 'gotojail',
   chance: 'chance', card: 'chance', pitch: 'chance',
-  chest: 'chest', community: 'chest', community_chest: 'chest', pulse: 'chest',
+  chest: 'chest', pulse: 'chest',
   tax: 'tax', station: 'station', railroad: 'station', transport: 'station', network: 'station',
   utility: 'utility',
 };

@@ -10,7 +10,7 @@
 import { Icon } from './icons.jsx';
 import { bandOf, groupSquares, money, mortgageValue, readableOn, setNameOf } from './rules.js';
 
-const LEVELS = ['Rent', 'With 1 office', 'With 2 offices', 'With 3 offices', 'With 4 offices', 'With HQ'];
+const LEVELS = ['Rent', 'With 1 house', 'With 2 houses', 'With 3 houses', 'With 4 houses', 'With a hotel'];
 
 export default function PropertyCard({ theme, index, game, viewer, compact = false }) {
   const sq = theme.squares[index];
@@ -49,7 +49,7 @@ export default function PropertyCard({ theme, index, game, viewer, compact = fal
               </tr>
             ))}
             <tr>
-              <th scope="row">Full set, no offices</th>
+              <th scope="row">Full set, no houses</th>
               <td className="fo-num">{m(sq.rent[0] * 2)}</td>
             </tr>
           </tbody>
@@ -76,8 +76,8 @@ export default function PropertyCard({ theme, index, game, viewer, compact = fal
       )}
       {!compact && (
         <dl className="fo-deed-facts">
-          {sq.type === 'property' && <><dt>Office cost</dt><dd className="fo-num">{m(sq.house)} each</dd></>}
-          {sq.type === 'property' && <><dt>HQ cost</dt><dd className="fo-num">{m(sq.house)} + 4 offices</dd></>}
+          {sq.type === 'property' && <><dt>House cost</dt><dd className="fo-num">{m(sq.house)} each</dd></>}
+          {sq.type === 'property' && <><dt>Hotel cost</dt><dd className="fo-num">{m(sq.house)} + 4 houses</dd></>}
           <dt>Mortgage value</dt><dd className="fo-num">{m(mortgageValue(sq))}</dd>
         </dl>
       )}

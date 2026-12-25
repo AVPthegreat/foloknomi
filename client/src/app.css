@@ -336,3 +336,125 @@ h1, h2, h3, p { margin: 0; }
 .turn-money .fo-cash { font-size: 20px; }
 .turn-money .fo-cash-delta { right: auto; left: calc(100% + 8px); top: 4px; }
 .turn-watch { font-size: 16px; }
+
+/* phones held sideways: board left, panel right */
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 560px) {
+  .game { flex-direction: row; gap: 10px; padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)); box-sizing: border-box; }
+  .game-board { padding: 0; align-items: center; }
+  .game-board .fo-board { width: calc(100dvh - 16px); min-width: 0; }
+  .game-side { margin: 0; border: 1px solid var(--fo-line); border-radius: 16px; min-width: 0; }
+  .sheet-handle { display: none; }
+}
+
+.kbd { display: none; margin-left: 8px; padding: 1px 6px; border-radius: 5px; font: 700 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; vertical-align: 2px;
+  border: 1px solid currentColor; opacity: 0.55; }
+@media (hover: hover) and (pointer: fine) { .kbd { display: inline-block; } }
+
+/* ---------- board v4: every name reads horizontally, company icons, owner tags ---------- */
+.fo-sq[data-side="left"] .fo-sq-inner, .fo-sq[data-side="right"] .fo-sq-inner { --r: 0deg; --w: var(--corner); --h: var(--cell); }
+.fo-sq[data-side="left"] .fo-sq-inner { flex-direction: row-reverse; }
+.fo-sq[data-side="right"] .fo-sq-inner { flex-direction: row; }
+.fo-sq[data-side="left"] .fo-sq-band, .fo-sq[data-side="right"] .fo-sq-band { height: auto; width: 13%; box-shadow: none; }
+.fo-sq[data-side="left"] .fo-bld-row, .fo-sq[data-side="right"] .fo-bld-row { flex-direction: column; }
+.fo-sq[data-side="left"] .fo-bld-hq, .fo-sq[data-side="right"] .fo-bld-hq { width: max(5px, calc(var(--cell) * 0.17)); height: max(8px, calc(var(--cell) * 0.42)); }
+.fo-sq[data-side="left"] .fo-sq-body, .fo-sq[data-side="right"] .fo-sq-body {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr auto; column-gap: calc(var(--cell) * 0.08); row-gap: 1px;
+  align-items: center; justify-items: start; text-align: left; padding: calc(var(--cell) * 0.08) calc(var(--cell) * 0.08);
+}
+.fo-sq[data-side="left"] .fo-sq-body > :first-child, .fo-sq[data-side="right"] .fo-sq-body > :first-child { grid-row: 1 / span 2; }
+.fo-sq[data-side="left"] .fo-sq-name, .fo-sq[data-side="right"] .fo-sq-name { -webkit-line-clamp: 2; align-self: end; font-size: max(8px, calc(var(--cell) * 0.148)); overflow-wrap: break-word; }
+.fo-sq-name { hyphens: auto; }
+.fo-sq[data-side="left"] .fo-sq-price, .fo-sq[data-side="right"] .fo-sq-price,
+.fo-sq[data-side="left"] .fo-sq-ownertag, .fo-sq[data-side="right"] .fo-sq-ownertag { align-self: start; }
+.fo-sq-owner { display: none; }
+
+.fo-sq-logo { order: -1; flex: none; width: calc(var(--cell) * 0.34); height: calc(var(--cell) * 0.34); min-width: 12px; min-height: 12px; border-radius: 24%;
+  background: #f4f5f8; display: grid; place-items: center; overflow: hidden; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
+.fo-sq-logo img { width: 80%; height: 80%; object-fit: contain; display: block; }
+.fo-sq-mono { background: color-mix(in oklab, var(--band, #5b657d) 55%, #1b2030); color: #fff; font-weight: 800; letter-spacing: -0.02em;
+  font-size: max(6px, calc(var(--cell) * 0.13)); line-height: 1; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5); }
+.fo-sq[data-kind="station"] .fo-sq-mono { background: #2b3244; }
+.fo-sq[data-mortgaged] .fo-sq-logo { filter: grayscale(1); opacity: 0.6; }
+.fo-sq-ownertag { order: 3; max-width: 100%; padding: 1px max(3px, calc(var(--cell) * 0.05)); border-radius: 4px; background: var(--own);
+  font-size: max(7px, calc(var(--cell) * 0.14)); font-weight: 800; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); }
+.fo-sq-ownerinit { display: none; }
+.fo-detail-logo { width: 22px; height: 22px; object-fit: contain; vertical-align: -3px; margin-right: 8px; background: #f4f5f8; border-radius: 5px; padding: 2px; }
+@container fo-board (max-width: 560px) {
+  .fo-sq[data-side="left"] .fo-sq-body, .fo-sq[data-side="right"] .fo-sq-body { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; padding: 2px; }
+  .fo-sq-logo { width: calc(var(--cell) * 0.42); height: calc(var(--cell) * 0.42); }
+  .fo-sq-ownerfull { display: none; }
+  .fo-sq-ownerinit { display: inline; }
+  .fo-sq-ownertag { font-size: max(7px, calc(var(--cell) * 0.24)); padding: 0 3px; }
+}
+
+/* ---------- v4: laptop "desk" layout: board in the middle, four corners around it ---------- */
+.game[data-layout="desk"] {
+  --left: clamp(250px, 20vw, 340px); --right: clamp(300px, 22vw, 400px);
+  --bs: min(calc(100dvh - 24px), calc(100vw - var(--left) - var(--right) - 48px));
+  display: grid; grid-template-columns: var(--left) var(--bs) var(--right); justify-content: center; align-items: stretch;
+  gap: 12px; padding: 12px; box-sizing: border-box;
+}
+.game[data-layout="desk"] .game-board { width: var(--bs); align-self: center; padding: 0; }
+.game[data-layout="desk"] .game-board .fo-board { width: var(--bs); min-width: 0; }
+.desk-col { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.desk-card { min-height: 0; background: var(--fo-surface); border: 1px solid var(--fo-line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.desk-players { flex: 0 1 auto; max-height: 52%; overflow-y: auto; overscroll-behavior: contain; padding: 0; background: transparent; border: 0; }
+.desk-players .fo-players { padding: 12px; }
+.desk-events, .desk-money { flex: 1 1 0; }
+.desk-actions { flex: none; max-height: 56%; overflow-y: auto; overscroll-behavior: contain; }
+.desk-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+.desk-title { font-size: 12px; font-weight: 750; letter-spacing: 0.1em; text-transform: uppercase; color: var(--fo-muted); margin: 2px 2px 0; }
+.desk-right .turn-head { flex: none; }
+.desk-events .tabs { position: static; }
+.desk-left .log { font-size: 13.5px; }
+
+/* tabs: phone sheet (Actions / Players / All events / My money / Chat) */
+.tab { flex: 1 1 auto; min-width: 0; padding: 0 6px; white-space: nowrap; }
+.tab[data-icon] { flex: 0 0 40px; padding: 0; }
+.tab .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fo-accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--fo-accent) 30%, transparent); }
+@media (max-width: 420px) { .tab { font-size: 13px; gap: 4px; padding: 0 4px; } .tabs { gap: 2px; } .tab .badge { min-width: 16px; height: 16px; font-size: 10px; padding: 0 4px; } }
+.tab:focus-visible { outline: 2px solid var(--fo-accent); outline-offset: 1px; }
+
+/* centre headline: bought / won / rent / tax / someone's card, for about two seconds */
+.headline { animation: fo-head-in 320ms cubic-bezier(0.23, 1, 0.32, 1); box-shadow: 0 0 0 1px color-mix(in oklab, var(--band) 45%, transparent), 0 14px 36px -14px rgba(0, 0, 0, 0.8); }
+.headline .landed-eyebrow { color: color-mix(in oklab, var(--band) 55%, #e8ebf2); }
+.headline[data-kind="card"] .landed-name { font-size: max(16px, calc(var(--cell) * 0.36)); }
+.headline[data-kind="card"] .landed-sub { font-size: max(12px, calc(var(--cell) * 0.2)); }
+.headline[data-kind="rent"] .landed-name, .headline[data-kind="buy"] .landed-name, .headline[data-kind="tax"] .landed-name { text-wrap: balance; }
+@keyframes fo-head-in { from { opacity: 0; transform: scale(0.94) translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* my money */
+.money-log { display: flex; flex-direction: column; gap: 8px; }
+.money-sum { display: flex; gap: 16px; font-size: 13px; color: var(--fo-muted); margin: 0 2px; }
+.money-sum b { margin-left: 4px; font-size: 15px; }
+.pos { color: #6fe3a1; } .neg { color: #ff8a8a; }
+.money-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.money-rows li { display: grid; grid-template-columns: 78px 1fr; gap: 10px; align-items: baseline; padding: 7px 10px; border-radius: 8px; background: color-mix(in oklab, var(--fo-raised) 55%, transparent); font-size: 13.5px; line-height: 1.35; }
+.money-amt { font-weight: 800; text-align: right; }
+.money-rows li[data-sign="in"] .money-amt { color: #6fe3a1; }
+.money-rows li[data-sign="out"] .money-amt { color: #ff8a8a; }
+.money-rows li[data-sign="card"] .money-amt { color: #ffcf8a; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+.money-text { color: #d4d9e5; }
+
+/* auto end turn */
+.autoend { position: relative; overflow: hidden; border-radius: 14px; padding: 14px 16px 16px; background: color-mix(in oklab, var(--fo-accent) 12%, var(--fo-raised)); border: 1px solid color-mix(in oklab, var(--fo-accent) 45%, transparent); display: grid; gap: 6px; }
+.autoend-title { font-size: 20px; font-weight: 800; margin: 0; }
+.autoend-sub { font-size: 13.5px; color: #cdd3e0; margin: 0; }
+.autoend-bar { position: absolute; left: 0; top: 0; height: 3px; width: 100%; background: var(--fo-accent); transform-origin: left; animation: fo-shrink linear forwards; }
+@keyframes fo-shrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.autoend-wait { justify-self: start; margin-top: 4px; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+@media (prefers-reduced-motion: reduce) { .headline, .autoend-bar { animation: none !important; } }
+
+/* the founder's own company square: its full logo tile and a quiet warm ring */
+.fo-sq[data-home] .fo-sq-inner { background: color-mix(in oklab, #ff7a3d 9%, var(--fo-sq)); box-shadow: inset 0 0 0 1.5px rgba(255, 138, 76, 0.7); }
+.fo-sq[data-home] .fo-sq-logo { background: #15110d; box-shadow: 0 0 0 1px rgba(255, 138, 76, 0.55); }
+.fo-sq[data-home] .fo-sq-logo img { width: 100%; height: 100%; }
+.fo-sq[data-home] .fo-sq-name { color: #ffd9c2; }
+.pane .tabs.sub { position: static; margin-bottom: 8px; }
+/* desk header: the latest line is already in "All events", so it is kept for screen readers only; deltas sit under the cash */
+.turn-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desk-right .turn-latest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; padding: 0; border: 0; }
+.desk-right .turn-money .fo-cash-delta { left: 0; top: calc(100% - 1px); font-size: 13px; }
+.desk-right .turn-head { padding-bottom: 18px; }
+.desk-left .fo-cash-delta { right: 0; top: 100%; font-size: 12.5px; }

@@ -1,5 +1,5 @@
 // WinnerScreen: the game is over. The winner, the final ranking with net worth (cash + mortgage value of
-// unmortgaged property + half the cost of offices, the engine's netWorth), and Play again / Leave.
+// unmortgaged property + half the cost of houses, the engine's netWorth), and Play again / Leave.
 //
 // Show it when: game.phase === 'over' (game.winner is the winner's id).
 //
