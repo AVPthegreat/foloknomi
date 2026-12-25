@@ -11,7 +11,7 @@ Nothing from v0.1 was renamed or removed.
 
 | Path | What |
 | --- | --- |
-| `/` | The frontend. Picked at start: `STATIC_DIR` env, else `client/dist/`, else `dist/`, else `lite/`. Unknown paths without an extension fall back to `index.html` (SPA). |
+| `/` | The frontend, picked once at server start: `STATIC_DIR` env if set; else `client/dist/` **only if** both `client/dist/index.html` and the marker file `client/dist/.folonomy-ready` exist (write the marker as the LAST step of a passing build, so a half-built client is never served); else `lite/`. Unknown paths without an extension fall back to `index.html` (SPA). |
 | `/lite/` | **v0.2** The plain fallback client, always available. |
 | `/api/theme` | **v0.2** The theme as JSON (same object as `shared/theme.js` default export). |
 | `/shared/theme.js`, `/shared/engine.js` | ES modules (theme data and pure rule helpers), importable by the browser. A Vite client can also import them from `../shared/` at build time. |
