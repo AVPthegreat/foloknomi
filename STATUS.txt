@@ -1,0 +1,5 @@
+FIRST PLAYABLE (v0.1, plain UI) - server entry: server/index.js (node server/index.js, port 8787, HOST/PORT env)
+Open: http://<host>:8787/  -> type a name -> Create a room -> friends open the same address, type name + the 4-letter code -> host presses Start.
+Docker (read-only is fine, writes nothing to disk): docker run --rm -p 127.0.0.1:8787:8787 -v /home/faurus/dev/folonomy:/app:ro -w /app --read-only --tmpfs /tmp node:22-alpine node server/index.js
+Works now: rooms + join by code, reconnect after refresh, spectators, chat, log, roll/move, doubles, buy, auctions, rent (sets/houses/hotels/clouds/infra), build/sell evenly, mortgage, cards, Notice Period (lock-up), tax, debts, bankruptcy, win, trades (basic), house rules.
+Restart needed for newer versions: will be noted below with a time.

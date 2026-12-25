@@ -1,0 +1,21 @@
+{
+  "name": "folonomy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Folonomy: a private online property-trading board game for friends.",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "6.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}
