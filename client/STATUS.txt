@@ -24,3 +24,4 @@ v5 IN PROGRESS (19:05 UTC). SERVER CHANGES THE CLIENT NEEDS (for the builder):
    GET /api/leaderboard -> { rows: [{ user, games, wins, winRate, bestNetWorth }] }
    user = { id, name, picture? }. The WebSocket reconnects after sign-in/out so the server can read the cookie on upgrade.
 CLIENT READY v5 19:30 UTC: serve client/dist (routes /, /r/:code, /u/:id, /leaderboard, /rules need index.html fallback: server v0.2.2+ has it; accounts per PROTOCOL.md v0.3.0)
+   (v5 note: the API shape above was a guess; the client now follows PROTOCOL.md 'Accounts (v0.3.0)' exactly: /api/me, /api/auth/config, /api/auth/google, /api/auth/logout, /api/profile/:id, /api/leaderboard {wins,winRate,bestNetWorth}. The v0.3.0 CSP already allows GIS.)
