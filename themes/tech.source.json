@@ -6,7 +6,7 @@
   "currency": "₹",
   "amount_unit": "K",
   "amount_note": "Every amount is a plain integer in thousands of rupees; show 1500 as ₹1500K.",
-  "disclaimer": "An original game. Company names are used only as square labels for fun; no logos, no affiliation and no endorsement.",
+  "disclaimer": "An original game. Company names and logos belong to their owners and are used only as square labels, for fun; no affiliation or endorsement.",
   "economy": {
     "starting_cash": 1500,
     "salary": 200,
@@ -539,7 +539,7 @@
     {
       "index": 31,
       "type": "street",
-      "name": "Meta",
+      "name": "Google",
       "set": "global_tech",
       "colour": "#22A55B",
       "price": 300,
@@ -619,7 +619,7 @@
     {
       "index": 37,
       "type": "street",
-      "name": "Google",
+      "name": "Apple",
       "set": "trillion_club",
       "colour": "#1F5FB8",
       "price": 350,
@@ -644,7 +644,7 @@
     {
       "index": 39,
       "type": "street",
-      "name": "Apple",
+      "name": "Faurus",
       "set": "trillion_club",
       "colour": "#1F5FB8",
       "price": 400,
@@ -804,8 +804,8 @@
         },
         {
           "id": "A14",
-          "title": "Keynote Invite",
-          "text": "You got a front-row seat at the big product launch. Advance to Apple.",
+          "title": "Demo Day at Faurus",
+          "text": "Faurus invited you to demo your side project to its engineers. Advance to Faurus.",
           "action": {
             "type": "move_to",
             "value": 39

@@ -5,7 +5,7 @@ const THEME = {
   "id": "tech",
   "title": "Folonomy: Tech Edition",
   "tagline": "From garage startup to trillion-dollar club.",
-  "disclaimer": "An original game. Company names are used only as square labels for fun; no logos, no affiliation and no endorsement.",
+  "disclaimer": "An original game. Company names and logos belong to their owners and are used only as square labels, for fun; no affiliation or endorsement.",
   "currency": "₹",
   "salary": 200,
   "jailFine": 50,
@@ -389,7 +389,7 @@ const THEME = {
     },
     {
       "type": "property",
-      "name": "Meta",
+      "name": "Google",
       "group": "global_tech",
       "price": 300,
       "rent": [
@@ -449,7 +449,7 @@ const THEME = {
     },
     {
       "type": "property",
-      "name": "Google",
+      "name": "Apple",
       "group": "trillion_club",
       "price": 350,
       "rent": [
@@ -470,7 +470,7 @@ const THEME = {
     },
     {
       "type": "property",
-      "name": "Apple",
+      "name": "Faurus",
       "group": "trillion_club",
       "price": 400,
       "rent": [
@@ -564,8 +564,8 @@ const THEME = {
         "to": 5
       },
       {
-        "title": "Keynote Invite",
-        "text": "You got a front-row seat at the big product launch. Advance to Apple.",
+        "title": "Demo Day at Faurus",
+        "text": "Faurus invited you to demo your side project to its engineers. Advance to Faurus.",
         "kind": "move",
         "to": 39
       },

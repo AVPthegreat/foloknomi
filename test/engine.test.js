@@ -51,6 +51,17 @@ describe('theme sanity', () => {
     expect(THEME.squares[10].type).toBe('jail');
     expect(THEME.squares[30].type).toBe('gotojail');
   });
+  it('Faurus is the dearest company; Apple and Google moved down; Meta is off the board', () => {
+    expect(THEME.squares[39]).toMatchObject({ name: 'Faurus', price: 400, house: 200, rent: [50, 200, 600, 1400, 1700, 2000] });
+    expect(THEME.squares[37]).toMatchObject({ name: 'Apple', price: 350, rent: [35, 175, 500, 1100, 1300, 1500] });
+    expect(THEME.squares[31]).toMatchObject({ name: 'Google', price: 300, rent: [26, 130, 390, 900, 1100, 1275] });
+    expect(THEME.squares.some((sq) => sq.name === 'Meta')).toBe(false);
+    const toTop = THEME.cards.pivot.find((c) => c.kind === 'move' && c.to === 39);
+    expect(toTop.text).toMatch(/Faurus/);
+    expect(JSON.stringify(THEME.cards)).not.toMatch(/Advance to Apple/);
+    expect(THEME.disclaimer).toMatch(/belong to their owners/);
+    expect(THEME.disclaimer).toMatch(/no affiliation or endorsement/);
+  });
   it('never uses the forbidden classic names', () => {
     const text = JSON.stringify(THEME).toLowerCase();
     for (const w of ['monopoly', 'boardwalk', 'park place', 'community chest', 'go to jail', 'mr. monopoly', 'free parking',
