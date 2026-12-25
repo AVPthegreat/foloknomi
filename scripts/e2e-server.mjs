@@ -20,7 +20,12 @@ function startServer() {
     env: { ...process.env, PORT: String(PORT), STATE_DIR, BOT_MIN_MS: '50', BOT_MAX_MS: '80' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  return new Promise((res) => srv.stdout.on('data', (d) => { if (String(d).includes('listening')) res(String(d)); }));
+  let errText = '';
+  srv.stderr.on('data', (d) => { errText += d; });
+  return new Promise((res, rej) => {
+    srv.stdout.on('data', (d) => { if (String(d).includes('listening')) res(String(d)); });
+    srv.on('exit', (code) => rej(new Error(`server exited (${code}): ${errText.split('\n')[0] || 'no output'}`)));
+  });
 }
 function client(name) {
   return new Promise((res) => {
