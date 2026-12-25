@@ -6,6 +6,7 @@ import http from 'node:http';
 import WebSocket from 'ws';
 import THEME from '../shared/theme.js';
 import { createGame } from '../shared/engine.js';
+import { botAction } from '../shared/bot.js';
 
 const PORT = Number(process.env.PORT || 8788);
 const STATE_DIR = fs.mkdtempSync('/tmp/folonomy-qa-state-');
@@ -36,7 +37,7 @@ function startServer() {
     cwd: new URL('..', import.meta.url).pathname,
     env: {
       ...process.env, PORT: String(PORT), STATE_DIR, LOBBY_IDLE_MS: '1500', SWEEP_MS: '250', DEBT_SECONDS: '1',
-      STANDIN_AFTER_MS: '900', HOST_GRACE_MS: '400', BOT_MIN_MS: '40', BOT_MAX_MS: '60',
+      STANDIN_AFTER_MS: '900', HOST_GRACE_MS: '400', BOT_MIN_MS: '40', BOT_MAX_MS: '60', AUTO_END_MS: '800', HOLD_MS: '1500',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -155,18 +156,18 @@ try {
   // F5: after a double, the turn clock restarts
   const p1 = await client(); send(p1, { t: 'create', name: 'Uma' }); await until(() => p1.code);
   const p2 = await client(); send(p2, { t: 'join', name: 'Vic', code: p1.code }); await until(() => p2.code);
-  send(p1, { t: 'settings', settings: { turnTimer: 60, auctions: false } });
+  send(p1, { t: 'settings', settings: { turnTimer: 60, auctions: false, autoEndTurn: false } });
   await sleep(150);
   send(p1, { t: 'start' }); await until(() => p1.room.game);
   let sawDouble = false; let clockRestarted = false;
-  for (let k = 0; k < 120 && !sawDouble; k++) {
+  for (let k = 0; k < 240 && !sawDouble; k++) {
     const g = p1.room.game;
     if (g.phase === 'over') break;
     const cur = g.players[g.turn].id === p1.you ? p1 : p2;
     const seq = g.seq;
     let a;
-    if (g.debts.length) a = { type: 'bankrupt' };
-    else if (g.phase === 'roll') a = g.players[g.turn].inJail ? { type: 'payFine' } : { type: 'roll' };
+    if (g.debts.length) a = botAction(g, THEME, g.debts[0].from) || { type: 'bankrupt' }; // raise money first (F8)
+    else if (g.phase === 'roll') a = g.players[g.turn].inJail && g.players[g.turn].cash >= THEME.jailFine ? { type: 'payFine' } : { type: 'roll' };
     else if (g.phase === 'buy') a = { type: 'decline' };
     else a = { type: 'endTurn' };
     const deadline = p1.room.turnDeadline;
@@ -174,13 +175,74 @@ try {
     await until(() => p1.room.game.seq !== seq, 2000);
     await sleep(20);
     const n = p1.room.game;
+    if (n.phase === 'end' && p1.room.autoEndAt) checks.autoEndOffRespected = false;
     if (a.type === 'roll' && n.turn === g.turn && n.phase === 'roll' && !n.debts.length && n.dice && n.dice[0] === n.dice[1]) {
       sawDouble = true;
       clockRestarted = p1.room.turnDeadline > deadline;
     }
     if (cur.errors.length) cur.errors.length = 0;
   }
-  checks.F5_clockAfterDouble = sawDouble ? clockRestarted : 'no double rolled in 120 tries';
+  checks.F5_clockAfterDouble = sawDouble ? clockRestarted : 'no double rolled in 240 tries';
+  if (checks.autoEndOffRespected === undefined) checks.autoEndOffRespected = true;
+
+  // Auto end turn (default on): grace 0.8 s here, Wait adds 1.5 s (twice max), one reset on build/mortgage/trade.
+  const U = { 'cf-connecting-ip': '192.0.2.50' }; // its own address: the room cap (3 per address) is tested above
+  const u1 = await client(U); send(u1, { t: 'create', name: 'Ada' }); await until(() => u1.code);
+  const u2 = await client(U); send(u2, { t: 'join', name: 'Raj', code: u1.code }); await until(() => u2.code);
+  send(u1, { t: 'settings', settings: { auctions: false } });
+  await sleep(100);
+  send(u1, { t: 'start' }); await until(() => u1.room.game);
+  const who = (g, id) => (u1.you === id ? u1 : u2);
+  let autoEnded = false; let holdOk = null; let resetOk = null; let lastAction = null;
+  const tA = Date.now();
+  while (Date.now() - tA < 40000 && !(autoEnded && holdOk !== null && resetOk !== null)) {
+    const g = u1.room.game;
+    if (g.phase === 'over') break;
+    const curId = g.players[g.turn].id; const cur = who(g, curId);
+    if (g.debts.length) { const d = who(g, g.debts[0].from); send(d, { t: 'act', action: botAction(g, THEME, g.debts[0].from) || { type: 'bankrupt' } }); await sleep(150); continue; }
+    if (g.phase === 'roll') {
+      lastAction = g.players[g.turn].inJail && g.players[g.turn].cash >= THEME.jailFine ? 'payFine' : 'roll';
+      const seq = g.seq; send(cur, { t: 'act', action: { type: lastAction } }); await until(() => u1.room.game.seq !== seq, 2000); continue;
+    }
+    if (g.phase === 'buy') {
+      const sq = THEME.squares[g.pendingBuy]; const me = g.players[g.turn];
+      lastAction = me.cash >= sq.price ? 'buy' : 'decline';
+      const seq = g.seq; send(cur, { t: 'act', action: { type: lastAction } }); await until(() => u1.room.game.seq !== seq, 2000); continue;
+    }
+    if (g.phase === 'end') {
+      await until(() => u1.room.autoEndAt, 1000);
+      const turnBefore = g.turnNo; const at0 = u1.room.autoEndAt;
+      if (holdOk === null) {
+        send(cur, { t: 'holdTurn' }); await until(() => u1.room.autoEndAt !== at0, 1000);
+        const at1 = u1.room.autoEndAt;
+        send(cur, { t: 'holdTurn' }); await until(() => u1.room.autoEndAt !== at1, 1000);
+        const errsBefore = cur.errors.length;
+        send(cur, { t: 'holdTurn' }); await until(() => cur.errors.length > errsBefore, 1000);
+        holdOk = at1 - at0 >= 1300 && u1.room.autoEndAt - at1 >= 1300 && /only wait twice/.test(cur.errors.at(-1) || '');
+      } else if (resetOk === null && lastAction === 'buy') {
+        const sqI = Number(Object.keys(g.props).find((i) => g.props[i].owner === curId && !g.props[i].mortgaged && !g.props[i].houses));
+        if (Number.isFinite(sqI)) {
+          await sleep(300);
+          const before = u1.room.autoEndAt;
+          send(cur, { t: 'act', action: { type: 'mortgage', square: sqI } });
+          await until(() => u1.room.autoEndAt !== before, 1000);
+          const afterFirst = u1.room.autoEndAt;
+          send(cur, { t: 'act', action: { type: 'unmortgage', square: sqI } });
+          await sleep(250);
+          resetOk = afterFirst > before && u1.room.autoEndAt === afterFirst;
+        }
+      }
+      // never send endTurn here: the server must end it
+      await until(() => u1.room.game.turnNo !== turnBefore || u1.room.game.phase !== 'end', 6000);
+      if (u1.room.game.turnNo !== turnBefore) autoEnded = true;
+      lastAction = null;
+      continue;
+    }
+    await sleep(50);
+  }
+  checks.autoEndTurn = autoEnded;
+  checks.autoEndHold = holdOk === true;
+  checks.autoEndResetOnce = resetOk === null ? 'no purchase happened' : resetOk;
 
   checks.serverStillUp = (await get('/healthz')).code === 200;
 } catch (e) {

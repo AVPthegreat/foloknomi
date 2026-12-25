@@ -35,6 +35,9 @@ const SOCKETS_PER_IP = Number(process.env.SOCKETS_PER_IP || 40);
 const LOBBY_IDLE_MS = Number(process.env.LOBBY_IDLE_MS || 10 * 60 * 1000); // empty lobbies go after 10 min
 const DEBT_SECONDS = Number(process.env.DEBT_SECONDS || 90); // then the server settles the debt itself
 const STANDIN_AFTER_MS = Number(process.env.STANDIN_AFTER_MS || 45000); // a computer covers a player offline this long
+const AUTO_END_MS = Number(process.env.AUTO_END_MS || 3000); // grace before an automatic end of turn
+const HOLD_MS = Number(process.env.HOLD_MS || 10000); // 'Wait' adds this much, at most twice
+const MANAGE_ACTIONS = new Set(['build', 'sell', 'mortgage', 'unmortgage', 'proposeTrade', 'cancelTrade', 'acceptTrade', 'declineTrade']);
 
 // A timer callback must never take the process down (F19).
 const safe = (label, fn) => (...args) => {
@@ -263,6 +266,7 @@ function snapshot(room) {
     turnDeadline: room.turnDeadline,
     auctionDeadline: room.auctionDeadline,
     debtDeadline: room.debtDeadline || null,
+    autoEndAt: room.autoEndAt || null,
     serverNow: Date.now(),
   };
 }
@@ -277,10 +281,26 @@ function broadcast(room) {
   room.lastFx = [];
 }
 
+function armAutoEnd(room, ms) {
+  clearTimeout(room.autoEndTimer);
+  room.autoEndAt = Date.now() + ms;
+  room.autoEndTimer = setTimeout(safe('auto end turn', () => {
+    room.autoEndTimer = null;
+    room.autoEndAt = null;
+    const g = room.game;
+    if (!g || g.phase !== 'end' || g.debts.length) return;
+    const r = act(g, g.players[g.turn].id, { type: 'endTurn' }, THEME, rng);
+    if (!r.error) commit(room, r.state);
+  }), ms);
+}
+
 function schedule(room) {
   clearTimeout(room.turnTimer);
   clearTimeout(room.auctionTimer);
   clearTimeout(room.debtTimer);
+  clearTimeout(room.autoEndTimer);
+  room.autoEndTimer = null;
+  room.autoEndAt = null;
   room.turnTimer = null;
   room.turnDeadline = null;
   room.auctionTimer = null;
@@ -306,6 +326,15 @@ function schedule(room) {
   if (secs > 0) {
     room.turnDeadline = Date.now() + secs * 1000;
     room.turnTimer = setTimeout(safe('turn clock', () => runSystem(room, { type: 'timeout' })), secs * 1000);
+  }
+  // Auto end turn: the landing is resolved (phase 'end' means no double to roll again and nothing to buy),
+  // so a human's turn ends by itself after a short grace. Computers end their own turns.
+  if (g.phase === 'end' && g.settings.autoEndTurn !== false) {
+    const cur = room.members.find((x) => x.id === g.players[g.turn].id);
+    if (cur && !cur.bot) {
+      room.autoEnd = { resets: 0, holds: 0 };
+      armAutoEnd(room, AUTO_END_MS);
+    }
   }
 }
 
@@ -581,7 +610,26 @@ function handle(ws, msg) {
     if (m.role !== 'player') return err(ws, 'Spectators can only watch.');
     const r = act(room.game, m.id, msg.action, THEME, rng);
     if (r.error) return err(ws, r.error);
-    return commit(room, r.state);
+    const type = msg.action && msg.action.type;
+    const g0 = room.game;
+    const isCurrent = g0.players[g0.turn].id === m.id;
+    commit(room, r.state);
+    // Building, mortgaging or trading during the grace gives one fresh grace period.
+    if (room.autoEndTimer && isCurrent && MANAGE_ACTIONS.has(type) && room.autoEnd && room.autoEnd.resets < 1) {
+      room.autoEnd.resets += 1;
+      armAutoEnd(room, AUTO_END_MS);
+      broadcast(room);
+    }
+    return undefined;
+  }
+  if (t === 'holdTurn') {
+    const g = room.game;
+    if (!g || g.phase !== 'end' || !room.autoEndTimer) return err(ws, 'Your turn is not about to end.');
+    if (g.players[g.turn].id !== m.id) return err(ws, 'It is not your turn.');
+    if (room.autoEnd.holds >= 2) return err(ws, 'You can only wait twice. End your turn when you are ready.');
+    room.autoEnd.holds += 1;
+    armAutoEnd(room, Math.max(0, room.autoEndAt - Date.now()) + HOLD_MS);
+    return broadcast(room);
   }
   return err(ws, 'Unknown message.');
 }
@@ -596,7 +644,7 @@ function clientIp(req) {
 }
 function deleteRoom(room) {
   clearTimeout(room.turnTimer); clearTimeout(room.auctionTimer); clearTimeout(room.botTimer);
-  clearTimeout(room.debtTimer); clearTimeout(room.hostTimer);
+  clearTimeout(room.debtTimer); clearTimeout(room.hostTimer); clearTimeout(room.autoEndTimer);
   rooms.delete(room.code);
 }
 const socketsByIp = new Map();

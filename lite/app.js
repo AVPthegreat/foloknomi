@@ -93,7 +93,8 @@ function lobby() {
       <label>Starting cash
         <select data-set="startingCash" ${isHost ? '' : 'disabled'}>${[1000, 1500, 2000, 2500, 3000].map((v) => `<option value="${v}" ${s.startingCash === v ? 'selected' : ''}>${money(v)}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" data-set="auctions" ${s.auctions ? 'checked' : ''} ${isHost ? '' : 'disabled'}> Auctions when a buyer passes</label>
-      <label class="check"><input type="checkbox" data-set="jackpot" ${s.jackpot ? 'checked' : ''} ${isHost ? '' : 'disabled'}> Chai Break jackpot (taxes and fees go to the pot)</label>
+      <label class="check"><input type="checkbox" data-set="jackpot" ${s.jackpot ? 'checked' : ''} ${isHost ? '' : 'disabled'}> ${esc(THEME.squares[20].name)} jackpot (taxes and fees go to the pot)</label>
+      <label class="check"><input type="checkbox" data-set="autoEndTurn" ${s.autoEndTurn !== false ? 'checked' : ''} ${isHost ? '' : 'disabled'}> End turns automatically (3 seconds after the move is done)</label>
       <label>Turn timer
         <select data-set="turnTimer" ${isHost ? '' : 'disabled'}>${[0, 30, 60, 90, 120].map((v) => `<option value="${v}" ${s.turnTimer === v ? 'selected' : ''}>${v ? `${v} seconds` : 'Off'}</option>`).join('')}</select></label>
     </div>
@@ -210,6 +211,10 @@ function actionBar(g, me, myTurn, debtor) {
       btns.push(`<button data-act="decline">${g.settings.auctions ? 'Auction it' : 'Pass'}</button>`);
     } else if (g.phase === 'end') {
       btns.push('<button class="primary big" data-act="endTurn">End turn</button>');
+      if (room.autoEndAt) {
+        note = `Your turn ends by itself in <span class="timer" data-deadline="${room.autoEndAt - room.serverNow + Date.now()}"></span>. Build, mortgage or trade now, or wait.`;
+        btns.push('<button data-hold>Wait</button>');
+      }
     }
   } else {
     note = `Waiting for ${esc(g.players[g.turn].name)}.`;
@@ -380,6 +385,7 @@ document.addEventListener('click', (e) => {
   else if (b.dataset.kick) send({ t: 'kick', id: b.dataset.kick });
   else if (b.dataset.addbot !== undefined) send({ t: 'addBot' });
   else if (b.dataset.takeover) send({ t: 'takeOver', id: b.dataset.takeover });
+  else if (b.dataset.hold !== undefined) send({ t: 'holdTurn' });
   else if (b.dataset.removeplayer) { if (confirm('Remove this player from the game? Their properties go back to the bank.')) send({ t: 'removePlayer', id: b.dataset.removeplayer }); }
   else if (b.dataset.reseat) send({ t: 'reseat', player: b.dataset.reseat, spectator: b.dataset.watcher });
   else if (b.dataset.removebot) send({ t: 'removeBot', id: b.dataset.removebot });

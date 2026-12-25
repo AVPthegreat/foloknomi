@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS = {
   jackpot: false, // tax and fees go to the Chai Break pot; landing there collects it
   auctions: true, // a declined property goes to auction
   turnTimer: 90, // seconds, 0 = off (the server enforces it). On by default so one absent player cannot freeze a game.
+  autoEndTurn: true, // the server ends a human's turn a few seconds after their landing is fully resolved
 };
 
 export function cleanSettings(input = {}, base = DEFAULT_SETTINGS) {
@@ -24,6 +25,7 @@ export function cleanSettings(input = {}, base = DEFAULT_SETTINGS) {
   }
   if (input.jackpot !== undefined) s.jackpot = !!input.jackpot;
   if (input.auctions !== undefined) s.auctions = !!input.auctions;
+  if (input.autoEndTurn !== undefined) s.autoEndTurn = !!input.autoEndTurn;
   if (input.turnTimer !== undefined) {
     const v = Math.round(Number(input.turnTimer));
     if (Number.isFinite(v)) s.turnTimer = v <= 0 ? 0 : Math.min(300, Math.max(15, v));
