@@ -5,7 +5,7 @@ import { BuddyPicker } from '../ui/Buddy.jsx';
 import { pickAvatar } from '../net.js';
 import { play } from '../sound.js';
 import { ModeButton } from '../bits.jsx';
-import { HOUSE_RULES, FAIR_RULES, ROOM_SWITCHES } from '../../../shared/engine.js';
+import { HOUSE_RULES, FAIR_RULES, ROOM_SWITCHES, MONEY_RULES } from '../../../shared/engine.js';
 import { Avatar, Logo, Spinner, PLAYER_COLORS, makeMoney } from './parts.jsx';
 import {
   msg, isComputer, seatedPlayers, MAX_PLAYERS, DEFAULT_SETTINGS, CASH_OPTIONS, TIMER_OPTIONS,
@@ -352,6 +352,16 @@ export default function WaitingRoom({
                   <Switch
                     key={r.key} id={`${uid}-${r.key}`} icon="coins" label={r.title} desc={r.text}
                     checked={s[r.key] !== false} onChange={(v) => setSetting(r.key, v)} disabled={!isHost || !connected}
+                  />
+                ))}
+              </details>
+              <details className="more">
+                <summary>Loans and bank ({MONEY_RULES.filter((r) => (s[r.key] === undefined ? r.on : s[r.key] !== false)).length} of {MONEY_RULES.length} on)</summary>
+                <p className="fo-lb-help">The VC loan's limit and interest-only rounds, loans between players, and a bank with limited money.</p>
+                {MONEY_RULES.map((r) => (
+                  <Switch
+                    key={r.key} id={`${uid}-${r.key}`} icon="coins" label={r.title} desc={r.text}
+                    checked={s[r.key] === undefined ? r.on : s[r.key] !== false} onChange={(v) => setSetting(r.key, v)} disabled={!isHost || !connected}
                   />
                 ))}
               </details>

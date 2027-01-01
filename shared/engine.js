@@ -392,7 +392,6 @@ export function migrateGame(state, theme) {
   const s = state;
   if (!s || typeof s !== 'object') return s;
   s.settings = s.settings && typeof s.settings === 'object' ? s.settings : {};
-  for (const k of ALL_RULE_KEYS) if (s.settings[k] === undefined) s.settings[k] = RULE_DEFAULT[k];
   // v0.4.5: a restored game keeps an unlimited bank and no player loans unless it was started with them
   if (s.settings.playerLoans === undefined) s.settings.playerLoans = false;
   if (s.settings.limitedBank === undefined) s.settings.limitedBank = false;

@@ -5,7 +5,7 @@ import { Modal } from '../bits.jsx';
 import { Icon } from '../ui/icons.jsx';
 import { act } from '../net.js';
 import { THEME, money } from '../theme.js';
-import { HOUSE_RULES, FAIR_RULES, LOAN_OPTIONS, LOAN_MAX, loanRepayOf, loanMinOf, loanLeft, loanPrincipal, loanProblem } from '../../../shared/engine.js';
+import { HOUSE_RULES, FAIR_RULES, MONEY_RULES, LOAN_OPTIONS, LOAN_MAX, loanRepayOf, loanMinOf, loanLeft, loanPrincipal, loanProblem, vcCapOf, vcInterestOf, VC_IO_MAX } from '../../../shared/engine.js';
 import { allRules } from './squareInfo.js';
 import { RuleCard, RuleText } from './Sheets.jsx';
 import { handoverCard, rulesTextSections } from './fairData.js';
@@ -58,6 +58,7 @@ export function RulesBody({ g }) {
   const squares = allRules(g).filter((r) => SQUARE_IDS.has(r.id));
   const startup = HOUSE_RULES.map((r) => ({ ...r, on: true })).map((r) => ({ ...r, isOn: isOn(g, r) }));
   const fair = FAIR_RULES.map((r) => ({ ...r, isOn: isOn(g, r) }));
+  const moneyRules = MONEY_RULES.map((r) => ({ ...r, isOn: g?.settings?.[r.key] === undefined ? r.on : g.settings[r.key] !== false }));
   const tables = ['pivot', 'funding'].filter((d) => THEME.rollTables?.[d]).map((d) => ({ id: d, name: THEME.decks[d].name, rows: THEME.rollTables[d] }));
   const st = g?.settings || {};
   const room = [
@@ -76,7 +77,8 @@ export function RulesBody({ g }) {
   const tb = tables.map((t) => ({ ...t, rows: t.rows.filter((r) => hit(t.name, String(r.roll), r.title, r.text)) })).filter((t) => t.rows.length);
   const su = startup.filter((r) => hit(r.title, r.text, r.isOn ? 'on' : 'off'));
   const fp = fair.filter((r) => hit(r.title, r.text, r.isOn ? 'on' : 'off', 'fair play catch-up'));
-  const none = !basics.length && !sq.length && !tb.length && !su.length && !fp.length;
+  const mr = moneyRules.filter((r) => hit(r.title, r.text, r.isOn ? 'on' : 'off', 'loans bank'));
+  const none = !basics.length && !sq.length && !tb.length && !su.length && !fp.length && !mr.length;
 
   return (
     <div className="rules-all">
@@ -95,6 +97,12 @@ export function RulesBody({ g }) {
         <details className="more rules-sec" open={open ?? true} key={`fp-${k}`}>
           <summary>Fair play ({fair.filter((r) => r.isOn).length} of {fair.length} on)</summary>
           <ul className="rules-list">{fp.map((r) => <RuleRow key={r.key} r={r} />)}</ul>
+        </details>
+      ) : null}
+      {mr.length ? (
+        <details className="more rules-sec" open={open ?? true} key={`mr-${k}`}>
+          <summary>Loans and bank ({moneyRules.filter((r) => r.isOn).length} of {moneyRules.length} on)</summary>
+          <ul className="rules-list">{mr.map((r) => <RuleRow key={r.key} r={r} />)}</ul>
         </details>
       ) : null}
       {su.length ? (
@@ -177,17 +185,30 @@ export function LoanDialog({ g, you, onClose }) {
   const [amt, setAmt] = useState(String(maxPay || ''));
   if (!me) return null;
   const n = Math.floor(Number(amt));
+  const cap = vcCapOf(g, THEME, you);
   const payWhy = auction ? 'Wait for the auction.' : owes ? 'Pay what you owe first.' : !(n > 0) ? 'Type an amount.' : n > me.cash ? 'Not enough cash.' : null;
   return (
     <Modal open onClose={onClose} title="VC loan" footer={<button type="button" className="btn" onClick={onClose}>Close</button>}>
       <div className="loan-dlg">
         {left > 0 ? (
-          <p className="loan-line"><span><b>Open:</b> <b className="fo-num">{money(left)}</b> to repay, at least <b className="fo-num">{money(me.loan.instalment)}</b> at each {THEME.squares[0].name}. Borrowed now: <span className="fo-num">{money(loanPrincipal(me))}</span> of {money(LOAN_MAX)}.</span></p>
+          <p className="loan-line"><span><b>Open:</b> <b className="fo-num">{money(left)}</b> to repay, at least <b className="fo-num">{money(me.loan.instalment)}</b> at each {THEME.squares[0].name}. Borrowed now: <span className="fo-num">{money(loanPrincipal(me))}</span> of {money(cap)}.</span></p>
         ) : <p className="muted">Borrow from the bank and pay back 120%. At each {THEME.squares[0].name} at least 25% of the total is due; repay more any time, no penalty.</p>}
+        {g.settings?.vcCap !== false ? <p className="small">Your limit now: <b className="fo-num">{money(cap)}</b> (30% of your net worth{cap === 5000 ? ', the 5,000 floor' : ''}; at most {money(LOAN_MAX)}).</p> : null}
+        {left > 0 && g.settings?.interestOnly !== false ? (
+          <div className="loan-io">
+            <label className="small">
+              <input type="checkbox" checked={!!me.loan.io} disabled={!me.loan.io && (me.loan.ioRun || 0) >= VC_IO_MAX}
+                onChange={(e) => act({ type: 'loanInterestOnly', on: e.target.checked })} />
+              {' '}At my next {THEME.squares[0].name}, pay only the interest: <b className="fo-num">{money(vcInterestOf(me))}</b> instead of <b className="fo-num">{money(Math.min(left, me.loan.instalment))}</b> (what I owe stays {money(left)})
+            </label>
+            {(me.loan.ioRun || 0) >= VC_IO_MAX ? <p className="small muted">You paid only the interest {VC_IO_MAX} rounds in a row: the minimum is due this round.</p>
+              : me.loan.ioRun ? <p className="small muted">{me.loan.ioRun} interest-only round so far ({VC_IO_MAX} in a row at most).</p> : null}
+          </div>
+        ) : null}
         {g.settings?.vcLoan !== false ? (
           <div className="loan-opts">
             {LOAN_OPTIONS.map((x) => {
-              const why = auction ? 'Wait for the auction.' : loanProblem(g, you, x);
+              const why = auction ? 'Wait for the auction.' : loanProblem(g, you, x, THEME);
               return (
                 <button key={x} type="button" className="btn" aria-disabled={why ? 'true' : undefined} title={why || undefined}
                   onClick={() => { if (!why) act({ type: 'takeLoan', amount: x }); }}>

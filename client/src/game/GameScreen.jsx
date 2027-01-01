@@ -20,6 +20,7 @@ import { SquareSheet, EndVoteSheet, PausedBanner } from './Sheets.jsx';
 import { HandoverDialog, handoverCard, boycottBadges, RulesSheet, RulesFab, LoanDialog } from './FairPlay.jsx';
 import { pausedOf, pauseRequestOf, whoIsBack, endVoteOf } from './protocol.js';
 import { TestBadge, TestDicePicker } from './TestMode.jsx';
+import { BankChip, BankSheet, LoansPanel, loansBadge } from './Loans.jsx';
 import { toast } from '../net.js';
 import { boardView, panelPlayers, standings, mustAct as mustActOf } from './logic.js';
 
@@ -126,7 +127,16 @@ export default function GameScreen({ room, you, skew }) {
   const hoKey = ho ? `folonomy:handover:${room.code}:${ho.seq}` : null;
   const showHandover = !!ho && !over && !playing && hidden.handover !== ho.seq && !dialog && !showDebt && !showAuction && !showVote && selected == null
     && (g.turnNo || 0) - (ho.turnNo || 0) <= 3 && !seenHandover(hoKey) && !!handoverCard(g, you);
-  const header = <TurnHeader g={seen} room={room} you={you} skew={skew} mood={players.find((p) => p.id === you)?.mood} onMenu={() => setDialog('menu')} />;
+  const header = (
+    <>
+      <TurnHeader g={seen} room={room} you={you} skew={skew} mood={players.find((p) => p.id === you)?.mood} onMenu={() => setDialog('menu')} />
+      <BankChip g={g} onOpen={() => setDialog('bank')} />
+    </>
+  );
+  const loanWaiting = me && !me.bankrupt ? loansBadge(g, you) : 0;
+  const loanBadge = loanWaiting > 0 ? <span className="badge" aria-label={`${loanWaiting} loan items waiting on you`}>{loanWaiting > 9 ? '9+' : loanWaiting}</span> : null;
+  const showLoans = !over && (g.settings?.playerLoans || (g.loans || []).length > 0);
+  const loans = <LoansPanel g={g} room={room} you={you} skew={skew} onOpen={onOpen} />;
   const actions = (
     <>
       {pauseReq ? <PauseRequestLine req={pauseReq} /> : null}
@@ -182,6 +192,7 @@ export default function GameScreen({ room, you, skew }) {
         <aside className="desk-col desk-right" aria-label="You, your actions and your tickets">
           {header}
           <section className="desk-card desk-actions" ref={sideRef}>{actions}</section>
+          {showLoans ? <Fold title="Loans" className="fold-loans" badge={loanBadge} {...fold('loans', true)}>{loans}</Fold> : null}
           {me && !me.bankrupt && owned ? <Fold title="My tickets" side={owned || null} {...fold('tickets', true)}>{tickets}</Fold> : null}
         </aside>
       </>
@@ -190,7 +201,8 @@ export default function GameScreen({ room, you, skew }) {
     const items = [
       ['actions', 'Actions', must && tab !== 'actions' ? <span className="dot" role="img" aria-label="your move" /> : null],
       ['players', 'Players', null],
-      ['tickets', 'My tickets', null],
+      ['tickets', typeof window !== 'undefined' && window.innerWidth < 380 && showLoans ? 'Tickets' : 'My tickets', null],
+      ...(showLoans ? [['loans', 'Loans', loanBadge]] : []),
       ['history', 'History', badge],
     ];
     body = (
@@ -210,6 +222,7 @@ export default function GameScreen({ room, you, skew }) {
               {tab === 'actions' && actions}
               {tab === 'players' && playerList}
               {tab === 'tickets' && tickets}
+              {tab === 'loans' && loans}
               {tab === 'history' && histories}
             </div>
           </div>
@@ -241,6 +254,7 @@ export default function GameScreen({ room, you, skew }) {
       {showHandover && <HandoverDialog g={g} you={you} onClose={() => { markSeen(hoKey); setHidden((h) => ({ ...h, handover: ho.seq })); }} />}
       <RulesFab onOpen={() => setDialog('guide')} />
       {dialog === 'loan' && <LoanDialog g={g} you={you} onClose={() => setDialog(null)} />}
+      {dialog === 'bank' && <BankSheet g={g} you={you} onClose={() => setDialog(null)} />}
       <SquareSheet g={g} i={showDebt || showAuction ? null : selected} you={you} onClose={() => setSelected(null)} onGuide={() => { setSelected(null); setDialog('guide'); }}>
         {selected != null ? <SquareActions g={g} i={selected} you={you} /> : null}
       </SquareSheet>

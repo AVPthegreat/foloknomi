@@ -551,3 +551,46 @@ html.in-game .fo-root { min-height: 0; }
 /* a player's run of builds: one small pill in the centre, never a takeover */
 .build-pill { align-self: center; margin: 0; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--fo-line); background: var(--fo-surface); font-size: 12.5px; line-height: 1.4; max-width: 92%; text-align: center; }
 .build-pill .fo-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+
+/* v0.4.5 the Bank chip (limited bank) with the café pot, the bank sheet, loans between players */
+.bank-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px; }
+.bank-chip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 700;
+  color: var(--f-ink, #eef1ea); background: rgba(255,255,255,.06); border: 1px solid var(--f-line2, rgba(255,255,255,.2)); cursor: pointer; min-height: 30px; }
+.bank-chip[data-state="low"] { border-color: #e0a020; color: #ffd27a; background: rgba(224,160,32,.12); }
+.bank-chip[data-state="broke"] { border-color: #e5484d; color: #ffb4b4; background: rgba(229,72,77,.14); }
+.bank-chip[data-state="unlimited"] { color: var(--f-muted); }
+.bank-bar { width: 44px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.14); overflow: hidden; }
+.bank-bar > span { display: block; height: 100%; background: currentColor; }
+.pot-chip { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(31,175,110,.12); border: 1px solid rgba(31,175,110,.5); color: #9ff0c6; }
+.bank-sheet { display: grid; gap: 8px; }
+.bank-big { font-size: 20px; margin: 0; display: flex; gap: 10px; align-items: center; }
+.bank-big[data-state="broke"] b { color: #ff8a8a; }
+.bank-tag { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.bond-card { padding: 10px; border-radius: 10px; border: 1px solid rgba(224,160,32,.6); background: rgba(224,160,32,.08); display: grid; gap: 8px; }
+.loan-h { font-weight: 800; margin: 6px 0 4px; font-size: 14px; }
+.loan-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.loan-list li { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.loans-pane { display: grid; gap: 10px; }
+.loan-sec { display: grid; gap: 6px; }
+.loan-form { display: grid; gap: 6px; padding: 10px; border-radius: 10px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); }
+.loan-form-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.loan-form-row label { display: grid; gap: 2px; }
+.loan-form-row input, .loan-form-row select, .loan-counter input { width: 96px; min-height: 34px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--f-line2, rgba(255,255,255,.25)); background: rgba(0,0,0,.25); color: inherit; font: inherit; }
+.loan-form-row select { width: auto; max-width: 160px; }
+.loan-counter { display: inline-flex; gap: 4px; align-items: center; }
+.loan-counter input { width: 58px; }
+.loan-asks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.loan-ask, .loan-owed { padding: 10px; border-radius: 10px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); display: grid; gap: 6px; }
+.loan-ask p, .loan-owed p { margin: 0; }
+.loan-owed[data-overdue="true"] { border-color: #e5484d; }
+.loan-warn { color: #ffb4b4; font-weight: 700; font-size: 13px; }
+.loan-clock { color: #ffd27a; font-weight: 700; }
+.loan-compare { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.loan-offer { padding: 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04); display: grid; gap: 6px; }
+.loan-offer[data-best="true"] { border-color: #1faf6e; box-shadow: 0 0 0 1px #1faf6e inset; }
+.loan-offer-head { margin: 0; display: flex; justify-content: space-between; align-items: center; }
+.loan-best { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #1faf6e; color: #04140c; }
+.loan-terms { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; font-size: 13px; }
+.loan-terms dt { color: var(--f-muted); }
+.loan-terms dd { margin: 0; text-align: right; }
+.loan-io label { display: block; line-height: 1.4; }
