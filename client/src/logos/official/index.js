@@ -1,24 +1,26 @@
 // The official logo files (copied from folonomy-logos; sources and licences in manifest.json), one per brand key of
 // logos/brands.js. Picked from the manifest: the square_ok file, the symbol before the wordmark; a wordmark only where
 // no square file exists (Nykaa). Only the files listed here are imported, so the unused wordmarks never reach the bundle.
+// v0.4.4: the 8 heavy files (an 895-path SVG, SVGs wrapping a PNG, 27-54 KB PNGs) are imported as 256 px WebP copies
+// from opt/ (scripts/optimise-logos.mjs): 381 KB down to 55 KB, same aspect ratio, sharp on 2x screens.
 //   ar   width / height of the artwork (1 = square); wide files (ar >= 1.4) get the wide logo box, like the drawn marks
 //   own  the file carries its own opaque tile (an app icon), so it needs no white backplate on the board
 import dunzo from './dunzo.svg?url';
-import rapido from './rapido.png?url';
-import meesho from './meesho.png?url';
-import groww from './groww.svg?url';
+import rapido from './opt/rapido.webp?url';
+import meesho from './opt/meesho.webp?url';
+import groww from './opt/groww.webp?url';
 import zepto from './zepto.svg?url';
-import urbancompany from './urban-company.svg?url';
+import urbancompany from './opt/urban-company.webp?url';
 import cred from './cred.png?url';
 import nykaa from './nykaa.svg?url';
 import swiggy from './swiggy.svg?url';
-import zomato from './zomato.png?url';
+import zomato from './opt/zomato.webp?url';
 import ola from './ola.svg?url';
 import razorpay from './razorpay.svg?url';
 import phonepe from './phonepe.svg?url';
-import flipkart from './flipkart.svg?url';
+import flipkart from './opt/flipkart.webp?url';
 import wipro from './wipro.svg?url';
-import infosys from './infosys.svg?url';
+import infosys from './opt/infosys.webp?url';
 import tcs from './tcs.svg?url';
 import google from './google.svg?url';
 import amazon from './amazon.svg?url';
@@ -27,7 +29,7 @@ import apple from './apple.svg?url';
 import faurus from './faurus.svg?url';
 import aws from './aws.svg?url';
 import azure from './azure.svg?url';
-import googlecloud from './google-cloud.svg?url';
+import googlecloud from './opt/google-cloud.webp?url';
 import cloudflare from './cloudflare.svg?url';
 
 const o = (url, ar = 1, own = false) => ({ url, ar, own });

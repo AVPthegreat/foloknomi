@@ -1,4 +1,4 @@
-# Folonomy wire protocol (v0.4.3)
+# Folonomy wire protocol (v0.4.4)
 
 The server owns the game. A client only renders snapshots and sends intents; every intent is checked again on the
 server. One WebSocket per tab: `ws(s)://<host>/ws` (same host and port as the page). Messages are JSON objects with
@@ -27,7 +27,7 @@ Nothing from v0.1 was renamed or removed.
 | `resume` | `code`, `token` | anyone | Reconnect after a refresh. Reply: `joined` + `room`, or `resumeFailed` (forget the saved session). |
 | `leave` | | member | In the lobby: removes you (host passes to the next player). During a game: just disconnects this socket. |
 | `chat` | `text` (<= 240 chars) | member | Rate limited to 8 per 10 s. |
-| `settings` | `settings: { startingCash?, auctions?, jackpot?, turnTimer?, autoEndTurn? }` | host, lobby only | Values are clamped: startingCash 500..100000, turnTimer 0 (off) or 15..300 seconds. **v0.2.2:** turnTimer defaults to 90. **v0.4.0:** a new room starts with `theme.startingCash` (₹12,500; **v0.4.1:** ₹15,000 "Recommended · Business classic", options 10,000 / 12,500 / 15,000 / 17,500) and `jackpot: true` (the theme's café pot default); show `theme.startingCashOptions` as the choices. |
+| `settings` | `settings: { startingCash?, auctions?, jackpot?, turnTimer?, autoEndTurn? }` | host, lobby only | Values are clamped: startingCash 500..100000, turnTimer 0 (off) or 15..300 seconds. **v0.2.2:** turnTimer defaults to 90. **v0.4.0:** a new room starts with `theme.startingCash` (₹12,500; **v0.4.1:** ₹15,000 "Recommended · Business classic", options 10,000 / 12,500 / 15,000 / 17,500) and `jackpot: true` (the theme's café pot default); show `theme.startingCashOptions` as the choices. **v0.4.4:** also `autoRaise?`, `testMode?` (see "v0.4.4 settings" at the end). |
 | `start` | | host, lobby only | Needs 2..8 players (computers count). |
 | `kick` | `id` | host, lobby only | Remove a member (not yourself). |
 | `addBot` | `name?` | host, lobby only | **v0.2** Add a computer player (up to 8 players total). Default names: Byte, Kernel, Cache, Pixel, Router, Socket, Lambda. |
@@ -37,6 +37,7 @@ Nothing from v0.1 was renamed or removed.
 | `reseat` | `player`, `spectator` | host, game running | **v0.2.2** A friend on a new device joins as a spectator; this gives them the absent player's seat. Their sockets get a new `joined` (`you` = the seat's id, `role: 'player'`, a token to save). |
 | `endGame` | | host, game running | **v0.2** End now; highest net worth wins (`game.endedEarly = true`). |
 | `rematch` | | host, game over | **v0.2** Back to the lobby with the same members and settings. |
+| `pickDice` | `dice: [a, b]` (1..6 each) | host, game running, `settings.testMode` on | **v0.4.4** Test mode: sets `game.testPick`; the next `roll` (by anyone) uses these dice once. Every pick is logged to everyone (kind `warn`: "Test mode: host picked 4+3 for the next roll.") and the roll line ends "(test mode: host picked)". Anyone else gets `error` "Only the host can pick the dice." |
 | `holdTurn` | | current player, while `autoEndAt` is set | **v0.2.2** "Wait": pushes `autoEndAt` back by 10 s, at most twice per turn. |
 | `act` | `action: {...}` | player in the game | A game action, see below. |
 
@@ -53,8 +54,8 @@ Nothing from v0.1 was renamed or removed.
 | `auctionPass` | | `phase === 'auction'`, you are active and not the top bidder. |
 | `endTurn` | | your turn, `phase === 'end'`, no open debts. |
 | `build` | `square` | any time except during an auction. Full set, none mortgaged, build evenly, bank stock, cash. |
-| `sell` | `square` | sell one building back for half its cost; sell evenly. A hotel needs 4 houses in the bank. |
-| `mortgage` | `square` | no buildings anywhere in its set. Pays half the price. |
+| `sell` | `square` | sell one building back for half its cost; sell evenly. A hotel needs 4 houses in the bank. **v0.4.4:** allowed during an auction for a player still in `auction.active` (raise money for a bid); the auction clock is not reset (only a bid resets it). |
+| `mortgage` | `square` | no buildings anywhere in its set. Pays half the price. **v0.4.4:** allowed during an auction for a player still in `auction.active`; others get "Wait for the auction to finish." Building, unmortgaging, trades and loan repayments still wait. |
 | `unmortgage` | `square` | pays mortgage value + 10% (rounded up). |
 | `payDebt` | | you are `debts[0].from` and cash >= `debts[0].amount`. |
 | `bankrupt` | | you have an open debt. Assets go to the creditor (player) or back to the bank (auctioned if auctions on). |
@@ -89,7 +90,10 @@ Errors never change state: you get `{ t: 'error', message }` with a plain senten
   turnDeadline: ms epoch | null,     // turn timer; compare with serverNow for clock skew
   auctionDeadline: ms epoch | null,  // an auction closes to the top bid at this time (12 s after the last bid)
   autoEndAt: ms epoch | null,        // v0.2.2: the current human's turn ends by itself at this time (show "Turn ends in 3…" + Wait)
-  debtDeadline: ms epoch | null,     // v0.2.2: if debts[0].from does nothing until then, the server sells/mortgages for them, then pays or declares bankruptcy
+  debtDeadline: ms epoch | null,     // v0.2.2: the debt clock. v0.4.4: when it ends for a HUMAN debtor and settings.autoRaise is off (the default,
+                                     // also for restored games) the server only posts a system chat reminder ("Reminder: X must raise ₹Y to pay ₹Z to W...")
+                                     // and re-arms the clock; with autoRaise on it sells/mortgages for them, then pays or declares bankruptcy (as before).
+                                     // Computers (and a computer standing in) always settle their own debts. Env DEBT_SECONDS (default 90) is the clock length.
   fx: [ ...events since the previous snapshot, oldest first ],   // for animation only, see below
   game: null | {
     phase: 'roll' | 'buy' | 'auction' | 'end' | 'over',
@@ -111,6 +115,8 @@ Errors never change state: you get `{ t: 'error', message }` with a plain senten
     // themeVersion: the theme's version when the game was made; on restart the server closes a saved game whose
     // stamp differs (room back to the lobby, system chat line "This game was on the old board ...").
     decks: { pivot: [cardIdx], funding: [cardIdx] }, seq, fx (the last single event)
+    // v0.4.4: testPick: { dice: [a, b] } | null (the host's pick for the next roll, test mode only);
+    // pickedRoll: { rollNo, dice } | null (set when the roll numbered rollNo used a pick; show "Host picked 4+3")
   }
 }
 ```
@@ -393,3 +399,13 @@ and "How to play" open one searchable sheet: this room's settings, Fair play and
 
 Restore: `theme.version` stays 4, board unchanged; `migrateGame` adds the Fair play defaults (cci/underdog/wealthTax/keepMortgages ON, rentCap/boycott OFF), `boycotts: {}`, `cci`/`handover` null, `player.boycott` null, and turns an open v0.4.2 loan
 `{amount, repay, turnNo}` into `{..., left: repay, instalment: 25% of repay}` (nothing of it had been paid: it was due at once).
+
+## v0.4.4 settings
+
+| Key | Default | What |
+| --- | --- | --- |
+| `autoRaise` | `false` (also for games restored from v0.4.3) | "Auto-raise money when the debt clock ends". Off: the debt clock only reminds a human debtor. On: the v0.2.2 behaviour (the server sells and mortgages for them). Lobby: "More rules". |
+| `testMode` | `false` | "Test mode" (open to all players): the host may send `pickDice`; the board shows a TEST badge; a finished test-mode game is never written to the history or the leaderboard (the server logs "test-mode game not recorded"). Lobby: "More rules", plus a visible note while on. |
+| `ipo` | `false`, forced `false` on restore | The IPO rule is out of play (the founder, 1 Jan): not in `HOUSE_RULES` (so not in the lobby or the rules sheet; it lives in `HIDDEN_RULES`), off for new rooms and forced off for restored games and lobbies. The engine code path is kept. |
+
+`ROOM_SWITCHES` (shared/engine.js) lists the two lobby switches with their text. `cleanSettings` takes both as booleans.

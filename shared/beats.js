@@ -18,16 +18,18 @@ export function moveMs({ from, to }) {
 }
 
 // kind: [ms for people watching, ms for the player it happens to]
+// v0.4.4 ("make it soft and smooth"): watchers' beats about 25-30% shorter; your own reading time is unchanged
+// (the dice settle 120 ms sooner). The client also fast-forwards other people's beats when it falls behind (useGameFx).
 const MS = {
-  dice: [DICE_MS + 420, DICE_MS + 420], card: [3000, 7000], tax: [2200, 4500], rest: [2300, 5000], outage: [1500, 2800], jail: [2300, 5500],
-  visit: [1400, 3000], pass: [900, 1200], rent: [1800, 3000], own: [1200, 1800], norent: [1400, 2400], locked: [1400, 2600],
-  nobuildings: [1200, 1800], buy: [1800, 1900], won: [1900, 1900], nobids: [1300, 1300], auction: [600, 600], owes: [1300, 900],
-  miss: [1800, 2600], freed: [1300, 1700], stuck: [1500, 3000], triples: [1600, 2800], trade: [1800, 1800], tradeNo: [900, 1500],
-  build: [900, 0], sellb: [800, 0], mortgage: [800, 0], unmortgage: [700, 0], out: [2400, 2600],
+  dice: [DICE_MS + 200, DICE_MS + 300], card: [2400, 7000], tax: [1600, 4500], rest: [1700, 5000], outage: [1100, 2800], jail: [1800, 5500],
+  visit: [1000, 3000], pass: [700, 1200], rent: [1300, 3000], own: [900, 1800], norent: [1000, 2400], locked: [1000, 2600],
+  nobuildings: [900, 1800], buy: [1300, 1900], won: [1400, 1900], nobids: [1000, 1300], auction: [500, 600], owes: [1000, 900],
+  miss: [1300, 2600], freed: [1000, 1700], stuck: [1100, 3000], triples: [1300, 2800], trade: [1400, 1800], tradeNo: [700, 1500],
+  build: [0, 0], sellb: [0, 0], mortgage: [600, 0], unmortgage: [500, 0], out: [2000, 2600], // v0.4.4: builds and office sales never take over the centre (a small pill instead)
 };
 export function beatMs(f, own) {
   if (f.kind === 'move') return moveMs(f);
-  if (f.kind === 'pass' && f.landed) return own ? 2600 : 1300;
+  if (f.kind === 'pass' && f.landed) return own ? 2600 : 1000;
   const m = MS[f.kind];
   return m ? m[own ? 1 : 0] : 0;
 }

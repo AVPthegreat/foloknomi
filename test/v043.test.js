@@ -32,8 +32,8 @@ function landOnRent(settings, { houses = 5, minRent = 0, maxRent = Infinity } = 
 }
 
 describe('v0.4.3 Fair play settings', () => {
-  it('6 Fair play switches: CCI, underdog, wealth tax, keep mortgages ON; rent cap, boycott OFF; the 8 startup rules unchanged; theme v4', () => {
-    expect(RULE_KEYS).toHaveLength(8);
+  it('6 Fair play switches: CCI, underdog, wealth tax, keep mortgages ON; rent cap, boycott OFF; the 7 listed startup rules (v0.4.4: IPO hidden); theme v4', () => {
+    expect(RULE_KEYS).toHaveLength(7);
     expect(FAIR_KEYS).toEqual(['cci', 'underdog', 'wealthTax', 'rentCap', 'boycott', 'keepMortgages']);
     expect(FAIR_RULES.every((r) => r.title && r.text)).toBe(true);
     const d = defaultSettings(THEME);

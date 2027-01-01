@@ -44,7 +44,7 @@ const HOST_GRACE_MS = Number(process.env.HOST_GRACE_MS || 20000);
 const ROOMS_PER_IP = Number(process.env.ROOMS_PER_IP || 3);
 const SOCKETS_PER_IP = Number(process.env.SOCKETS_PER_IP || 40);
 const LOBBY_IDLE_MS = Number(process.env.LOBBY_IDLE_MS || 10 * 60 * 1000); // empty lobbies go after 10 min
-const DEBT_SECONDS = Number(process.env.DEBT_SECONDS || 90); // then the server settles the debt itself
+const DEBT_SECONDS = Number(process.env.DEBT_SECONDS || 90); // then the server reminds (v0.4.4 default) or, with autoRaise on, settles the debt itself
 const STANDIN_AFTER_MS = Number(process.env.STANDIN_AFTER_MS || 45000); // a computer covers a player offline this long
 const AUTO_END_MS = Number(process.env.AUTO_END_MS || 3000); // grace before an automatic end of turn
 const HOLD_MS = Number(process.env.HOLD_MS || 10000); // 'Wait' adds this much, at most twice
@@ -194,6 +194,7 @@ const newCode = () => {
 const newId = () => crypto.randomBytes(6).toString('hex');
 const newToken = () => crypto.randomBytes(24).toString('hex');
 const rng = () => crypto.randomInt(0, 2 ** 32) / 2 ** 32;
+const fmtMoney = (n) => `${THEME.currency || ''}${Math.round(n).toLocaleString('en-IN')}`;
 
 function cleanName(n) {
   return String(n || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 18);
@@ -275,6 +276,7 @@ function restoreRooms() {
       // v0.4.2 on a v0.4.0/v0.4.1 save (same board): new house rules default ON, new fields filled in
       if (room.game) migrateGame(room.game, THEME);
       room.settings = cleanSettings({}, { ...defaultSettings(THEME), ...(room.settings || {}) });
+      room.settings.ipo = false; // v0.4.4: the IPO rule is out of play, restored lobbies included
       if (room.game) { schedule(room); scheduleBots(room); }
     }
     return rooms.size;
@@ -292,7 +294,7 @@ function closeOldBoardGame(room) {
   room.gameId = null; room.startedAt = null; room.recorded = false;
   room.paused = null; room.pauseRequest = null; room.endVote = null;
   room.lastFx = [];
-  room.settings = cleanSettings({}, { ...defaultSettings(THEME), ...(room.settings || {}), startingCash: THEME.startingCash });
+  room.settings = cleanSettings({}, { ...defaultSettings(THEME), ...(room.settings || {}), startingCash: THEME.startingCash, ipo: false });
   for (const m of room.members) if (m.standIn) m.standIn = false;
   addChat(room, null, wasOver ? 'The board has changed since this game. Back in the lobby for a new game.' : 'This game was on the old board, so it has been closed. Start a new game.', 'system');
   console.log(`room ${room.code}: closed a game saved on an older board version`);
@@ -457,6 +459,21 @@ function settleDebt(room) {
   if (!g || !g.debts.length) return;
   const debtor = g.debts[0].from;
   const name = g.players.find((p) => p.id === debtor)?.name || 'A player';
+  // v0.4.4 (the founder: no automatic mortgage): for a HUMAN debtor the clock only reminds unless the room switched
+  // "Auto-raise money when the debt clock ends" on. Computers (and a computer standing in) settle their own debts.
+  const dm = room.members.find((x) => x.id === debtor);
+  if (!(dm && dm.bot) && !g.settings.autoRaise) {
+    const d = g.debts[0];
+    const cash = g.players.find((p) => p.id === debtor)?.cash || 0;
+    const to = d.to ? g.players.find((p) => p.id === d.to)?.name || 'a player' : 'the bank';
+    const short = Math.max(0, d.amount - cash);
+    addChat(room, null, short > 0
+      ? `Reminder: ${name} must raise ${fmtMoney(short)} to pay ${fmtMoney(d.amount)} to ${to}. Sell offices, mortgage or trade; nothing is sold automatically.`
+      : `Reminder: ${name} can now pay ${fmtMoney(d.amount)} to ${to}. Tap Pay to go on.`, 'system');
+    room.debtReminders = (room.debtReminders || 0) + 1;
+    schedule(room); // the next reminder after another DEBT_SECONDS
+    return broadcast(room);
+  }
   for (let k = 0; k < 80 && g.debts.length && g.debts[0].from === debtor; k++) {
     const a = botAction(g, THEME, debtor) || { type: 'bankrupt' };
     const r = act(g, debtor, a, THEME, rng);
@@ -497,6 +514,8 @@ function commit(room, next, force = false) {
 function recordFinished(room) {
   const g = room.game;
   if (!g || g.phase !== 'over' || room.recorded) return;
+  // v0.4.4: a test-mode game (the host picked dice) never reaches the history or the leaderboard
+  if (g.settings && g.settings.testMode) { room.recorded = true; room.testNotRecorded = true; console.log(`room ${room.code}: test-mode game not recorded`); saveSoon(); return; }
   if (!room.gameId) room.gameId = crypto.randomUUID(); // a game restored from a snapshot older than v0.3.0
   try {
     const byId = new Map(room.members.map((m) => [m.id, m]));
@@ -899,6 +918,15 @@ function handle(ws, msg) {
       broadcast(room);
     }
     return undefined;
+  }
+  if (t === 'pickDice') {
+    // v0.4.4 test mode (everyone knows: the lobby switch, the TEST badge, a log line for every pick)
+    if (m.id !== room.hostId) return err(ws, 'Only the host can pick the dice.');
+    if (!room.game || room.game.phase === 'over') return err(ws, 'No game is running.');
+    if (room.paused) return err(ws, PAUSED_MSG);
+    const r = act(room.game, '__system__', { type: 'pickDice', dice: msg.dice }, THEME, rng);
+    if (r.error) return err(ws, r.error);
+    return commit(room, r.state);
   }
   if (t === 'holdTurn') {
     if (room.paused) return err(ws, PAUSED_MSG);

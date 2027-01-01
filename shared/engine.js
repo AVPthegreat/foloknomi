@@ -23,7 +23,7 @@ export const DEFAULT_SETTINGS = {
   takeover: true, // hostile takeover at 1.5x price (2+ of the colour, no offices on it, not mortgaged)
   marketMood: true, // every 5 full rounds: a random mood for the next round
   vcLoan: true, // take 5,000 from the bank, pay back 6,000 as 1,500 per Launch Day (v0.4.3), or early at any time
-  ipo: true, // first to own 3 of a colour: 1,000 from every other player, once per colour
+  ipo: false, // v0.4.4 (the founder via Ted): OFF and hidden; first to own 3 of a colour: 1,000 from every other player, once per colour
   // v0.4.3 fair play (catch-up rules): CCI, underdog salary and wealth tax ON by default (and for restored games),
   // rent cap and boycott OFF. See FAIR_RULES.
   cci: true, // a single rent above 5,000: 20% of it goes into the café pot (the bank if the pot is off)
@@ -32,6 +32,9 @@ export const DEFAULT_SETTINGS = {
   rentCap: false, // no single rent above 8,000
   boycott: false, // two players boycotting one company: no rent there for one full round
   keepMortgages: true, // a bankruptcy hand-over charges nothing for mortgaged companies (off = classic 10% at once)
+  // v0.4.4 room switches (not house rules; OFF by default and for restored games)
+  autoRaise: false, // when the debt clock ends the server sells/mortgages for a HUMAN debtor; off = it only reminds
+  testMode: false, // the host may pick the next dice roll (announced to everyone); the game is not recorded
 };
 
 // The v0.4.2 house rules, for lobbies and the rules page: key, short title, one line.
@@ -43,9 +46,18 @@ export const HOUSE_RULES = [
   { key: 'takeover', title: 'Hostile takeover', text: 'Own 2+ of a colour and land on another player\'s company of it (no offices, not mortgaged): buy it at 1.5x its price. They cannot refuse. One per turn.' },
   { key: 'marketMood', title: 'Market mood', text: 'Every 5 full rounds the next round gets a mood: Bull run (rents x2), Bear market (rents x0.5) or Funding winter (no salary).' },
   { key: 'vcLoan', title: 'VC loan', text: 'Borrow 5,000, 10,000 or 15,000 from the bank and pay back 120% of it. Each time you pass or land on Launch Day at least 25% of the total is due; repay more any time with no penalty. Borrow again whenever your open loans stay at or under 15,000.' },
-  { key: 'ipo', title: 'IPO', text: 'First to own 3 companies of one colour: every other player pays you 1,000. Once per colour per game.' },
 ];
 export const RULE_KEYS = HOUSE_RULES.map((r) => r.key);
+// v0.4.4 (the founder via Ted, 1 Jan): the IPO rule felt unfair. Its code path stays, but it is OFF for new rooms and
+// forced OFF for restored games, and it is not listed in the lobby or the rules sheet.
+export const HIDDEN_RULES = [
+  { key: 'ipo', title: 'IPO', text: 'First to own 3 companies of one colour: every other player pays you 1,000. Once per colour per game.' },
+];
+// v0.4.4 room switches shown in the lobby (room level, not house rules)
+export const ROOM_SWITCHES = [
+  { key: 'autoRaise', title: 'Auto-raise money when the debt clock ends', text: 'Off: when a player\'s debt clock runs out, the game only reminds them. On: the game sells offices and mortgages companies for them, then pays or declares bankruptcy. Computers always settle their own debts.' },
+  { key: 'testMode', title: 'Test mode', text: 'The host picks the next dice roll. Every picked roll is announced to everyone, the board shows TEST, and the game is not recorded in history or the leaderboard.' },
+];
 // v0.4.3 "Fair play" rules (catch-up rules, the founder's 1 Jan list): key, title, one line, default.
 export const CCI_OVER = 5000;
 export const CCI_PCT = 20;
@@ -62,8 +74,8 @@ export const FAIR_RULES = [
   { key: 'keepMortgages', on: true, title: 'Keep inherited mortgages', text: 'When a player goes bankrupt to you, you pay nothing at once for their mortgaged companies: lift each now or any time later (mortgage value + 10%). Off: the classic rule, 10% interest on each at once.' },
 ];
 export const FAIR_KEYS = FAIR_RULES.map((r) => r.key);
-export const ALL_RULE_KEYS = [...RULE_KEYS, ...FAIR_KEYS];
-const RULE_DEFAULT = Object.fromEntries([...RULE_KEYS.map((k) => [k, true]), ...FAIR_RULES.map((r) => [r.key, r.on])]);
+export const ALL_RULE_KEYS = [...RULE_KEYS, 'ipo', ...FAIR_KEYS];
+const RULE_DEFAULT = Object.fromEntries([...RULE_KEYS.map((k) => [k, true]), ['ipo', false], ...FAIR_RULES.map((r) => [r.key, r.on])]);
 export const BOUNTY = 500;
 export const UNICORN = 1500;
 export const LOAN = 5000;
@@ -99,7 +111,7 @@ export const MOODS = {
   winter: { kind: 'winter', title: 'Funding winter', text: 'No salary at Launch Day this round.' },
 };
 // A house rule is on unless the room switched it off. A missing key (an older snapshot) means the rule's default:
-// ON for the 8 startup rules and CCI / underdog / wealth tax, OFF for rent cap and boycott.
+// ON for the 7 listed startup rules and CCI / underdog / wealth tax, OFF for IPO (v0.4.4), rent cap and boycott.
 export const ruleOn = (s, key) => {
   const v = s && s.settings ? s.settings[key] : undefined;
   return v === undefined ? RULE_DEFAULT[key] !== false : v !== false;
@@ -125,6 +137,8 @@ export function cleanSettings(input = {}, base = DEFAULT_SETTINGS) {
   if (input.jackpot !== undefined) s.jackpot = !!input.jackpot;
   if (input.auctions !== undefined) s.auctions = !!input.auctions;
   if (input.autoEndTurn !== undefined) s.autoEndTurn = !!input.autoEndTurn;
+  if (input.autoRaise !== undefined) s.autoRaise = !!input.autoRaise;
+  if (input.testMode !== undefined) s.testMode = !!input.testMode;
   for (const k of ALL_RULE_KEYS) if (input[k] !== undefined) s[k] = !!input[k];
   if (input.turnTimer !== undefined) {
     const v = Math.round(Number(input.turnTimer));
@@ -202,6 +216,8 @@ export function createGame({ players, settings = {}, theme, rng = Math.random })
     boycotts: {}, // v0.4.3: square -> { by: [pid], until: turnNo | null } (until set = no rent through that turn)
     cci: null, // v0.4.3: the last CCI cut: { seq, turnNo, pid, owner, square, rent, cut, toPot }
     handover: null, // v0.4.3: the last bankruptcy to a player: see goBankrupt
+    testPick: null, // v0.4.4 test mode: the host's pick for the next roll { dice: [a, b] }
+    pickedRoll: null, // v0.4.4 test mode: { rollNo, dice } of the last roll the host picked
   };
   rollForOrder(s, rng);
   return s;
@@ -215,6 +231,10 @@ export function migrateGame(state, theme) {
   if (!s || typeof s !== 'object') return s;
   s.settings = s.settings && typeof s.settings === 'object' ? s.settings : {};
   for (const k of ALL_RULE_KEYS) if (s.settings[k] === undefined) s.settings[k] = RULE_DEFAULT[k];
+  s.settings.ipo = false; // v0.4.4: IPO is off for every game, restored ones included
+  if (s.settings.autoRaise === undefined) s.settings.autoRaise = false; // v0.4.4: a restored game never auto-sells
+  if (s.settings.testMode === undefined) s.settings.testMode = false;
+  if (s.testPick === undefined) s.testPick = null;
   for (const p of s.players || []) {
     if (p.loan === undefined) p.loan = null;
     if (p.boycott === undefined) p.boycott = null;
@@ -993,6 +1013,9 @@ export function tradeKey(t) {
 }
 
 function blockedByDebt(s) { return s.debts.length > 0; }
+// v0.4.4: a player still bidding in the running auction may sell offices and mortgage to raise money for a bid
+export function inAuction(s, pid) { return !!(s && s.phase === 'auction' && s.auction && s.auction.active.includes(pid)); }
+export const TEST_DIE = (n) => Number.isInteger(n) && n >= 1 && n <= 6;
 
 // ---------- the one entry point ----------
 // The rng of the action being applied (act is synchronous), for helpers deep in the rules (market mood).
@@ -1027,13 +1050,16 @@ function apply(s, pid, a, theme, rng) {
       if (!myTurn) fail('It is not your turn.');
       if (blockedByDebt(s)) fail('Debts must be settled first.');
       if (s.phase !== 'roll') fail('You cannot roll right now.');
-      const d = rollDice(rng);
+      const picked = s.settings.testMode && s.testPick ? s.testPick.dice.slice() : null;
+      const d = picked || rollDice(rng);
+      s.testPick = null;
       s.dice = d;
       s.rollNo = (s.rollNo || 0) + 1;
+      s.pickedRoll = picked ? { rollNo: s.rollNo, dice: d } : null;
       const isDouble = d[0] === d[1];
       s.takeover = null; // an open takeover offer lapses once you roll on
       fx(s, { kind: 'dice', dice: d, pid: p.id });
-      log(s, `${p.name} rolls ${d[0]} and ${d[1]}${isDouble ? ', a double' : ''}.`, 'roll');
+      log(s, `${p.name} rolls ${d[0]} and ${d[1]}${isDouble ? ', a double' : ''}${picked ? ' (test mode: host picked)' : ''}.`, 'roll');
       rollBonus(s, theme, p, d);
       if (p.inJail) {
         if (isDouble) {
@@ -1176,6 +1202,16 @@ function apply(s, pid, a, theme, rng) {
       else if (s.phase === 'end') apply(s, cur.id, { type: 'endTurn' }, theme, rng);
       return;
     }
+    case 'pickDice': {
+      // v0.4.4 test mode: the server checks that the HOST asked; the engine checks the rest. Announced to everyone.
+      if (!system) fail('Only the host can pick the dice.');
+      if (!s.settings.testMode) fail('Test mode is off in this game.');
+      const dice = Array.isArray(a.dice) ? a.dice.map(Number) : [];
+      if (dice.length !== 2 || !dice.every(TEST_DIE)) fail('Pick two dice from 1 to 6.');
+      s.testPick = { dice };
+      log(s, `Test mode: host picked ${dice[0]}+${dice[1]} for the next roll.`, 'warn');
+      return;
+    }
     case 'build': {
       if (s.phase === 'auction') fail('Wait for the auction to finish.');
       const why = buildProblem(s, theme, p.id, sqI);
@@ -1190,7 +1226,7 @@ function apply(s, pid, a, theme, rng) {
       return;
     }
     case 'sell': {
-      if (s.phase === 'auction') fail('Wait for the auction to finish.');
+      if (s.phase === 'auction' && !inAuction(s, p.id)) fail('Wait for the auction to finish.');
       const why = sellProblem(s, theme, p.id, sqI);
       if (why) fail(why);
       const pr = s.props[sqI];
@@ -1214,7 +1250,7 @@ function apply(s, pid, a, theme, rng) {
       return;
     }
     case 'mortgage': {
-      if (s.phase === 'auction') fail('Wait for the auction to finish.');
+      if (s.phase === 'auction' && !inAuction(s, p.id)) fail('Wait for the auction to finish.');
       const why = mortgageProblem(s, theme, p.id, sqI);
       if (why) fail(why);
       const sq = theme.squares[sqI];

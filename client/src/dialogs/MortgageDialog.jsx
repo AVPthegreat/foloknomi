@@ -54,7 +54,7 @@ export default function MortgageDialog({ game, theme, you, onAct, error, onClose
           ? `You can raise up to ${m(canRaise)} now. A mortgaged property charges no rent until you lift the mortgage.`
           : mortgaged.length ? `Lifting every mortgage costs ${m(liftAll)} (the mortgage value plus 10%).` : 'Nothing is mortgaged.'}
       </p>
-      {game.phase === 'auction' && <p className="fo-dlg-note" role="status">Mortgages are paused until the auction finishes.</p>}
+      {game.phase === 'auction' && <p className="fo-dlg-note" role="status">{game.auction && game.auction.active.includes(you) ? 'You can mortgage to raise money for your bid; lifting mortgages waits until the auction ends.' : 'Mortgages are paused until the auction finishes.'}</p>}
       <div id="fo-mt-panel" role="tabpanel" aria-labelledby={tab === 'raise' ? 'fo-mt-raise' : 'fo-mt-lift'}>
         {all.length === 0 && (
           <div className="fo-dlg-empty"><Icon name="mortgage" size={28} /><p><b>You own no properties yet.</b></p><p>Buy a square you land on, win an auction or trade for one.</p></div>

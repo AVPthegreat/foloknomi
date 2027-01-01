@@ -8,8 +8,16 @@ import { cardParts } from '../theme.js';
 import { play } from '../sound.js';
 import { beatText } from './beatText.js';
 import { engineNarrates, logBeats, inPlayOrder } from './logFx.js';
+import { mustAct } from './logic.js';
 
 const lastSeq = (list) => (list || []).reduce((n, f) => Math.max(n, f.seq || 0), 0);
+// v0.4.4: how far behind the live game the shown beats may run before other people's beats speed up / are skipped
+export const BEHIND_MS = 3500;
+export const FAR_BEHIND_MS = 9000;
+export const YOUR_MOVE_BEHIND_MS = 2500;
+export const BUILD_NOTE_MS = 4500;
+// Beats that must still be shown when skipping: anything that happens to you, a card you drew, the end of the game.
+export const mustShow = (f, you) => f.pid === you || f.to === you || f.kind === 'win' || f.kind === 'offer';
 
 // A short buzz on phones, only after the player has touched the page (browsers block it before).
 export function buzz(pattern) {
@@ -47,6 +55,9 @@ export default function useGameFx(room, you) {
   const [moods, setMoods] = useState({});
   const [playing, setPlaying] = useState(false);
   const [view, setView] = useState(g);
+  // v0.4.4: builds and office sales are a small pill, one combined line per player's run of builds (no centre, one sound)
+  const [buildNote, setBuildNote] = useState(null);
+  const noteTimer = useRef(null);
   const latest = useRef(g);
   const queue = useRef([]);
   const timer = useRef(null);
@@ -57,6 +68,18 @@ export default function useGameFx(room, you) {
     clearTimeout(timer.current);
     timer.current = null;
     const now = latest.current;
+    // fast-forward: fold other people's queued beats into the view at once, up to the next one that is yours
+    const skipOthers = () => {
+      while (queue.current.length && !mustShow(queue.current[0], you)) {
+        const f = queue.current.shift();
+        if (f.kind === 'dice') setRoll({ id: f.seq, values: f.dice });
+        if (f.kind === 'move') setShownPos((p) => ({ ...p, [f.pid]: f.to }));
+        if (f.kind === 'jail') setShownPos((p) => ({ ...p, [f.pid]: 10 }));
+        setView((cur) => reveal(cur, f));
+      }
+      setBeat(null);
+      setMoods({});
+    };
     while (queue.current.length) {
       const f = queue.current.shift();
       const own = f.pid === you;
@@ -76,6 +99,17 @@ export default function useGameFx(room, you) {
         if (own) buzz(12);
       }
       if (f.kind === 'jail') setShownPos((p) => ({ ...p, [f.pid]: 10 }));
+      if (f.kind === 'build' || f.kind === 'sellb') {
+        setBuildNote((cur) => {
+          const same = cur && cur.pid === f.pid && cur.kind === f.kind;
+          if (!same && own) play(f.kind === 'build' ? 'build' : 'sell'); // your own builds: one sound per run, others: none
+          const squares = same ? (cur.squares.includes(f.square) ? cur.squares : [...cur.squares, f.square]) : [f.square];
+          return { pid: f.pid, kind: f.kind, count: same ? cur.count + 1 : 1, squares, amount: (same ? cur.amount : 0) + (f.amount || 0), id: f.seq };
+        });
+        clearTimeout(noteTimer.current);
+        noteTimer.current = setTimeout(() => setBuildNote(null), BUILD_NOTE_MS);
+        continue;
+      }
       const text = beatText(f, now, you);
       let ms = beatMs(f, own);
       if (text) {
@@ -89,9 +123,13 @@ export default function useGameFx(room, you) {
       }
       if (f.kind === 'turn') afterCard.current = false;
       if (!ms) continue;
-      // reading time is never cut for you; when other people's moves pile up, theirs play faster
+      // reading time is never cut for you; when other people's moves pile up (computers acting fast), theirs play
+      // faster, and far behind they are skipped to the latest state so your own move is never held up (v0.4.4)
       const waiting = queue.current.reduce((n, x) => n + beatMs(x, x.pid === you), 0);
-      if (!own && waiting > 6000) ms *= 0.4;
+      // while the live game already waits on YOU, other people's beats play quickly (you are not kept waiting)
+      const yourMove = mustAct(now, you);
+      if (!own && waiting > (yourMove ? YOUR_MOVE_BEHIND_MS : FAR_BEHIND_MS)) { skipOthers(); continue; }
+      if (!own && (yourMove || waiting > BEHIND_MS)) ms *= 0.4;
       if (prefersReducedMotion() && (f.kind === 'dice' || f.kind === 'move')) ms = 250;
       timer.current = setTimeout(() => { setCard(null); next(); }, ms);
       return;
@@ -117,11 +155,11 @@ export default function useGameFx(room, you) {
     if (queue.current.some((f) => beatMs(f, f.pid === you))) setPlaying(true);
     next();
   }, [room, g, you, next]);
-  useEffect(() => () => { clearTimeout(timer.current); timer.current = null; }, []);
+  useEffect(() => () => { clearTimeout(timer.current); timer.current = null; clearTimeout(noteTimer.current); }, []);
 
   const dismissCard = useCallback(() => { setCard(null); next(); }, [next]);
   // News that has not been queued yet counts as playing. Without this the first frame after a move already shows its outcome
   // (the ticket for sale), which takes the dice off the table just when they should roll.
   const pending = (room.fx || []).some((f) => f.seq > lastFx.current && beatMs(f, f.pid === you) > 0);
-  return { roll, card, dismissCard, shownPos, beat, moods, playing: playing || pending, view };
+  return { roll, card, dismissCard, shownPos, beat, moods, playing: playing || pending, view, buildNote };
 }

@@ -6,6 +6,7 @@
 // A file on a transparent background sits on a small white rounded backplate so dark marks (Apple, TCS, Ola) read on the
 // dark board; an app-icon file (its own tile: Swiggy, Zomato, Faurus) needs none on the board. On a player's coloured
 // tile (mono) every official file gets the backplate. Brands with no official file keep the drawn marks below.
+import { memo } from 'react';
 import { BRANDS, fallbackBrand, readable } from './brands.js';
 import { officialLogo } from './official/index.js';
 import './official.css';
@@ -46,7 +47,7 @@ function OfficialLogo({ logo, cls, mono }) {
   );
 }
 
-export default function BrandLogo({ brand, name, className = '', mono = false }) {
+function BrandLogo({ brand, name, className = '', mono = false }) {
   const cls = `brand-logo ${className}`.trim();
   const logo = officialLogo(brand, name);
   if (logo) return <OfficialLogo logo={logo} cls={cls} mono={mono} />;
@@ -72,3 +73,7 @@ export default function BrandLogo({ brand, name, className = '', mono = false })
     <span className={cls} data-kind="mono" data-len={Math.min(4, b.text.length)} style={ink} aria-hidden="true">{b.text}</span>
   );
 }
+
+// v0.4.4: memoised (plain props), so a re-render of its parent does not redraw an unchanged mark
+const MemoBrandLogo = memo(BrandLogo);
+export default MemoBrandLogo;

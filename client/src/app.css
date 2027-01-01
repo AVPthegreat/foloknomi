@@ -520,3 +520,34 @@ h1, h2, h3, p { margin: 0; }
 .loan-repay { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .loan-repay label { display: grid; gap: 4px; }
 .loan-repay input { width: 9em; min-height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--f-line2, rgba(255,255,255,.25)); background: transparent; color: inherit; font: inherit; }
+
+/* ---------- v0.4.4 ---------- */
+/* fixed game screen: the page never scrolls during a game; the layout fills the viewport; long panels scroll inside */
+html.in-game, html.in-game body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+html.in-game .fo-root { min-height: 0; }
+.game { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; max-height: 100dvh; overscroll-behavior: none; }
+.game[data-layout="desk"] { grid-template-rows: minmax(0, 1fr); }
+.game[data-layout="desk"] .desk-col { height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.game-board { position: relative; }
+/* test mode: a TEST badge on the board, the host's dice picker, the centre note */
+.test-badge { position: absolute; z-index: 6; top: 6px; left: 6px; padding: 2px 8px; border-radius: 6px; background: #ffd84d; color: #1b1400;
+  font: 800 12px/1.5 var(--f-font, system-ui); letter-spacing: 0.08em; pointer-events: none; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); }
+.test-picker { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px dashed #d4b43a; border-radius: 12px; background: color-mix(in oklab, #ffd84d 10%, transparent); }
+.test-picker-title { font-size: 13px; }
+.test-picker-row { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.test-die { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--fo-muted); }
+.test-die select { min-width: 56px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--fo-line); background: var(--fo-surface); color: var(--f-text); font: inherit; font-size: 15px; }
+.fair-note[data-kind="test"] { border-color: #d4b43a; }
+.fo-lb-testmode { margin: 4px 0 0; padding: 8px 10px; border-radius: 10px; border: 1px dashed #d4b43a; background: color-mix(in oklab, #ffd84d 12%, transparent); font-size: 13px; line-height: 1.4; }
+/* auction: raise money for a bid */
+.fo-auc-raise { border: 1px solid var(--fo-line); border-radius: 12px; padding: 8px 10px; }
+.fo-auc-raise > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.fo-auc-raise .fo-debt-rows { margin-top: 8px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
+/* smoothness: only tokens that are doing something animate; a still token costs nothing per frame */
+.fo-token-slot { will-change: transform; contain: layout style; }
+/* build dialog: the + button shows the real cost of the next level */
+.fo-build-plus[data-cost] { width: auto; min-width: 44px; padding: 0 10px; gap: 4px; display: inline-flex; align-items: center; white-space: nowrap; }
+.fo-build-price { font-size: 13px; font-weight: 700; }
+/* a player's run of builds: one small pill in the centre, never a takeover */
+.build-pill { align-self: center; margin: 0; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--fo-line); background: var(--fo-surface); font-size: 12.5px; line-height: 1.4; max-width: 92%; text-align: center; }
+.build-pill .fo-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }

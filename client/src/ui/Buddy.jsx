@@ -1,6 +1,7 @@
 // The players' characters: small drawn figures (SVG, no image files). The shirt is the player's colour; `mood` picks the
 // face and any prop here, and the movement in faurus.css (.buddy[data-mood]). `bust` is the round head-and-shoulders
 // version for lists; `still` keeps the face but not the movement.
+import { memo } from 'react';
 import { AVATARS } from '../../../shared/avatars.js';
 
 const INK = '#1f1a17';
@@ -54,7 +55,7 @@ function Mouth({ kind, color }) {
   return <path d="M28 37.500q4 4 8 0" {...line} />;
 }
 
-export default function Buddy({ id, color = '#93a1b5', mood = 'idle', bust = false, still = false, size, className = '' }) {
+function Buddy({ id, color = '#93a1b5', mood = 'idle', bust = false, still = false, size, className = '' }) {
   const h = HEADS[id] || HEADS[AVATARS[0].id];
   const [eyes, mouth] = FACE[mood] || FACE.idle;
   const ink = h.line || INK;
@@ -109,3 +110,7 @@ export function BuddyPicker({ value, taken = [], color, onPick, disabled = false
     </div>
   );
 }
+
+// v0.4.4: memoised (plain props), so a re-render of its parent does not redraw an unchanged mark
+const MemoBuddy = memo(Buddy);
+export default MemoBuddy;

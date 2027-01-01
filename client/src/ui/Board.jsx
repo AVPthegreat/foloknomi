@@ -19,7 +19,7 @@
 //   typeLabels       override labels per square type, e.g. { chance: 'Pitch Deck' }
 import BrandLogo, { FaurusMark } from '../logos/BrandLogo.jsx';
 import Buddy from './Buddy.jsx';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon, iconForType } from './icons.jsx';
 import {
   SQUARE_COUNT, gridCell, sideOf, tokenPoint, clusterOffset, hopPath, prefersReducedMotion,
@@ -58,6 +58,7 @@ const initialOf = (name) => (String(name || '?').trim()[0] || '?').toUpperCase()
 const shortName = (name) => { const w = String(name || '').trim().split(/\s+/)[0] || '?'; return w.length > 7 ? `${w.slice(0, 6)}…` : w; };
 
 const OWNABLE = new Set(['property', 'station', 'utility']);
+const BLANK = Array.from({ length: 40 }, (_, i) => ({ name: `Square ${i + 1}`, type: 'blank' }));
 
 function typeKey(sq) {
   return iconForType(sq?.type) || (sq?.type === 'property' || sq?.color ? 'property' : String(sq?.type || 'square'));
@@ -166,6 +167,68 @@ function SquareDetail({ i, sq, owner, level, isMortgaged, here, formatMoney, typ
   );
 }
 
+// One square. Memoised on plain values (v0.4.4): a state push re-renders only the squares whose owner, buildings,
+// mortgage, tokens, badge or focus changed, not all 40 with their logos.
+const Square = memo(function Square({
+  i, sq, ownerColor, ownerName, level, isMortgaged, isCurrent, isOpen, tabbable, badgeText, badgeLabel, hereNames,
+  formatMoney, typeLabel, showDetail, onSq, setRef,
+}) {
+  const side = sideOf(i);
+  const { row, col } = gridCell(i);
+  const kind = typeKey(sq);
+  const icon = iconForType(sq.type);
+  const owner = ownerColor ? { color: ownerColor, name: ownerName } : null;
+  const here = hereNames ? hereNames.split('\u0001').map((name) => ({ name })) : [];
+  const ctx = { kind, side, owner, level, isMortgaged, here, formatMoney, typeLabel };
+  const label = squareLabel(i, sq, ctx);
+  return (
+    <button
+      ref={(el) => setRef(i, el)}
+      type="button"
+      className="fo-sq"
+      data-side={side}
+      data-kind={kind}
+      data-home={sq.home ? "" : undefined}
+      data-brand={sq.brand ? 'true' : undefined}
+      data-owned={owner ? 'true' : undefined}
+      data-mortgaged={isMortgaged ? 'true' : undefined}
+      data-current={isCurrent ? 'true' : undefined}
+      data-open={isOpen ? 'true' : undefined}
+      tabIndex={tabbable ? 0 : -1}
+      style={{ gridRow: row, gridColumn: col, '--band': sq.color || sq.band || 'transparent', '--own': ownerColor || 'transparent' }}
+      aria-label={badgeText ? `${label}, ${badgeLabel || badgeText}` : label}
+      title={sq.brand ? sq.name : undefined}
+      aria-haspopup={showDetail ? 'dialog' : undefined}
+      onClick={() => onSq('click', i)}
+      onKeyDown={(e) => onSq('key', i, e)}
+      onFocus={() => onSq('focus', i)}
+    >
+      <span className="fo-sq-inner" aria-hidden="true">
+        {OWNABLE.has(kind) && (
+          <span className="fo-sq-band"><Buildings level={level} /></span>
+        )}
+        <span className="fo-sq-body">
+          {sq.brand ? (
+            <BrandLogo brand={sq.brand.startsWith('name:') ? null : sq.brand} name={sq.name} className="fo-sq-logo" />
+          ) : icon && <Icon name={icon} className="fo-sq-icon" />}
+          {/* companies show their mark only; the name is in the label and the tooltip */}
+          {sq.brand ? null : <span className="fo-sq-name">{sq.name}</span>}
+          {sq.price != null && side !== 'corner' && !owner && <span className="fo-sq-price">{formatMoney(sq.price)}</span>}
+          {owner && side !== 'corner' && (
+            <span className="fo-sq-ownertag" style={{ '--own': ownerColor, color: readableOn(ownerColor) }}>
+              <span className="fo-sq-ownerfull">{shortName(ownerName)}</span>
+              <span className="fo-sq-ownerinit">{initialOf(ownerName)}</span>
+            </span>
+          )}
+        </span>
+        {owner && <span className="fo-sq-owner" />}
+        {isMortgaged && <span className="fo-sq-mort" />}
+        {badgeText ? <span className="fo-sq-badge">{badgeText}</span> : null}
+      </span>
+    </button>
+  );
+});
+
 function TokenLayer({ tokens, currentPlayerId, hopMs, onMoveEnd }) {
   // own ref: a parent's ref is not attached yet when this child's first layout effect runs
   const layerRef = useRef(null);
@@ -260,7 +323,7 @@ function TokenLayer({ tokens, currentPlayerId, hopMs, onMoveEnd }) {
           ref={(el) => { if (el) els.current.set(t.id, el); else els.current.delete(t.id); }}
           style={{ '--x': t.x + t.ox, '--y': t.y + t.oy }}
         >
-          <div className="fo-token" style={{ '--tok': t.color }}><Buddy id={t.avatar} color={t.color} mood={t.mood} /></div>
+          <div className="fo-token" style={{ '--tok': t.color }}><Buddy id={t.avatar} color={t.color} mood={t.mood} still={!t.mood || t.mood === 'idle'} /></div>
         </div>
       ))}
     </div>
@@ -340,68 +403,32 @@ export default function Board({
   };
 
   const shown = shownIdx != null && showDetail ? squares[shownIdx] : null;
+  // stable handlers for the memoised squares: they call the latest open/onKey through a ref
+  const handlers = useRef(null);
+  handlers.current = { open, onKey };
+  const onSq = useCallback((what, i, e) => {
+    if (what === 'click') handlers.current.open(i);
+    else if (what === 'key') handlers.current.onKey(e, i);
+    else setFocusIdx(i);
+  }, []);
+  const setRef = useCallback((i, el) => { sqRefs.current[i] = el; }, []);
 
   return (
     <div className={`fo-board ${className}`.trim()} data-covered={overlay || shown ? 'true' : undefined}>
       <div className="fo-board-grid" role="group" aria-label={label} aria-describedby={hintId}>
         <p id={hintId} className="fo-sr">Use the arrow keys to move along the board. Press Enter to open a square.</p>
         {Array.from({ length: SQUARE_COUNT }, (_, i) => {
-          const sq = squares[i] || { name: `Square ${i + 1}`, type: 'blank' };
-          const side = sideOf(i);
-          const { row, col } = gridCell(i);
-          const kind = typeKey(sq);
-          const icon = iconForType(sq.type);
+          const sq = squares[i] || BLANK[i];
           const owner = owners?.[i];
-          const level = Number(buildings?.[i] || 0);
-          const isMortgaged = mortSet.has(i);
-          const here = tokensAt.get(i) || [];
-          const ctx = { kind, side, owner, level, isMortgaged, here, formatMoney, typeLabel: typeLabelOf(sq) };
+          const here = tokensAt.get(i);
           return (
-            <button
-              key={i}
-              ref={(el) => { sqRefs.current[i] = el; }}
-              type="button"
-              className="fo-sq"
-              data-side={side}
-              data-kind={kind}
-              data-home={sq.home ? "" : undefined}
-              data-brand={sq.brand ? 'true' : undefined}
-              data-owned={owner ? 'true' : undefined}
-              data-mortgaged={isMortgaged ? 'true' : undefined}
-              data-current={i === currentPos ? 'true' : undefined}
-              data-open={i === shownIdx ? 'true' : undefined}
-              tabIndex={i === focusIdx ? 0 : -1}
-              style={{ gridRow: row, gridColumn: col, '--band': sq.color || sq.band || 'transparent', '--own': owner?.color || 'transparent' }}
-              aria-label={badges[i] ? `${squareLabel(i, sq, ctx)}, ${badges[i].label || badges[i].text}` : squareLabel(i, sq, ctx)}
-              title={sq.brand ? sq.name : undefined}
-              aria-haspopup={showDetail ? 'dialog' : undefined}
-              onClick={() => open(i)}
-              onKeyDown={(e) => onKey(e, i)}
-              onFocus={() => setFocusIdx(i)}
-            >
-              <span className="fo-sq-inner" aria-hidden="true">
-                {OWNABLE.has(kind) && (
-                  <span className="fo-sq-band"><Buildings level={level} /></span>
-                )}
-                <span className="fo-sq-body">
-                  {sq.brand ? (
-                    <BrandLogo brand={sq.brand.startsWith('name:') ? null : sq.brand} name={sq.name} className="fo-sq-logo" />
-                  ) : icon && <Icon name={icon} className="fo-sq-icon" />}
-                  {/* companies show their mark only; the name is in the label and the tooltip */}
-                  {sq.brand ? null : <span className="fo-sq-name">{sq.name}</span>}
-                  {sq.price != null && side !== 'corner' && !owner && <span className="fo-sq-price">{formatMoney(sq.price)}</span>}
-                  {owner && side !== 'corner' && (
-                    <span className="fo-sq-ownertag" style={{ '--own': owner.color, color: readableOn(owner.color) }}>
-                      <span className="fo-sq-ownerfull">{shortName(owner.name)}</span>
-                      <span className="fo-sq-ownerinit">{initialOf(owner.name)}</span>
-                    </span>
-                  )}
-                </span>
-                {owner && <span className="fo-sq-owner" />}
-                {isMortgaged && <span className="fo-sq-mort" />}
-                {badges[i] ? <span className="fo-sq-badge">{badges[i].text}</span> : null}
-              </span>
-            </button>
+            <Square
+              key={i} i={i} sq={sq} ownerColor={owner?.color || null} ownerName={owner?.name || null}
+              level={Number(buildings?.[i] || 0)} isMortgaged={mortSet.has(i)} isCurrent={i === currentPos} isOpen={i === shownIdx}
+              tabbable={i === focusIdx} badgeText={badges[i]?.text || null} badgeLabel={badges[i]?.label || null}
+              hereNames={here ? here.map((t) => t.name).join('\u0001') : ''} formatMoney={formatMoney} typeLabel={typeLabelOf(sq)}
+              showDetail={showDetail} onSq={onSq} setRef={setRef}
+            />
           );
         })}
 

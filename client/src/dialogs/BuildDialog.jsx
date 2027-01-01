@@ -100,6 +100,11 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
                 const nextRent = pr.houses < HOTEL ? sq.rent[pr.houses + 1] : null;
                 const rentNow = pr.houses > 0 ? sq.rent[pr.houses] : sq.rent[0] * 2;
                 const levelText = pr.houses === HOTEL ? 'HQ' : `${pr.houses} office${pr.houses === 1 ? '' : 's'}`;
+                // v0.4.4: the real cost of the next level, from the engine (a dry run), shown before building
+                const run = pr.houses < HOTEL ? dryRun(game, theme, you, { type: 'build', square: i }) : null;
+                const cost = run && !run.error ? -run.cash : sq.house;
+                const what = pr.houses === 4 ? 'HQ' : 'office';
+                const costLine = `Build ${what} on ${sq.name}: ${m(cost)}`;
                 return (
                   <li key={i} className="fo-build-row">
                     <div className="fo-build-prop">
@@ -125,12 +130,14 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
                       <button
                         type="button"
                         className="fo-iconbtn fo-build-step fo-build-plus"
+                        data-cost={pr.houses < HOTEL ? '' : undefined}
                         disabled={!!b}
-                        title={b || `Build for ${m(sq.house)}`}
-                        aria-label={`${pr.houses === 4 ? 'Build the HQ' : 'Build an office'} on ${sq.name} for ${m(sq.house)}${b ? `. Not now: ${b}` : ''}`}
+                        title={b ? `${costLine}. ${b}` : costLine}
+                        aria-label={`${costLine}${b ? `. Not now: ${b}` : ''}`}
                         onClick={() => onAct({ type: 'build', square: i })}
                       >
-                        <Icon name="plus" size={18} />
+                        <Icon name="plus" size={16} />
+                        {pr.houses < HOTEL ? <span className="fo-build-price fo-num" aria-hidden="true">{what === 'HQ' ? 'HQ ' : ''}{m(cost)}</span> : null}
                       </button>
                     </div>
                     {b && !s && pr.houses < HOTEL && <p className="fo-build-why">{b}</p>}
@@ -145,7 +152,7 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
                 </button>
               )}
               <button type="button" className="fo-btn fo-btn-soft fo-btn-sm" disabled={!!up.why} aria-describedby={up.why ? `fo-bs-${group}-why` : undefined} onClick={() => up.order.forEach((i) => onAct({ type: 'build', square: i }))}>
-                <Icon name="plus" size={16} />{up.why ? 'Build on all' : `Build to ${levelName(up.target)} (${m(up.total)})`}
+                <Icon name="plus" size={16} />{up.why ? 'Build on all' : `Build to ${levelName(up.target)} each, total ${m(up.total)}`}
               </button>
               {up.why && <p id={`fo-bs-${group}-why`} className="fo-build-setwhy">{up.why}</p>}
             </div>

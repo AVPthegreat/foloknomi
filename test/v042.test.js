@@ -26,8 +26,8 @@ const salary = THEME.salary;
 const div = (i) => Math.round((THEME.squares[i].price * 2) / 100 / 10) * 10;
 
 describe('v0.4.2 settings', () => {
-  it('8 house rules, each ON by default, each can be switched off; the theme version stays 4', () => {
-    expect(RULE_KEYS).toEqual(['dividendDay', 'doubleSalary', 'bugBounty', 'unicorn', 'takeover', 'marketMood', 'vcLoan', 'ipo']);
+  it('7 listed house rules, each ON by default, each can be switched off (v0.4.4: IPO hidden and OFF); the theme version stays 4', () => {
+    expect(RULE_KEYS).toEqual(['dividendDay', 'doubleSalary', 'bugBounty', 'unicorn', 'takeover', 'marketMood', 'vcLoan']);
     expect(HOUSE_RULES.every((r) => r.title && r.text)).toBe(true);
     const d = defaultSettings(THEME);
     for (const k of RULE_KEYS) expect(d[k]).toBe(true);

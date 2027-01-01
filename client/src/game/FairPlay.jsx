@@ -65,6 +65,8 @@ export function RulesBody({ g }) {
     ['Café pot', st.jackpot ? 'ON' : 'OFF'],
     ['Auctions', st.auctions === false ? 'OFF' : 'ON'],
     ['Turn timer', st.turnTimer ? `${st.turnTimer} s` : 'OFF'],
+    ['Auto-raise money when the debt clock ends', st.autoRaise ? 'ON' : 'OFF (the clock only reminds)'],
+    ['Test mode', st.testMode ? 'ON (the host can pick the dice; not recorded)' : 'OFF'],
   ];
   const open = needle ? true : undefined;
   const k = needle ? 'q' : 'all';

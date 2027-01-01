@@ -5,7 +5,7 @@ import { BuddyPicker } from '../ui/Buddy.jsx';
 import { pickAvatar } from '../net.js';
 import { play } from '../sound.js';
 import { ModeButton } from '../bits.jsx';
-import { HOUSE_RULES, FAIR_RULES } from '../../../shared/engine.js';
+import { HOUSE_RULES, FAIR_RULES, ROOM_SWITCHES } from '../../../shared/engine.js';
 import { Avatar, Logo, Spinner, PLAYER_COLORS, makeMoney } from './parts.jsx';
 import {
   msg, isComputer, seatedPlayers, MAX_PLAYERS, DEFAULT_SETTINGS, CASH_OPTIONS, TIMER_OPTIONS,
@@ -336,7 +336,16 @@ export default function WaitingRoom({
                   desc="Your turn ends by itself 3 seconds after your move is settled. Tap Wait for more time."
                   checked={s.autoEndTurn !== false} onChange={(v) => setSetting('autoEndTurn', v)} disabled={!isHost || !connected}
                 />
+                {ROOM_SWITCHES.map((r) => (
+                  <Switch
+                    key={r.key} id={`${uid}-${r.key}`} icon={r.key === 'testMode' ? 'dice' : 'coins'} label={r.title} desc={r.text}
+                    checked={!!s[r.key]} onChange={(v) => setSetting(r.key, v)} disabled={!isHost || !connected}
+                  />
+                ))}
               </details>
+              {s.testMode ? (
+                <p className="fo-lb-testmode" role="note"><strong>TEST MODE ON.</strong> The host can pick the dice; every pick is shown to everyone. This game will not count in history or the leaderboard.</p>
+              ) : null}
               <details className="more">
                 <summary>Startup rules ({HOUSE_RULES.filter((r) => s[r.key] !== false).length} of {HOUSE_RULES.length} on)</summary>
                 {HOUSE_RULES.map((r) => (

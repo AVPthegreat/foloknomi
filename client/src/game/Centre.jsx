@@ -1,6 +1,8 @@
 // The board centre: whose turn it is, the dice, and below them one of: what just happened (a "beat", with the character it
 // happened to), a ticket for sale (name, Buy, Auction; its rents one tap away) (the only place they are), the live auction, or where
 // the mover stands.
+import { buildPillText } from './buildNote.js';
+import { testNote } from './TestMode.jsx';
 import { useState } from 'react';
 import Dice from '../ui/Dice.jsx';
 import Buddy from '../ui/Buddy.jsx';
@@ -24,7 +26,7 @@ function Mark({ i, className = 'landed-mark', always = false }) {
   return iconForType(sq?.type) ? <Icon name={iconForType(sq.type)} className={className} size={24} /> : null;
 }
 
-export default function Centre({ g, view, room, you, roll, dieSize, shownPos, skew, beat, moods, playing, big, paused, onOpen, onDetail, onHandover }) {
+export default function Centre({ g, view, room, you, roll, dieSize, shownPos, skew, beat, moods, playing, big, paused, onOpen, onDetail, onHandover, buildNote }) {
   const over = g.phase === 'over' && !playing;
   const cur = view.players[view.turn] || view.players[0];
   const pos = shownPos[cur.id] ?? cur.pos;
@@ -102,6 +104,7 @@ export default function Centre({ g, view, room, you, roll, dieSize, shownPos, sk
   const trWho = tr ? playerById(g, tr.pid) : null;
   const cci = cciSummary(g, you); // v0.4.3 fair play notes
   const hoLine = handoverSummary(g, you);
+  const testLine = testNote(g); // v0.4.4: every host-picked roll is shown to everyone
   return (
     <div className="centre" data-deciding={deciding ? 'true' : undefined}>
       {mood ? (
@@ -126,6 +129,7 @@ export default function Centre({ g, view, room, you, roll, dieSize, shownPos, sk
           </div>
         )}
       </div>
+      {testLine && !deciding ? <p className="fair-note" data-kind="test" aria-live="polite"><b>Test mode:</b> {testLine}</p> : null}
       {body}
       {tr && !beat && !deciding ? (
         <p className="table-roll" aria-live="polite">
@@ -142,6 +146,7 @@ export default function Centre({ g, view, room, you, roll, dieSize, shownPos, sk
           {g.handover.to === you && (g.handover.mortgaged || []).length && onHandover ? <> <button type="button" className="link-btn" onClick={onHandover}>Lift mortgages</button></> : null}
         </p>
       ) : null}
+      {buildNote && !deciding ? <BuildPill note={buildNote} g={g} you={you} /> : null}
       {!over && !deciding && !beat && (g.bank.houses <= 4 || g.bank.hotels <= 1) ? (
         <p className="bank-stock" data-low="true">Bank is low: <b className="fo-num">{g.bank.houses}</b> {g.bank.houses === 1 ? W.office : W.offices}, <b className="fo-num">{g.bank.hotels}</b> {g.bank.hotels === 1 ? W.hq : W.hqs} left</p>
       ) : null}
@@ -188,5 +193,14 @@ function BuyMoment({ beat, you, g, mood }) {
       <p className="buy-moment-line"><span className="who">{owner?.id === you ? 'You' : owner?.name}</span> {beat.verb} {THEME.squares[beat.square].name}</p>
       <p className="buy-moment-sub">{beat.verb === 'won' ? 'at auction for ' : 'for '}<b className="fo-num">{money(beat.amount)}</b></p>
     </div>
+  );
+}
+
+function BuildPill({ note, g, you }) {
+  const p = g.players.find((x) => x.id === note.pid);
+  return (
+    <p className="build-pill" role="status" aria-live="polite" key={note.id}>
+      <span className="fo-dot" style={{ background: p?.color }} aria-hidden="true" />{buildPillText(note, g, you)}
+    </p>
   );
 }

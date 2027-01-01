@@ -19,7 +19,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import Dialog, { Avatar, ErrorNote } from './Dialog.jsx';
 import PropertyCard from './PropertyCard.jsx';
 import { Icon } from './icons.jsx';
-import { bandOf, money, playerOf } from './rules.js';
+import { HOTEL, bandOf, money, playerOf, ownedBySet, sellProblem, mortgageProblem, sellGain, mortgageValue } from './rules.js';
 
 const STEPS = [10, 50, 100];
 
@@ -157,6 +157,8 @@ export default function AuctionDialog({ game, theme, you, auctionDeadline, serve
         <p className="fo-dlg-note" role="status">{me && !me.bankrupt ? 'You have dropped out of this auction. You can watch the rest.' : 'You are watching this auction.'}</p>
       )}
 
+      {inIt ? <RaiseForBid game={game} theme={theme} you={you} onAct={onAct} m={m} /> : null}
+
       <div className="fo-auc-bidders">
         <h3 className="fo-dlg-subhead">Still bidding</h3>
         <ul className="fo-auc-list">
@@ -175,5 +177,40 @@ export default function AuctionDialog({ game, theme, you, auctionDeadline, serve
       <ErrorNote message={localErr || error} />
       {a.bidder == null && secs === 0 && <p className="fo-dlg-note">Closing. With no bids, {sq.name} stays with the bank.</p>}
     </Dialog>
+  );
+}
+
+// v0.4.4: raise money for a bid without leaving the auction (the clock keeps running): sell an office, or mortgage.
+// One row per company with its best next step, like the debt dialog; folded so the bid buttons stay in view.
+function RaiseForBid({ game, theme, you, onAct, m }) {
+  const rows = ownedBySet(game, theme, you).flatMap((set) => set.squares.map((i) => ({ i, set })))
+    .filter(({ i }) => game.props[i].houses > 0 || !game.props[i].mortgaged);
+  if (!rows.length) return null;
+  return (
+    <details className="fo-auc-raise">
+      <summary>Raise money for a bid <span className="fo-dlg-hint">(sell offices or mortgage; the clock keeps running)</span></summary>
+      <ul className="fo-debt-rows">
+        {rows.map(({ i, set }) => {
+          const sq = theme.squares[i];
+          const pr = game.props[i];
+          const sell = pr.houses > 0;
+          const why = sell ? sellProblem(game, theme, you, i) : mortgageProblem(game, theme, you, i);
+          return (
+            <li key={i} className="fo-debt-row">
+              <span className="fo-build-swatch" style={{ background: set.color }} aria-hidden="true" />
+              <span className="fo-debt-prop">
+                <span className="fo-truncate">{sq.name}</span>
+                {why ? <span className="fo-debt-meta"><span>{why}</span></span> : null}
+              </span>
+              <button type="button" className="fo-btn fo-btn-soft fo-btn-sm" disabled={!!why}
+                onClick={() => onAct(sell ? { type: 'sell', square: i } : { type: 'mortgage', square: i })}>
+                {sell ? `${pr.houses === HOTEL ? 'Sell HQ' : 'Sell office'} +${m(sellGain(game, theme, you, i))}` : `Mortgage +${m(mortgageValue(sq))}`}
+                <span className="fo-sr"> {sq.name}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }

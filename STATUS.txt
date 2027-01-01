@@ -4,6 +4,42 @@ Docker (VERIFIED 2026-12-25 with this exact command on a spare port: health 200,
 Works now: rooms + join by code, reconnect after refresh, spectators, chat, log, roll/move, doubles, buy, auctions, rent (sets/houses/hotels/clouds/infra), build/sell evenly, mortgage, cards, Notice Period (lock-up), tax, debts, bankruptcy, win, trades (basic), house rules.
 Restart needed for newer versions: will be noted below with a time.
 
+READY v0.4.4 2027-01-01 UTC branch jan1-044 (worktree /home/faurus/dev/folonomy-wt-044, cut from next = v0.4.3 9adad4d). Restart keeps running games (theme.version stays 4, board unchanged).
+  SMOOTHNESS (the founder: "the game lags a bit"): measured first (headless Chromium, 1 human vs 3 computers, laptop view, CPU slowed 4x like a mid phone).
+    Causes: every token on the board ran endless SVG animations (breathe + blink: style, layout and paint on every frame); every state push redrew all 40 squares,
+    their logos and all player rows; computers act every ~1 s while each of their turns played ~4 s of beats, so the screen ran seconds behind and your dice waited.
+    Fixes: idle tokens are still (the current player's token and any token doing something still move); squares, player rows, logos and characters are memoised
+    (a push redraws only what changed); watchers' beats ~25-30% shorter (your own reading time unchanged); other people's beats play at 0.4x speed once it is your move
+    or the screen is 3.5 s behind, and are folded in at once past 2.5 s (your move) / 9 s; the 8 heavy logos are 256 px WebP (381 KB -> 55 KB, same shapes, sharp on 2x).
+    Numbers (before = v0.4.3 build, same server, runs of 90 s): wait from "your turn" on the server to the dice button: median 3.4-4.7 s, max 6.0-6.9 s -> median 2.0 s, max 2.4 s;
+    layout time -24..37%, style time -23%, main-thread busy -7..14%; logo bytes 402 KB -> 80 KB per page load (total 1,355 KB -> 1,057 KB); steady state (your move) 5 layouts/s.
+    JS bundle unchanged in size (~694 KB, gzip 212 KB); frame p95 16.8 ms both (60 fps held).
+  FIXED GAME SCREEN: the page never scrolls during a game (html/body locked, the game fills 100dvh, fixed); laptop columns and the phone sheet scroll inside themselves.
+    Checked at 1440x900, 1280x720, 1024x700, 390x844, 360x640: page scroll 0.
+  MORTGAGE DURING AN AUCTION: a player still bidding may mortgage and sell offices while the auction runs (engine + dialogs); the clock keeps running (only bids reset it).
+    The auction dialog has "Raise money for a bid" (one row per company: Sell office +X / Mortgage +Y). Building, lifting mortgages, trades and loan repayments still wait.
+  NO AUTOMATIC MORTGAGE: new lobby switch "Auto-raise money when the debt clock ends", OFF by default and for restored games. Off: when a human's debt clock ends the game
+    only posts "Reminder: X must raise Rs Y to pay Rs Z to W ..." and re-arms the clock; it never sells or mortgages. Computers still settle their own debts. DEBT_SECONDS env still honoured.
+  TEST MODE (open to all): lobby switch "Test mode" (OFF); a visible lobby note while on; the host gets a "pick the next roll" box (two dice); every pick is logged
+    ("Test mode: host picked 4+3 for the next roll."), the roll line says "(test mode: host picked)", the centre shows "Host picked 4+3", the board shows a TEST badge;
+    a finished test-mode game is never written to history or the leaderboard. Protocol: { t: 'pickDice', dice: [a, b] } (host only).
+  IPO RULE OUT OF PLAY (the founder via Ted): OFF for new rooms, forced OFF for restored games and lobbies, removed from the lobby "Startup rules" list and the rules sheet
+    (rules panel entry and rules text line removed, theme re-imported; board and theme version unchanged). The engine code path stays (HIDDEN_RULES).
+  BUILDS (the founder via Ted): every + button in the Build dialog shows the real cost of the next level from the engine ("+ Rs 900", "+ HQ Rs 900"; label "Build office on X: Rs 900"),
+    the set button shows the total ("Build to 1 office each, total Rs 3,900"). Other players no longer get a centre popup or sound per build: one small pill per run
+    ("Asha built 3 offices on Microsoft, Wipro, Swiggy"); the builder gets the same small pill and one sound per run.
+  Proof: 223 vitest (was 205): test/v044.test.js 14 (auction mortgage/sell, test mode, autoRaise defaults, IPO off/hidden/forced, build beats/pill/costs, dialog checks),
+    test/v044.server.test.js 4 on a real server (debt clock reminds and never sells / sells when switched on, pickDice host-only + logged + used + test game not in the db,
+    v0.4.3 save with IPO on restores with IPO/autoRaise/testMode OFF and the mover rolls); client npm run build ok; 20 games x 4 computers: all 20 finished (median 119 turns,
+    1 reached the 1,500-turn stalemate resign as in v0.4.3, 0 refused actions).
+    Restore test on a COPY of state-prod/folonomy-rooms.json, v0.4.4 on 127.0.0.1:8822: both running games (NBAC turn 18, FXBE turn 78) restored, not closed, ipo/autoRaise/testMode OFF,
+    the player to move rolled.
+    Headless browser (live 1 human vs 3 computers on :8824 + crafted saves on :8825): lobby switches + TEST MODE note, TEST badge, host picked 4+3 shown in the centre,
+    page scroll 0 (laptop + phone, before and after 45 s of play), rules sheet lists Test mode ON / Auto-raise OFF and no IPO; auction dialog Mortgage +1,650 raised cash
+    300 -> 1,950 with the auction still open; Build dialog costs (+1,700 / +1,300 / +900, total 3,900); the watcher saw one pill, no centre takeover; 0 page errors. Shots: /tmp/claude-1001/-home-faurus-dev-faurus-p11/9bd1bf7c-b5f3-4e87-871e-a447b1a69b20/scratchpad/folo-044/.
+  Deploy: copy branch jan1-044 (client/dist is built and committed) + node_modules from the main folder, restart with the same STATE_DIR. Keep DEBT_SECONDS as you like:
+    with autoRaise OFF it only sets how often the reminder repeats.
+
 READY v0.4.3 2027-01-01 UTC branch jan1-043 (worktree /home/faurus/dev/folonomy-wt-043, cut from next = v0.4.2). Restart keeps running games (theme.version stays 4, board unchanged).
   FAIR PLAY (lobby group "Fair play", 6 switches; ON for restored games as marked): CCI fair-rent rule ON (one rent above 5,000: 20% of it, to 10, into the café pot, or the bank if the pot is off; log + centre note);
     Underdog salary ON (poorest player still in by net worth, ties all, gets 1.5x salary; nobody while everyone is level); Wealth tax ON (richest pays 5% of net worth, to 10, at Launch Day, pot if on else bank);

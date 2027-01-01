@@ -19,6 +19,7 @@ import { Tabs, TurnHeader, ActionPanel, Offers, MoneyLog, MyTickets, SquareActio
 import { SquareSheet, EndVoteSheet, PausedBanner } from './Sheets.jsx';
 import { HandoverDialog, handoverCard, boycottBadges, RulesSheet, RulesFab, LoanDialog } from './FairPlay.jsx';
 import { pausedOf, pauseRequestOf, whoIsBack, endVoteOf } from './protocol.js';
+import { TestBadge, TestDicePicker } from './TestMode.jsx';
 import { toast } from '../net.js';
 import { boardView, panelPlayers, standings, mustAct as mustActOf } from './logic.js';
 
@@ -47,7 +48,13 @@ export default function GameScreen({ room, you, skew }) {
   const fold = useFolds();
   const [expanded, setExpanded] = useState(false);
   const tab = tabPick || 'actions';
-  const { roll, card, dismissCard, shownPos, beat, moods, playing, view: seen } = useGameFx(room, you);
+  // v0.4.4 fixed game screen: the page itself never scrolls while a game is on; panels scroll inside themselves
+  useEffect(() => {
+    const el = document.documentElement;
+    el.classList.add('in-game');
+    return () => el.classList.remove('in-game');
+  }, []);
+  const { roll, card, dismissCard, shownPos, beat, moods, playing, view: seen, buildNote } = useGameFx(room, you);
   const over = g.phase === 'over' && !playing;
   const cur = seen.players[seen.turn] || g.players[g.turn];
   const lastError = useNet((s) => s.lastError);
@@ -124,6 +131,7 @@ export default function GameScreen({ room, you, skew }) {
     <>
       {pauseReq ? <PauseRequestLine req={pauseReq} /> : null}
       {vote && !showVote ? <VoteLine vote={vote} onOpen={() => onOpen('vote')} /> : null}
+      {room.hostId === you && g.settings?.testMode && !over ? <TestDicePicker g={g} /> : null}
       <Offers g={g} you={you} onOpen={onOpen} />
       <ActionPanel g={g} room={room} you={you} skew={skew} onOpen={onOpen} paused={!!paused} playing={playing} />
     </>
@@ -152,11 +160,12 @@ export default function GameScreen({ room, you, skew }) {
   );
   const board = (
     <main className="game-board" aria-label="Board">
+      <TestBadge g={g} />
       <Board badges={{ ...boycottBadges(g), ...(potBadge(g) || {}) }} squares={SQUARES} owners={view.owners} buildings={view.buildings} mortgaged={view.mortgaged} tokens={view.tokens}
         currentPlayerId={over ? null : cur.id} detailSquare={null} onSquareClick={openSquare}
         overlay={overlay} formatMoney={money} typeLabels={TYPE_LABELS} hopMs={HOP_MS}
         label="Folonomy board. Tap a square for details.">
-        <Centre g={g} room={room} you={you} onHandover={() => { markUnseen(hoKey); onOpen('handover'); }} roll={roll} dieSize={wide ? 54 : 34} shownPos={shownPos} skew={skew} beat={beat} moods={moods} playing={playing} big={roomy} paused={!!paused} view={seen} onOpen={onOpen} onDetail={openSquare} />
+        <Centre g={g} room={room} you={you} onHandover={() => { markUnseen(hoKey); onOpen('handover'); }} roll={roll} dieSize={wide ? 54 : 34} shownPos={shownPos} skew={skew} beat={beat} moods={moods} playing={playing} big={roomy} paused={!!paused} view={seen} onOpen={onOpen} onDetail={openSquare} buildNote={buildNote} />
       </Board>
     </main>
   );
@@ -220,7 +229,7 @@ export default function GameScreen({ room, you, skew }) {
       )}
       {showDebt && <DebtDialog game={g} theme={THEME} you={you} onAct={act} error={err} onTrade={() => setDialog('trade')} onClose={() => setHidden((h) => ({ ...h, debt: debtKey }))} />}
       {showAuction && (
-        <AuctionDialog game={g} theme={THEME} you={you} auctionDeadline={room.auctionDeadline} serverNow={room.serverNow} onAct={act} error={err}
+        <AuctionDialog game={g} theme={THEME} you={you} auctionDeadline={room.auctionDeadline} serverNow={room.serverNow} onAct={act} error={err} totalSeconds={12}
           onClose={() => setHidden((h) => ({ ...h, auction: auctionKey }))} />
       )}
       {over && !hidden.winner && (

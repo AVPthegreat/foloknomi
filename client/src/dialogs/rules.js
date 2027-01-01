@@ -84,9 +84,12 @@ export const netWorth = (game, theme, pid) => (playerOf(game, pid) ? L.netWorth(
 
 // The engine refuses any of these while an auction runs; the dialogs say so first.
 const waitAuction = (game) => (game.phase === 'auction' ? 'Wait for the auction to finish.' : null);
+// v0.4.4: a player still bidding may sell offices and mortgage during the auction (to raise money for a bid)
+const bidding = (game, pid) => !!(game.phase === 'auction' && game.auction && game.auction.active.includes(pid));
+const waitAuctionUnlessBidding = (game, pid) => (bidding(game, pid) ? null : waitAuction(game));
 export const buildProblem = (game, theme, pid, idx) => waitAuction(game) || words(L.buildProblem(game, theme, pid, idx));
-export const sellProblem = (game, theme, pid, idx) => waitAuction(game) || words(L.sellProblem(game, theme, pid, idx));
-export const mortgageProblem = (game, theme, pid, idx) => waitAuction(game) || words(L.mortgageProblem(game, theme, pid, idx));
+export const sellProblem = (game, theme, pid, idx) => waitAuctionUnlessBidding(game, pid) || words(L.sellProblem(game, theme, pid, idx));
+export const mortgageProblem = (game, theme, pid, idx) => waitAuctionUnlessBidding(game, pid) || words(L.mortgageProblem(game, theme, pid, idx));
 export const unmortgageProblem = (game, theme, pid, idx) => waitAuction(game) || words(L.unmortgageProblem(game, theme, pid, idx));
 // Why a property cannot go into a trade (null = it can).
 export function tradeProblem(game, theme, idx) {
