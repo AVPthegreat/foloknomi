@@ -6,7 +6,7 @@
 //   owners           { [index]: { color, name? } }
 //   buildings        { [index]: 0..5 }   1-4 = offices, 5 = HQ tower
 //   mortgaged        Set<number> | number[]
-//   tokens           [{ id, color, position, name }]
+//   tokens           [{ id, color, position, name, avatar, mood }]
 //   currentPlayerId  id of the player whose turn it is (token gets a ring)
 //   onSquareClick(i) called on every square tap / Enter
 //   onTokenMoveEnd(id, position)  called when a token finishes its hop
@@ -18,6 +18,7 @@
 //   formatMoney(n)   default "$1,500"
 //   typeLabels       override labels per square type, e.g. { chance: 'Pitch Deck' }
 import BrandLogo, { FaurusMark } from '../logos/BrandLogo.jsx';
+import Buddy from './Buddy.jsx';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon, iconForType } from './icons.jsx';
 import {
@@ -91,7 +92,7 @@ function squareLabel(i, sq, ctx) {
   // starts with the visible text (name, then price) so the spoken name matches what is on screen
   const shownPrice = sq?.price != null && ctx.side !== 'corner' ? ` ${ctx.formatMoney(sq.price)}` : '';
   const parts = [`${sq?.name || `Square ${i + 1}`}${shownPrice}`, ctx.typeLabel];
-  if (sq?.groupName) parts.push(`${sq.groupName} set`);
+  if (sq?.groupName) parts.push(sq.groupName);
   if (sq?.price != null && ctx.kind === 'tax') parts.push('you pay this amount');
   if (!ctx.owner && OWNABLE.has(ctx.kind) && sq?.price != null) parts.push('for sale');
   if (ctx.owner) parts.push(`owned by ${ctx.owner.name || 'a player'}`);
@@ -259,9 +260,7 @@ function TokenLayer({ tokens, currentPlayerId, hopMs, onMoveEnd }) {
           ref={(el) => { if (el) els.current.set(t.id, el); else els.current.delete(t.id); }}
           style={{ '--x': t.x + t.ox, '--y': t.y + t.oy }}
         >
-          <div className="fo-token" style={{ '--tok': t.color, color: readableOn(t.color) }}>
-            {initialOf(t.name)}
-          </div>
+          <div className="fo-token" style={{ '--tok': t.color }}><Buddy id={t.avatar} color={t.color} mood={t.mood} /></div>
         </div>
       ))}
     </div>
@@ -371,7 +370,7 @@ export default function Board({
               data-current={i === currentPos ? 'true' : undefined}
               data-open={i === shownIdx ? 'true' : undefined}
               tabIndex={i === focusIdx ? 0 : -1}
-              style={{ gridRow: row, gridColumn: col, '--band': sq.color || 'transparent', '--own': owner?.color || 'transparent' }}
+              style={{ gridRow: row, gridColumn: col, '--band': sq.color || sq.band || 'transparent', '--own': owner?.color || 'transparent' }}
               aria-label={squareLabel(i, sq, ctx)}
               title={sq.brand ? sq.name : undefined}
               aria-haspopup={showDetail ? 'dialog' : undefined}
@@ -380,7 +379,7 @@ export default function Board({
               onFocus={() => setFocusIdx(i)}
             >
               <span className="fo-sq-inner" aria-hidden="true">
-                {kind === 'property' && (
+                {OWNABLE.has(kind) && (
                   <span className="fo-sq-band"><Buildings level={level} /></span>
                 )}
                 <span className="fo-sq-body">

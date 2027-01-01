@@ -19,6 +19,7 @@ const P = {
   station: 'M5 4h14v6H5z M5 14h14v6H5z M8 7h.01 M8 17h.01 M12 10v4 M11 7h5 M11 17h5',
   utility: 'M13 3 5 13.5h6L10 21l8-10.5h-6L13 3Z',
   close: 'M6 6l12 12 M18 6 6 18',
+  chevron: 'M7 10l5 5 5-5',
   info: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z M12 11v5.5 M12 7.6h.01',
   clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z M12 7.5V12l3 2',
   chat: 'M4 5h16v11H9l-5 4V5Z M8 9.5h8 M8 12.5h5',

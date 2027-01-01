@@ -1,9 +1,7 @@
 // What a square is and how it works, in plain words: the content of the square sheet. Pure (no React).
-import { THEME, money, JAIL_NAME, START_NAME, mortgageValue, unmortgageCost } from '../theme.js';
+import { THEME, money, JAIL_NAME, START_NAME, mortgageValue, unmortgageCost, ownsSet, ownedInGroup, setNeed } from '../theme.js';
 import { W, levelWords } from '../words.js';
 
-const STATION_RENT = [25, 50, 100, 200];
-const UTILITY_TIMES = [4, 10];
 const ownedOfType = (g, owner, type) => THEME.squares.map((s, k) => [s, k]).filter(([s, k]) => s.type === type && g.props[k]?.owner === owner);
 const nameOf = (g, id, you) => (id === you ? 'you' : g.players.find((p) => p.id === id)?.name || 'someone');
 const Name = (g, id, you) => { const n = nameOf(g, id, you); return n === 'you' ? 'You' : n; };
@@ -41,7 +39,7 @@ export function squareInfo(g, i, you) {
         points: [`Your turn ends there, even if you rolled a double.`, `Getting out costs ${jailFine}, a get-out card, or a double on one of your next three turns.`] };
     case 'rest': {
       const on = !!settings.jackpot;
-      return { ...base, typeLabel: 'Corner · rest stop', lead: on ? 'A free rest stop, with a jackpot.' : 'A free rest stop: nothing happens here.',
+      return { ...base, typeLabel: 'Corner · rest stop', lead: settings.restSkip ? 'The rest house: land here and miss your next turn.' : 'A free rest stop: nothing happens here.',
         points: on
           ? ['Jackpot is on in this game: taxes and card fines go into the pot in the middle.', `The next player to land here takes the whole pot.`]
           : ['The host can switch on the jackpot rule in the lobby: then taxes and fines pile up here for whoever lands next.'],
@@ -53,7 +51,7 @@ export function squareInfo(g, i, you) {
       return { ...base, typeLabel: `${deck} card`, lead: `Take the top ${deck} card and do what it says.`,
         points: [
           sq.deck === 'pivot' ? 'Pivot cards mostly move you: to a company, a cloud, back a few squares, or to the lock-up.' : 'Funding Round cards are mostly money: a payout, a bill, or a fee to every player.',
-          `A card that moves you past ${START_NAME} pays ${salary}. A "nearest cloud" card charges double rent there; a "nearest utility" card charges 10 times a fresh roll.`,
+          `A card that moves you past ${START_NAME} pays ${salary}. A "nearest cloud" card charges double rent there; a "nearest utility" card charges ${THEME.nearestUtilityTimes} times a fresh roll.`,
           `A get-out card is kept until you use it or trade it.`,
         ],
         status: holders.length ? `Holding a ${deck} get-out card: ${holders.map((p) => (p.id === you ? 'you' : p.name)).join(', ')}.` : null };
@@ -62,33 +60,33 @@ export function squareInfo(g, i, you) {
       return { ...base, typeLabel: 'Bill to pay', lead: `Pay ${money(sq.amount)} to the bank.`, points: [sq.note || '', settings.jackpot ? 'Jackpot is on: this goes into the Coworking Café pot.' : ''].filter(Boolean) };
     case 'station': {
       const n = owner ? ownedOfType(g, owner.id, 'station').length : 0;
-      return { ...base, typeLabel: 'Cloud', lead: owner ? `${Name(g, owner.id, you)} ${owner.id === you ? 'own' : 'owns'} it.${pr.mortgaged ? ' Mortgaged: no rent.' : ''}` : `For sale at ${money(sq.price)}.`,
-        points: ['Rent grows with how many clouds the owner holds.', 'A "nearest cloud" card makes you pay double here.'],
-        table: { caption: 'Rent by clouds owned', head: ['Owner holds', 'Rent'], rows: STATION_RENT.map((r, k) => ({ label: `${k + 1} cloud${k ? 's' : ''}`, value: money(r), on: !pr.mortgaged && n === k + 1 })) },
+      return { ...base, typeLabel: 'Cloud · no colour', band: THEME.groups.station.color, lead: owner ? `${Name(g, owner.id, you)} ${owner.id === you ? 'own' : 'owns'} it.${pr.mortgaged ? ' Mortgaged: no rent.' : ''}` : `For sale at ${money(sq.price)}.`,
+        points: ['Rent grows with how many clouds the owner holds. Nothing can be built here.', 'A "nearest cloud" card makes you pay double here.'],
+        table: { caption: 'Rent by clouds owned', head: ['Owner holds', 'Rent'], rows: THEME.stationRent.map((r, k) => ({ label: `${k + 1} cloud${k ? 's' : ''}`, value: money(r), on: !pr.mortgaged && n === k + 1 })) },
         facts: [['Price', money(sq.price)], ['Mortgage value', money(mortgageValue(sq))], ['Lift the mortgage', money(unmortgageCost(sq))]], status: pr.mortgaged ? 'Mortgaged: earns no rent.' : null };
     }
     case 'utility': {
       const n = owner ? ownedOfType(g, owner.id, 'utility').length : 0;
-      return { ...base, typeLabel: 'Infra', lead: owner ? `${Name(g, owner.id, you)} ${owner.id === you ? 'own' : 'owns'} it.${pr.mortgaged ? ' Mortgaged: no rent.' : ''}` : `For sale at ${money(sq.price)}.`,
-        points: ['Rent is the dice you rolled times 4, or times 10 when one player owns both infra squares.'],
-        table: { caption: 'Rent by infra squares owned', head: ['Owner holds', 'Rent'], rows: UTILITY_TIMES.map((x, k) => ({ label: `${k + 1} infra square${k ? 's' : ''}`, value: `dice × ${x}`, on: !pr.mortgaged && n === k + 1 })) },
+      return { ...base, typeLabel: 'Infra · no colour', band: THEME.groups.utility.color, lead: owner ? `${Name(g, owner.id, you)} ${owner.id === you ? 'own' : 'owns'} it.${pr.mortgaged ? ' Mortgaged: no rent.' : ''}` : `For sale at ${money(sq.price)}.`,
+        points: [`Rent is the dice you rolled times ${THEME.utilityTimes[0]}, or times ${THEME.utilityTimes[1]} when one player owns both. Nothing can be built here.`],
+        table: { caption: 'Rent by infra squares owned', head: ['Owner holds', 'Rent'], rows: THEME.utilityTimes.map((x, k) => ({ label: `${k + 1} infra square${k ? 's' : ''}`, value: `dice × ${x}`, on: !pr.mortgaged && n === k + 1 })) },
         facts: [['Price', money(sq.price)], ['Mortgage value', money(mortgageValue(sq))], ['Lift the mortgage', money(unmortgageCost(sq))]], status: pr.mortgaged ? 'Mortgaged: earns no rent.' : null };
     }
     case 'property': {
       const group = THEME.groups[sq.group];
-      const set = THEME.squares.map((s, k) => [s, k]).filter(([s]) => s.group === sq.group).map(([, k]) => k);
-      const held = owner ? set.filter((k) => g.props[k].owner === owner.id).length : 0;
-      const full = owner && held === set.length;
+      const need = setNeed(THEME, sq.group);
+      const held = owner ? ownedInGroup(g, THEME, owner.id, sq.group).length : 0;
+      const full = owner && ownsSet(g, THEME, owner.id, sq.group);
       const level = pr.houses || 0;
       const rows = [
         { label: 'Base rent', value: money(sq.rent[0]), on: !pr.mortgaged && owner && !full && level === 0 },
-        { label: 'Full set, no offices', value: money(sq.rent[0] * 2), on: !pr.mortgaged && full && level === 0 },
+        { label: `With ${need} ${group.name}, no offices`, value: money(sq.rent[0] * 2), on: !pr.mortgaged && full && level === 0 },
         ...[1, 2, 3, 4].map((k) => ({ label: `With ${levelWords(k)}`, value: money(sq.rent[k]), on: level === k })),
         { label: `With ${W.anHq}`, value: money(sq.rent[5]), on: level === 5 },
       ];
       return { ...base, typeLabel: `Company · ${group.name}`, band: group.color,
-        lead: owner ? `${Name(g, owner.id, you)} ${owner.id === you ? 'own' : 'owns'} it${held > 1 ? ` (${held} of ${set.length} in the set)` : ''}.${pr.mortgaged ? ' Mortgaged: no rent.' : ''}` : `For sale at ${money(sq.price)}.`,
-        points: [`Own all ${set.length} ${group.name} companies to double the base rent and start building ${W.offices}.`, `Build evenly across the set; four ${W.offices} on each, then an ${W.hq}.`],
+        lead: owner ? `${Name(g, owner.id, you)} ${owner.id === you ? 'own' : 'owns'} it${held > 1 ? ` (and ${held - 1} more ${group.name})` : ''}.${pr.mortgaged ? ' Mortgaged: no rent.' : ''}` : `For sale at ${money(sq.price)}.`,
+        points: [`Own any ${need} ${group.name} companies to double the base rent and start building ${W.offices}.`, `Build evenly across your ${group.name} companies; four ${W.offices} on each, then an ${W.hq}.`],
         table: { caption: `Rent for ${sq.name}`, head: ['', 'Rent'], rows },
         facts: [
           ['Price', money(sq.price)],
@@ -110,13 +108,13 @@ export function boardGuide(g) {
   const sqName = (type) => THEME.squares.find((s) => s.type === type)?.name;
   return [
     { icon: 'go', title: sqName('start'), text: `Start. Collect ${money(THEME.salary)} each time you pass or land here.` },
-    { icon: 'buy', title: 'Companies', text: THEME.setThreshold ? `Buy them, collect rent. Own ${THEME.setThreshold} of one colour to double their base rent and build ${W.offices}, then an ${W.hq}.` : `Buy them, collect rent. A full colour set doubles the rent and lets you build ${W.offices}, then an ${W.hq}.` },
-    { icon: 'station', title: 'Clouds', text: 'Four of them. Rent 25, 50, 100 or 200 by how many the owner holds.' },
-    { icon: 'utility', title: 'Infra', text: 'Two of them. Rent is the dice times 4, or times 10 with both.' },
+    { icon: 'buy', title: 'Companies', text: `Buy them, collect rent. Four colours. Own ${THEME.setThreshold || 3} of one colour to double their base rent and build ${W.offices}, then an ${W.hq}.` },
+    { icon: 'station', title: 'Clouds', text: `No colour, no building. Rent ${THEME.stationRent.join(', ')} by how many the owner holds.` },
+    { icon: 'utility', title: 'Infra', text: `No colour, no building. Rent is the dice times ${THEME.utilityTimes[0]}, or times ${THEME.utilityTimes[1]} with both.` },
     { icon: 'chance', title: `${THEME.decks.pivot.name} and ${THEME.decks.funding.name}`, text: 'Draw a card and do what it says: moves, payouts, bills, get-out cards.' },
-    { icon: 'tax', title: 'Bills', text: `${THEME.squares.filter((s) => s.type === 'tax').map((s) => `${s.name} ${money(s.amount)}`).join(', ')}: paid to the bank.` },
+    { icon: 'tax', title: 'Bills', text: `${THEME.squares.filter((s) => s.type === 'tax').map((s) => `${s.name} ${money(s.amount)}`).join(', ')}: paid to ${g?.settings?.jackpot ? `the ${sqName('rest')} pot` : 'the bank'}.` },
     { icon: 'jail', title: sqName('jail'), text: `Just visiting, or locked in. Out by paying ${money(THEME.jailFine)}, a get-out card, or a double.` },
-    { icon: 'parking', title: sqName('rest'), text: g?.settings?.jackpot ? 'Rest stop with a jackpot: taxes and fines pile up for whoever lands here.' : 'A free rest stop. Nothing happens.' },
+    { icon: 'parking', title: sqName('rest'), text: `${g?.settings?.restSkip ? 'Rest house: miss your next turn.' : 'A free rest stop.'}${g?.settings?.jackpot ? ' Taxes and fines pile up for whoever lands here.' : ''}` },
     { icon: 'gotojail', title: sqName('gotojail') || 'Outage', text: `Go straight to the ${JAIL_NAME}. No salary.` },
   ];
 }

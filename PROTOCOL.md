@@ -335,3 +335,9 @@ user; a guest seat has no user; a seat a computer was standing in for counts for
 The 32 houses / 12 hotels limit stays. `buildProblem` (and the refusal) now say: "The bank has no offices left (all 32
 are on the board). Wait until someone sells or upgrades to an HQ." and, for hotels, "The bank has no HQs left (all 12
 are on the board). Wait until someone sells one." The stock is in every snapshot as `game.bank: { houses, hotels }`.
+
+## Characters (v0.4 design, 1 Jan 2027)
+
+Members carry `avatar`, an id from `shared/avatars.js` (12 characters). `create` and `join` may send `avatar?`; `{ t: 'avatar', id }`
+changes it (players only, lobby or game). Each seat has a different one: a taken or unknown id is refused with an `error`.
+Computers get one too. Saved with the room; rooms saved before characters get one on load. Display only: no rule reads it.

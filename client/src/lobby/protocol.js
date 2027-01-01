@@ -1,6 +1,7 @@
 // Lobby <-> server message names, in one place. Every lobby component sends through `send(msg)` with these shapes.
 // Matched to folonomy/PROTOCOL.md v0.2 (2026-12-25): computers are `addBot {name?}` / `removeBot {id}` and members
 // carry `bot: true` (a `standIn: true` member is a HUMAN whose seat a computer plays mid-game, not a computer).
+import BUNDLED_THEME from '../../../shared/theme.js';
 
 export const MSG = {
   CREATE: 'create', //          {t, name}
@@ -29,8 +30,10 @@ export const msg = {
 
 // Mirrors shared/engine.js (MAX_PLAYERS, DEFAULT_SETTINGS, cleanSettings bounds). Pass real values as props if they change.
 export const MAX_PLAYERS = 8;
-export const DEFAULT_SETTINGS = { startingCash: 1500, jackpot: false, auctions: true, turnTimer: 0 };
-export const CASH_OPTIONS = [1000, 1500, 2000, 2500, 3000];
+// Starting cash comes from the theme (v0.4: 22% of the board's value, with 3-4 choices); the room's own settings win.
+const THEME_CASH = (Array.isArray(BUNDLED_THEME.startingCashOptions) ? BUNDLED_THEME.startingCashOptions : []).map((o) => Number(o?.value)).filter((n) => n > 0);
+export const DEFAULT_SETTINGS = { startingCash: BUNDLED_THEME.startingCash || 1500, jackpot: !!BUNDLED_THEME.cafePot, auctions: true, autoEndTurn: true, turnTimer: 90 };
+export const CASH_OPTIONS = THEME_CASH.length ? THEME_CASH : [1000, 1500, 2000, 2500, 3000];
 export const TIMER_OPTIONS = [0, 30, 60, 90, 120];
 export const CODE_LENGTH = 4;
 // Room codes use this alphabet on the server (no I, L, O): typing one of those is a typo.

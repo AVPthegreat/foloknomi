@@ -1,23 +1,25 @@
-// The game screen: layout only. Laptop ("desk"): the board in the middle; players and all events on the left; you,
-// the actions and your money on the right. Phone: the board on top, a sheet with tabs (Actions, Players,
-// All events, My money). Logic lives in ./logic.js, timing in ./useGameFx.js, pieces in ./Panels.jsx and ./Centre.jsx.
+// The game screen: layout only. Laptop ("desk"): the board in the middle; players on the left, you and the
+// actions on the right. Your tickets, the event history, your money history and the chat are folding panels.
+// Phone: the board on top, a sheet with tabs (Actions, Players, My tickets, History). Logic lives in ./logic.js, timing in ./useGameFx.js, pieces in ./Panels.jsx and ./Centre.jsx.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Board from '../ui/Board.jsx';
 import CardReveal from '../ui/CardReveal.jsx';
 import PlayerPanel from '../ui/PlayerPanel.jsx';
 import { Icon } from '../ui/icons.jsx';
 import { prefersReducedMotion } from '../ui/boardGeometry.js';
-import { act, send, leaveRoom, recentError } from '../net.js';
+import { act, send, leaveRoom, recentError, useNet } from '../net.js';
+import { play } from '../sound.js';
+import { HOP_MS } from '../../../shared/beats.js';
 import { THEME, SQUARES, TYPE_LABELS, money } from '../theme.js';
-import { ChatBox, EventLog } from '../bits.jsx';
+import { ChatBox, EventLog, Fold, useFolds } from '../bits.jsx';
 import { TradeDialog, BuildDialog, MortgageDialog, DebtDialog, AuctionDialog, WinnerScreen } from '../dialogs/index.js';
 import useGameFx, { buzz } from './useGameFx.js';
 import Centre from './Centre.jsx';
-import { Tabs, TurnHeader, ActionPanel, Offers, MoneyLog, SquareActions, MenuDialog, VoteLine, PauseRequestLine, RulesPanel } from './Panels.jsx';
+import { Tabs, TurnHeader, ActionPanel, Offers, MoneyLog, MyTickets, SquareActions, MenuDialog, VoteLine, PauseRequestLine, RulesList } from './Panels.jsx';
 import { SquareSheet, BoardGuide, EndVoteSheet, PausedBanner } from './Sheets.jsx';
 import { pausedOf, pauseRequestOf, whoIsBack, endVoteOf } from './protocol.js';
 import { toast } from '../net.js';
-import { boardView, panelPlayers, standings, mustAct as mustActOf, lastSeq } from './logic.js';
+import { boardView, panelPlayers, standings, mustAct as mustActOf } from './logic.js';
 
 function useMedia(q) {
   const [m, setM] = useState(() => typeof matchMedia === 'function' && matchMedia(q).matches);
@@ -33,19 +35,22 @@ function useMedia(q) {
 export default function GameScreen({ room, you, skew }) {
   const g = room.game;
   const me = g.players.find((p) => p.id === you) || null;
-  const cur = g.players[g.turn];
-  const over = g.phase === 'over';
   const wide = useMedia('(min-width: 900px)');
   const desk = useMedia('(min-width: 1100px) and (min-height: 620px)');
+  const roomy = useMedia('(min-width: 1250px) and (min-height: 680px)'); // the centre fits a whole ticket
   const sideRef = useRef(null);
   const [selected, setSelected] = useState(null);
   const [dialog, setDialog] = useState(null); // 'build' | 'mortgage' | 'trade' | { trade } | 'menu' | 'guide'
   const [hidden, setHidden] = useState({}); // automatic dialogs the player closed
   const [tabPick, setTab] = useState(null);
-  const [logTab, setLogTab] = useState('log');
+  const fold = useFolds();
   const [expanded, setExpanded] = useState(false);
   const tab = tabPick || 'actions';
-  const { roll, card, dismissCard, shownPos, head } = useGameFx(room, you);
+  const { roll, card, dismissCard, shownPos, beat, moods, playing, view: seen } = useGameFx(room, you);
+  const over = g.phase === 'over' && !playing;
+  const cur = seen.players[seen.turn] || g.players[g.turn];
+  const lastError = useNet((s) => s.lastError);
+  useEffect(() => { if (lastError && Date.now() - lastError.at < 1000) play('error'); }, [lastError]);
   const must = mustActOf(g, you);
   const paused = pausedOf(room);
   const vote = endVoteOf(room, you);
@@ -64,16 +69,13 @@ export default function GameScreen({ room, you, skew }) {
     }
   }, [voteKey, g.phase, room.chat]);
 
-  // unread events badge
-  const logVisible = logTab === 'log' && (desk || tab === 'log');
-  const seen = useRef(lastSeq(g));
-  const [unread, setUnread] = useState(0);
-  useEffect(() => {
-    if (logVisible) seen.current = lastSeq(g);
-    const n = logVisible ? 0 : g.log.filter((l) => l.seq > seen.current).length;
-    const t = setTimeout(() => setUnread(n), 0);
-    return () => clearTimeout(t);
-  }, [g, logVisible]);
+  // unread chat, while the chat is folded away
+  const chatFold = fold('chat');
+  const chatVisible = chatFold.open && (desk || tab === 'history');
+  const lastChat = room.chat.length ? room.chat[room.chat.length - 1].seq : 0;
+  const [seenChat, setSeenChat] = useState(lastChat);
+  if (chatVisible && seenChat !== lastChat) setSeenChat(lastChat);
+  const unread = room.chat.filter((c) => c.seq > seenChat && c.from && c.from !== you).length;
 
   // the tab title, a buzz, and the actions brought into view when it becomes your move
   useEffect(() => {
@@ -85,8 +87,8 @@ export default function GameScreen({ room, you, skew }) {
     return () => clearTimeout(t);
   }, [must, over, cur.name]);
 
-  const view = useMemo(() => boardView(g, shownPos), [g, shownPos]);
-  const players = useMemo(() => panelPlayers(g, you, room.members), [g, you, room.members]);
+  const view = useMemo(() => boardView(seen, shownPos, moods), [seen, shownPos, moods]);
+  const players = useMemo(() => panelPlayers(seen, you, room.members, moods), [seen, you, room.members, moods]);
   const openSquare = useCallback((i) => setSelected(i), []);
   const onChip = useCallback((i) => { setSelected(i); setExpanded(false); }, []);
   const onOpen = useCallback((what) => {
@@ -99,26 +101,24 @@ export default function GameScreen({ room, you, skew }) {
   else if (card) {
     overlay = (
       <CardReveal open deck={THEME.decks[card.deck]?.name || 'Card'} byline="you drew this" title={card.title} text={card.text} cardKey={card.key} autoFocus
-        accent={card.deck === 'pivot' ? '#ffb86b' : '#7cc8ff'} onDismiss={dismissCard} dismissLabel="Got it" />
+        accent={card.deck === 'pivot' ? 'var(--f-pivot)' : 'var(--f-funding)'} onDismiss={dismissCard} dismissLabel="Got it" />
     );
   }
 
   const debtKey = g.debts[0] && g.debts[0].from === you ? `${g.debts[0].from}:${g.debts[0].amount}:${g.debts.length}` : null;
   const auctionKey = g.phase === 'auction' && g.auction ? String(g.auction.square) : null;
-  const showDebt = !!debtKey && hidden.debt !== debtKey && !dialog;
-  const showAuction = !!auctionKey && g.auction.active.includes(you) && hidden.auction !== auctionKey && !dialog && !showDebt && me && !me.bankrupt;
+  const showDebt = !!debtKey && !playing && hidden.debt !== debtKey && !dialog;
+  const showAuction = !!auctionKey && !playing && g.auction.active.includes(you) && hidden.auction !== auctionKey && !dialog && !showDebt && me && !me.bankrupt;
   const err = recentError();
 
   const showVote = !!vote && hidden.vote !== voteKey && !dialog && !showDebt && !over && selected == null;
-  const header = <TurnHeader g={g} room={room} you={you} skew={skew} onMenu={() => setDialog('menu')} brand={desk} />;
+  const header = <TurnHeader g={seen} room={room} you={you} skew={skew} mood={players.find((p) => p.id === you)?.mood} onMenu={() => setDialog('menu')} />;
   const actions = (
     <>
       {pauseReq ? <PauseRequestLine req={pauseReq} /> : null}
       {vote && !showVote ? <VoteLine vote={vote} onOpen={() => onOpen('vote')} /> : null}
       <Offers g={g} you={you} onOpen={onOpen} />
-      <ActionPanel g={g} room={room} you={you} skew={skew} onOpen={onOpen} paused={!!paused} />
-      <GuideLink onOpen={() => setDialog('guide')} />
-      {desk ? null : <RulesPanel g={g} className="rules-panel-phone" />}
+      <ActionPanel g={g} room={room} you={you} skew={skew} onOpen={onOpen} paused={!!paused} playing={playing} />
     </>
   );
   const playerList = (
@@ -126,21 +126,24 @@ export default function GameScreen({ room, you, skew }) {
       onPropertyClick={onChip} formatMoney={money} title="Players" className="side-players" />
   );
   const badge = unread > 0 ? <span className="badge" aria-label={`${unread} new`}>{unread > 9 ? '9+' : unread}</span> : null;
-  const events = (prefix, items) => (
+  const owned = Object.values(g.props).filter((pr) => pr.owner === you).length;
+  const tickets = <MyTickets g={g} you={you} onOpen={onChip} />;
+  // the same three histories on both layouts; on a phone the History tab opens with the events showing
+  const histories = (
     <>
-      <Tabs label="All events and chat" value={logTab} onChange={setLogTab} items={items} idPrefix={prefix} sub={prefix === 's'} />
-      <div className={prefix === 'd' ? 'desk-scroll' : undefined} role="tabpanel" tabIndex={0} id={`${prefix}-pane-${logTab}`} aria-labelledby={`${prefix}-tab-${logTab}`}>
-        {logTab === 'log' ? <EventLog game={g} /> : <ChatBox room={room} you={you} compact />}
-      </div>
+      <Fold title="History" className="fold-log" {...fold(desk ? 'log' : 'log-phone', !desk)}><EventLog game={seen} /></Fold>
+      {me ? <Fold title="My money" {...fold('money')}><MoneyLog g={seen} you={you} /></Fold> : null}
+      <Fold title="Chat" badge={badge} {...chatFold}><ChatBox room={room} you={you} compact /></Fold>
+      <Fold title="Square rules" className="fold-rules" {...fold(desk ? 'rules' : 'rules-phone', desk)}><RulesList g={g} /></Fold>
     </>
   );
   const board = (
     <main className="game-board" aria-label="Board">
       <Board squares={SQUARES} owners={view.owners} buildings={view.buildings} mortgaged={view.mortgaged} tokens={view.tokens}
         currentPlayerId={over ? null : cur.id} detailSquare={null} onSquareClick={openSquare}
-        overlay={overlay} formatMoney={money} typeLabels={TYPE_LABELS} hopMs={wide ? 130 : 115}
+        overlay={overlay} formatMoney={money} typeLabels={TYPE_LABELS} hopMs={HOP_MS}
         label="Folonomy board. Tap a square for details.">
-        <Centre g={g} room={room} you={you} roll={roll} dieSize={wide ? 54 : 34} shownPos={shownPos} skew={skew} head={head} />
+        <Centre g={g} room={room} you={you} roll={roll} dieSize={wide ? 54 : 34} shownPos={shownPos} skew={skew} beat={beat} moods={moods} playing={playing} big={roomy} paused={!!paused} view={seen} onOpen={onOpen} onDetail={openSquare} />
       </Board>
     </main>
   );
@@ -149,19 +152,15 @@ export default function GameScreen({ room, you, skew }) {
   if (desk) {
     body = (
       <>
-        <aside className="desk-col desk-left" aria-label="Players, all events and the square rules">
-          <section className="desk-card desk-players">{playerList}</section>
-          <section className="desk-card desk-events" aria-label="All events">{events('d', [['log', 'All events', badge], ['chat', 'Chat', null]])}</section>
-          <section className="desk-card desk-rules" aria-label="Square rules"><RulesPanel g={g} defaultOpen /></section>
+        <aside className="desk-col desk-left" aria-label="Players and histories">
+          {playerList}
+          {histories}
         </aside>
         {board}
-        <aside className="desk-col desk-right" aria-label="You, your actions and your money">
+        <aside className="desk-col desk-right" aria-label="You, your actions and your tickets">
           {header}
           <section className="desk-card desk-actions" ref={sideRef}>{actions}</section>
-          <section className="desk-card desk-money" aria-labelledby="money-title">
-            <h2 id="money-title" className="desk-title">My money</h2>
-            <div className="desk-scroll" tabIndex={0} role="region" aria-labelledby="money-title"><MoneyLog g={g} you={you} /></div>
-          </section>
+          {me && !me.bankrupt && owned ? <Fold title="My tickets" side={owned || null} {...fold('tickets', true)}>{tickets}</Fold> : null}
         </aside>
       </>
     );
@@ -169,8 +168,8 @@ export default function GameScreen({ room, you, skew }) {
     const items = [
       ['actions', 'Actions', must && tab !== 'actions' ? <span className="dot" role="img" aria-label="your move" /> : null],
       ['players', 'Players', null],
-      ['log', 'All events', badge],
-      ['money', 'My money', null],
+      ['tickets', 'My tickets', null],
+      ['history', 'History', badge],
     ];
     body = (
       <>
@@ -188,8 +187,8 @@ export default function GameScreen({ room, you, skew }) {
             <div className="pane" role="tabpanel" id={`m-pane-${tab}`} aria-labelledby={`m-tab-${tab}`}>
               {tab === 'actions' && actions}
               {tab === 'players' && playerList}
-              {tab === 'log' && events('s', [['log', 'Events', null], ['chat', 'Chat', null]])}
-              {tab === 'money' && <MoneyLog g={g} you={you} />}
+              {tab === 'tickets' && tickets}
+              {tab === 'history' && histories}
             </div>
           </div>
         </aside>
@@ -252,17 +251,6 @@ function Results({ g, room, you, onOpen }) {
   );
 }
 
-// "New here? Board guide": shown until the guide has been opened once on this device.
+// "First game? Board guide": shown until the guide has been opened once on this device.
 const GUIDE_KEY = 'folonomy:guideSeen';
 function markGuideSeen() { try { localStorage.setItem(GUIDE_KEY, '1'); } catch { /* ignore */ } }
-function GuideLink({ onOpen }) {
-  let seen = false;
-  try { seen = localStorage.getItem(GUIDE_KEY) === '1'; } catch { /* ignore */ }
-  return (
-    <p className="guide-link small" data-seen={seen ? 'true' : undefined}>
-      {seen ? null : <span className="muted">First game? </span>}
-      <button type="button" className="link-btn" onClick={onOpen}>Board guide</button>
-      <span className="muted"> · tap any square to see how it works</span>
-    </p>
-  );
-}

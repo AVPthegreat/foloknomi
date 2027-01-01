@@ -3,17 +3,17 @@
 import { words, W } from '../words.js';
 import { sellGain } from '../dialogs/rules.js';
 import {
-  THEME, money, netWorth, rentFor, JAIL_NAME, squareSummary, buildProblem, sellProblem, mortgageProblem, unmortgageProblem, mortgageValue, unmortgageCost,
+  THEME, SQUARES, ownedInGroup, ownsSet, setNeed, money, netWorth, rentFor, JAIL_NAME, squareSummary, buildProblem, sellProblem, mortgageProblem, unmortgageProblem, mortgageValue, unmortgageCost,
 } from '../theme.js';
 
 export const SHORTCUTS = { roll: 'r', buy: 'b', decline: 'a', endTurn: 'e', payFine: 'p', payDebt: 'p', useCard: 'c' };
 
-export const lastSeq = (g) => (g.log.length ? g.log[g.log.length - 1].seq : 0);
 export const playerById = (g, id) => g.players.find((p) => p.id === id) || null;
 
 export function nextPlayer(g) {
   const n = g.players.length;
-  for (let k = 1; k <= n; k++) { const p = g.players[(g.turn + k) % n]; if (!p.bankrupt) return p; }
+  // resting players are passed over once, as in the engine
+  for (let k = 1; k <= 2 * n; k++) { const p = g.players[(g.turn + k) % n]; if (!p.bankrupt && (!p.skipNext || k > n)) return p; }
   return null;
 }
 
@@ -27,7 +27,18 @@ export function mustAct(g, you) {
 }
 
 // ---------- the board ----------
-export function boardView(g, shownPos) {
+// What a character looks like between events: locked in, resting, thinking about a ticket, ready to roll…
+export function moodOf(g, p) {
+  if (g.phase === 'over') return p.id === g.winner ? 'win' : p.bankrupt ? 'out' : 'idle';
+  if (p.bankrupt) return 'out';
+  if (g.debts[0]?.from === p.id) return 'sad';
+  if (p.inJail) return 'jail';
+  if (p.skipNext) return 'rest';
+  if (g.phase === 'auction') return g.auction?.active.includes(p.id) ? 'think' : 'idle';
+  if (g.players[g.turn].id !== p.id) return 'idle';
+  return g.phase === 'buy' ? 'think' : g.phase === 'roll' ? 'turn' : 'idle';
+}
+export function boardView(g, shownPos, moods = {}) {
   const owners = {};
   const buildings = {};
   const mortgaged = [];
@@ -36,17 +47,17 @@ export function boardView(g, shownPos) {
     if (pr.houses) buildings[i] = pr.houses;
     if (pr.mortgaged) mortgaged.push(Number(i));
   }
-  const tokens = g.players.filter((p) => !p.bankrupt).map((p) => ({ id: p.id, name: p.name, color: p.color, position: shownPos[p.id] ?? p.pos }));
+  const tokens = g.players.filter((p) => !p.bankrupt).map((p) => ({ id: p.id, name: p.name, color: p.color, avatar: p.avatar, mood: moods[p.id] || moodOf(g, p), position: shownPos[p.id] ?? p.pos }));
   return { owners, buildings, mortgaged, tokens };
 }
 
-export function panelPlayers(g, you, members) {
+export function panelPlayers(g, you, members, moods = {}) {
   const online = Object.fromEntries(members.map((m) => [m.id, m]));
   return g.players.map((p) => {
     const worth = money(netWorth(g, THEME, p.id));
     const cards = p.cards.length ? ` · ${p.cards.length} get-out card${p.cards.length > 1 ? 's' : ''}` : '';
     return {
-      id: p.id, name: p.name, color: p.color, cash: p.cash, bankrupt: p.bankrupt, inJail: p.inJail, isYou: p.id === you,
+      id: p.id, name: p.name, color: p.color, avatar: p.avatar, mood: moods[p.id] || moodOf(g, p), cash: p.cash, bankrupt: p.bankrupt, inJail: p.inJail, resting: !!p.skipNext, isYou: p.id === you,
       offline: online[p.id] ? !online[p.id].online : false,
       properties: Object.entries(g.props).filter(([, pr]) => pr.owner === p.id).map(([i]) => Number(i)),
       meta: online[p.id]?.bot ? `Computer · worth ${worth}` : `Worth ${worth}${cards}`,
@@ -66,42 +77,21 @@ export function buyNote(g, i) {
   const sq = THEME.squares[i];
   if (sq.type === 'property') {
     const group = THEME.groups[sq.group];
-    const set = THEME.squares.map((s, k) => [s, k]).filter(([s]) => s.group === sq.group);
-    const mine = set.filter(([, k]) => g.props[k].owner === g.players[g.turn].id).length;
-    return `Rent ${money(sq.rent[0])}, doubled with the full ${group.name} set (you have ${mine} of ${set.length}).`;
+    const mine = ownedInGroup(g, THEME, g.players[g.turn].id, sq.group).length;
+    const need = setNeed(THEME, sq.group);
+    return mine >= need ? `You already build on ${group.name}.` : mine === need - 1 ? `Your third ${group.name}: double rent, and you can build.` : `Your ${mine ? 'second' : 'first'} ${group.name}. With ${need} the rent doubles and you can build.`;
   }
-  if (sq.type === 'station') return `Rent ${money(25)} to ${money(200)}, more for each cloud you own.`;
-  if (sq.type === 'utility') return 'Rent is 4 times the dice, or 10 times with both infra squares.';
+  if (sq.type === 'station') return `No colour, no building. Rent ${money(THEME.stationRent[0])} to ${money(THEME.stationRent.at(-1))}, more for each cloud you own.`;
+  if (sq.type === 'utility') return `No colour, no building. Rent is ${THEME.utilityTimes[0]} times the dice, or ${THEME.utilityTimes[1]} times with both.`;
   return '';
 }
 
-// ---------- headlines from the engine's log lines ----------
+// ---------- reading the engine's log lines ----------
 const esc = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const squareIndex = (name) => THEME.squares.findIndex((s) => s.name === name);
 const amountIn = (text) => {
   const m = new RegExp(`${esc(THEME.currency)}\\s?(\\d[\\d,]*)`).exec(text);
   return m ? Number(m[1].replace(/,/g, '')) : null;
 };
-const byName = (g, name) => g.players.find((p) => p.name === name);
-
-// Buys and auction wins become a "buy moment" (the company's mark, big); rent and tax a short line.
-export function headlineFor(l, g) {
-  const amt = `(${esc(THEME.currency)}\\s?[\\d,]+)`;
-  let m;
-  if ((m = new RegExp(`^(.+?) buys (.+) for ${amt}\\.$`).exec(l.text))) {
-    return { id: `l${l.seq}`, kind: 'buy', who: m[1], square: squareIndex(m[2]), name: m[2], amount: m[3], verb: 'bought', color: byName(g, m[1])?.color };
-  }
-  if ((m = new RegExp(`^(.+?) wins (.+) at auction for ${amt}\\.$`).exec(l.text))) {
-    return { id: `l${l.seq}`, kind: 'buy', who: m[1], square: squareIndex(m[2]), name: m[2], amount: m[3], verb: 'won', color: byName(g, m[1])?.color };
-  }
-  if ((m = new RegExp(`^(.+?) pays ${amt} rent to (.+?) for (.+)\\.$`).exec(l.text))) {
-    return { id: `l${l.seq}`, kind: 'rent', eyebrow: `Rent · ${m[4]}`, main: `${m[1]} paid ${m[3]} ${m[2]}`, color: byName(g, m[3])?.color };
-  }
-  if ((m = new RegExp(`^(.+?) pays ${amt} for (.+)\\.$`).exec(l.text)) && byName(g, m[1])) {
-    return { id: `l${l.seq}`, kind: 'tax', eyebrow: m[3], main: `${m[1]} paid ${m[2]}`, color: byName(g, m[1])?.color };
-  }
-  return null;
-}
 
 // ---------- my money: only the lines that moved your own cash ----------
 export function myMoney(g, me) {
@@ -181,7 +171,7 @@ export function actionModel(g, room, you) {
   if (auction && g.auction) return { kind: 'auction' };
   if (cur.id !== you) {
     const verb = g.phase === 'buy' ? `deciding on ${THEME.squares[g.pendingBuy]?.name}` : g.phase === 'end' ? 'finishing the turn' : 'about to roll';
-    return { kind: 'turn', note: `${cur.name} is ${verb}. You can build, mortgage or trade meanwhile.`, main: [], extra };
+    return { kind: 'turn', note: `${cur.name} is ${verb}.`, main: [], extra };
   }
   if (g.phase === 'roll' && me.inJail) {
     const main = [
@@ -189,7 +179,7 @@ export function actionModel(g, room, you) {
       { key: 'payFine', icon: 'buy', label: `Pay ${money(THEME.jailFine)}`, hint: 'Leave now, then roll as normal', disabled: me.cash < THEME.jailFine, reason: `You need ${money(THEME.jailFine)}`, action: { type: 'payFine' } },
     ];
     if (me.cards.length) main.push({ key: 'useCard', icon: 'go', label: 'Use get-out card', hint: 'Leave free, then roll as normal', action: { type: 'useCard' } });
-    return { kind: 'turn', title: `You are on ${JAIL_NAME}`, note: `Try ${me.jailTries + 1} of 3. A double gets you out. After the third miss you pay ${money(THEME.jailFine)} and move.`, main, extra };
+    return { kind: 'turn', title: `You are locked in the ${JAIL_NAME}`, note: `Try ${me.jailTries + 1} of 3. A double gets you out. After the third miss you pay ${money(THEME.jailFine)} and move.`, main, extra };
   }
   if (g.phase === 'roll') {
     return { kind: 'turn', main: [{ key: 'roll', icon: 'dice', label: g.rollAgain ? 'Roll again' : 'Roll the dice', hint: g.rollAgain ? 'You rolled a double, so you go again' : 'Move ahead by the total of two dice', primary: true, action: { type: 'roll' } }], extra };
@@ -204,7 +194,7 @@ export function actionModel(g, room, you) {
         : { key: 'decline', icon: 'end', label: 'Skip it', hint: 'It stays with the bank', action: { type: 'decline' } },
     ];
     if (short > 0 && owns) main.splice(1, 0, { ...manage, label: 'Raise money', hint: 'Mortgage something to afford it' });
-    return { kind: 'turn', title: `${sq.name} is for sale`, note: buyNote(g, g.pendingBuy), main, extra, square: g.pendingBuy };
+    return { kind: 'turn', title: `${sq.name} is for sale`, note: buyNote(g, g.pendingBuy), main, extra, square: g.pendingBuy, centre: true };
   }
   if (g.phase === 'end') {
     const next = nextPlayer(g);
@@ -262,3 +252,26 @@ export function squareActions(g, i, you) {
   else items.push({ k: 'unmortgage', label: `Lift mortgage ${money(unmortgageCost(sq))}`, why: words(unmortgageProblem(g, THEME, you, i)) });
   return { items, why: items.find((x) => x.why)?.why || null };
 }
+
+// ---------- your tickets, by colour: how close each colour is to building, and what each ticket earns ----------
+export function ticketsOf(g, pid) {
+  const cell = (i) => {
+    const sq = THEME.squares[i];
+    const pr = g.props[i];
+    const rent = pr.mortgaged ? 'Mortgaged' : sq.type === 'utility'
+      ? `${THEME.utilityTimes[Math.min(THEME.utilityTimes.length, countType(g, pid, 'utility')) - 1]}× dice` : money(rentFor(g, THEME, i, 7));
+    return { i, name: sq.name, band: SQUARES[i].color || SQUARES[i].band, houses: pr.houses, mortgaged: pr.mortgaged, rent };
+  };
+  const rows = [];
+  for (const [id, group] of Object.entries(THEME.groups)) {
+    const type = id === 'station' || id === 'utility' ? id : null;
+    const list = type
+      ? THEME.squares.map((sq, i) => i).filter((i) => THEME.squares[i].type === type && g.props[i].owner === pid)
+      : ownedInGroup(g, THEME, pid, id);
+    if (!list.length) continue;
+    const need = type ? 0 : setNeed(THEME, id);
+    rows.push({ id, name: group.name, color: group.color, need, have: list.length, ready: !type && ownsSet(g, THEME, pid, id), tickets: list.map(cell) });
+  }
+  return rows;
+}
+const countType = (g, pid, type) => THEME.squares.filter((sq, i) => sq.type === type && g.props[i].owner === pid).length;

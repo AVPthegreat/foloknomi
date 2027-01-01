@@ -60,14 +60,12 @@ export default function Home() {
       {!net.room ? <SavedGames rooms={user ? rooms : []} /> : null}
 
       <section className="hero">
-        <p className="eyebrow">A board game for friends, one phone each</p>
-        <h1 className="h1">Buy the companies. <span className="grad">Collect the rent.</span></h1>
-        <p className="lede">{THEME.tagline || 'Roll, buy, trade and build until one founder is left standing.'}</p>
+        <h1 className="h1">Buy the companies. Collect the rent.</h1>
       </section>
 
-      <div className="home-grid">
+      <div className="home-grid" data-solo={user || clientId ? undefined : 'true'}>
         <section className="box" aria-labelledby={`${uid}-play`}>
-          <h2 id={`${uid}-play`} className="h3">Play</h2>
+          <h2 id={`${uid}-play`} className="sr-only">Play</h2>
           <form className="form" onSubmit={(e) => {
             e.preventDefault();
             // Enter in the code box joins; Enter in the name box (or the Create button) creates.
@@ -93,7 +91,7 @@ export default function Home() {
               <input id={`${uid}-code`} className="input input-code" value={code} inputMode="text" autoCapitalize="characters" autoComplete="off" spellCheck={false}
                 placeholder="ABCD" maxLength={4} onChange={(e) => setCode(cleanCode(e.target.value))}
                 aria-invalid={codeErr ? 'true' : undefined} aria-describedby={codeErr ? `${uid}-code-err` : `${uid}-code-help`} />
-              {codeErr ? <p id={`${uid}-code-err`} className="err small">{codeErr}</p> : <p id={`${uid}-code-help`} className="muted small">The host sees it at the top of their room.</p>}
+              {codeErr ? <p id={`${uid}-code-err`} className="err small">{codeErr}</p> : <p id={`${uid}-code-help`} className="sr-only">The host sees it at the top of their room.</p>}
             </div>
             <div className="btn-row">
               <button type="submit" value="join" className="btn" disabled={pending || !connected} aria-busy={net.pending === 'join' || undefined}>{net.pending === 'join' ? 'Joining…' : 'Join'}</button>
@@ -105,29 +103,19 @@ export default function Home() {
           </form>
         </section>
 
-        <section className="box" aria-labelledby={`${uid}-acct`} id="signin">
-          {user ? <YourRecord user={user} titleId={`${uid}-acct`} /> : status !== 'ready' ? (
-            <p id={`${uid}-acct`} className="muted small" role="status">Checking your sign-in…</p>
-          ) : clientId ? (
-            <>
-              <h2 id={`${uid}-acct`} className="h3">Keep your record</h2>
-              <p className="muted">Sign in to save your games, wins and best net worth, and to appear on the leaderboard. Guests can play without signing in.</p>
-              <GoogleButton />
-            </>
-          ) : (
-            <>
-              <h2 id={`${uid}-acct`} className="h3">How a game goes</h2>
-              <ol className="steps">
-                <li>One of you creates a room and shares the 4-letter code or the link.</li>
-                <li>Everyone joins on their own phone. The host can add computer players.</li>
-                <li>Roll, buy companies, collect rent, trade and build. The last founder with money wins.</li>
-              </ol>
-            </>
-          )}
-          <hr className="rule" />
-          <h3 className="h4">New to the game?</h3>
-          <p className="muted small">Two to eight players. Everyone starts with {money(THEME.startingCash || 1500)}. Read the <Link className="link" to="/rules">full rules</Link>.</p>
-        </section>
+        {user || clientId ? (
+          <section className="box" aria-labelledby={`${uid}-acct`} id="signin">
+            {user ? <YourRecord user={user} titleId={`${uid}-acct`} /> : status !== 'ready' ? (
+              <p id={`${uid}-acct`} className="muted small" role="status">Checking your sign-in…</p>
+            ) : (
+              <>
+                <h2 id={`${uid}-acct`} className="h3">Keep your record</h2>
+                <p className="muted">Sign in to save your games and wins. Guests can play without it.</p>
+                <GoogleButton />
+              </>
+            )}
+          </section>
+        ) : null}
       </div>
     </Page>
   );

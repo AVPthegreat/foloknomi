@@ -6,14 +6,21 @@ import { brandKey } from './logos/brands.js';
 import { words } from './words.js';
 // Rules (checks, rent, mortgage maths) are the server's own engine, loaded at start: see rules/live.js.
 import {
-  buildProblem, sellProblem, mortgageProblem, unmortgageProblem, rentFor, mortgageValue, unmortgageCost, mortgageInterest, netWorth, ownsSet, groupSquares,
+  buildProblem, sellProblem, mortgageProblem, unmortgageProblem, rentFor, mortgageValue, unmortgageCost, mortgageInterest, netWorth, ownsSet, groupSquares, ownedInGroup, setNeed,
 } from './rules/live.js';
 
 export {
-  buildProblem, sellProblem, mortgageProblem, unmortgageProblem, rentFor, mortgageValue, unmortgageCost, mortgageInterest, netWorth, ownsSet, groupSquares,
+  buildProblem, sellProblem, mortgageProblem, unmortgageProblem, rentFor, mortgageValue, unmortgageCost, mortgageInterest, netWorth, ownsSet, groupSquares, ownedInGroup, setNeed,
 };
 
-export let THEME = BUNDLED_THEME;
+// The design reads a few rent tables by the names of an older theme: fill them in from ours (utilityMult, setThreshold).
+// Read-only additions; the engine never sees different numbers.
+function withTables(t) {
+  const mult = t.utilityTimes || t.utilityMult || [4, 10];
+  return { ...t, utilityTimes: mult, nearestUtilityTimes: t.nearestUtilityTimes ?? mult[mult.length - 1], stationRent: t.stationRent || [25, 50, 100, 200],
+    buildNeed: t.setThreshold ?? t.buildNeed };
+}
+export let THEME = withTables(BUNDLED_THEME);
 const fmt = new Intl.NumberFormat('en-IN');
 export const money = (n) => `${THEME.currency}${fmt.format(Math.round(Number(n) || 0))}`;
 
@@ -38,6 +45,8 @@ const mapSquares = () => THEME.squares.map((sq) => ({
   home: (sq.logo ? brandKey(sq.logo) : brandKey(sq.name)) === 'faurus' || undefined,
   type: kitType(sq),
   color: sq.type === 'property' ? THEME.groups[sq.group].color : undefined,
+  // colourless tickets (Cloud, Infra) get a white or silver band; `color` stays empty so nothing treats it as a company colour
+  band: sq.type === 'station' || sq.type === 'utility' ? THEME.groups[sq.type].color : undefined,
   groupName: sq.group ? THEME.groups[sq.group].name : undefined,
   price: sq.price ?? (sq.type === 'tax' ? sq.amount : undefined),
   rent: sq.type === 'property' ? sq.rent : undefined,
@@ -52,7 +61,7 @@ const makeLabels = () => ({
   chest: THEME.decks.funding.name,
   go: 'Start',
   jail: THEME.squares[10].name,
-  parking: 'Free square',
+  parking: 'Rest house',
   gotojail: 'Go to the ' + THEME.squares[10].name,
 });
 
@@ -66,7 +75,7 @@ function valid(t) {
 }
 export function setTheme(t) {
   if (!valid(t)) return false;
-  THEME = t;
+  THEME = withTables(t);
   SQUARES = mapSquares();
   TYPE_LABELS = makeLabels();
   JAIL_NAME = THEME.squares[10].name;
@@ -98,22 +107,23 @@ export function squareColor(i) {
 }
 
 // One plain line about a square: what happens if you land there.
-export function squareSummary(g, i) {
+export function squareSummary(g, i, you) {
   const sq = THEME.squares[i];
   const pr = g && g.props[i];
   switch (sq.type) {
     case 'property': case 'station': case 'utility': {
       if (!pr || pr.owner === null) return `For sale · ${money(sq.price)}`;
       const owner = g.players.find((p) => p.id === pr.owner);
-      if (pr.mortgaged) return `${owner?.name || 'Someone'} owns it · mortgaged, no rent`;
-      if (sq.type === 'utility') return `${owner?.name || 'Someone'} owns it · rent depends on the dice`;
-      return `${owner?.name || 'Someone'} owns it · rent ${money(rentFor(g, THEME, i, 7))}`;
+      const has = owner && owner.id === you ? 'You own it' : `${owner?.name || 'Someone'} owns it`;
+      if (pr.mortgaged) return `${has} · mortgaged, no rent`;
+      if (sq.type === 'utility') return `${has} · rent depends on the dice`;
+      return `${has} · rent ${money(rentFor(g, THEME, i, 7))}`;
     }
     case 'tax': return `Pay ${money(sq.amount)}`;
     case 'card': return `Draw a ${THEME.decks[sq.deck].name} card`;
-    case 'jail': return 'Just visiting, unless you are serving notice';
+    case 'jail': return 'Just visiting: nothing to pay';
     case 'gotojail': return `Go straight to the ${JAIL_NAME}`;
-    case 'rest': return g?.settings?.jackpot && g.jackpot ? `Collect the ${money(g.jackpot)} pot` : 'Take a break. Nothing happens';
+    case 'rest': return `${g?.settings?.jackpot && g.jackpot ? `Collect the ${money(g.jackpot)} pot. ` : ''}${g?.settings?.restSkip ? 'Rest: miss your next turn' : 'Take a break. Nothing happens'}`;
     case 'start': return `Collect ${money(THEME.salary)} each time you pass`;
     default: return '';
   }

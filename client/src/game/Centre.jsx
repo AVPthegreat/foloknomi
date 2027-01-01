@@ -1,35 +1,56 @@
-// The board centre: whose turn it is, the dice, and below them one of: a buy moment (the company's mark, big),
-// a headline (rent, tax, someone's card), the live auction, or where the mover landed.
+// The board centre: whose turn it is, the dice, and below them one of: what just happened (a "beat", with the character it
+// happened to), a ticket for sale (name, Buy, Auction; its rents one tap away) (the only place they are), the live auction, or where
+// the mover stands.
+import { useState } from 'react';
 import Dice from '../ui/Dice.jsx';
+import Buddy from '../ui/Buddy.jsx';
+import { act, toast } from '../net.js';
 import { Icon, iconForType } from '../ui/icons.jsx';
 import BrandLogo from '../logos/BrandLogo.jsx';
-import { THEME, SQUARES, money } from '../theme.js';
+import { BRANDS } from '../logos/brands.js';
+import { THEME, SQUARES, money, JAIL_NAME } from '../theme.js';
 import { useNow, isOrderLine, TurnOrder } from '../bits.jsx';
-import { squareSummary, playerById } from './logic.js';
+import { squareSummary, playerById, actionModel, SHORTCUTS } from './logic.js';
 import { W } from '../words.js';
 
-const bandOf = (i) => { const sq = THEME.squares[i]; return sq && sq.group ? THEME.groups[sq.group].color : null; };
+const bandOf = (i) => { const sq = THEME.squares[i]; return SQUARES[i]?.band || (sq && sq.group ? THEME.groups[sq.group].color : null); };
 
-export default function Centre({ g, room, you, roll, dieSize, shownPos, skew, head }) {
-  const over = g.phase === 'over';
-  const cur = g.players[g.turn];
+// The company's mark, or the square's own icon.
+function Mark({ i, className = 'landed-mark', always = false }) {
+  const sq = SQUARES[i];
+  if (!always && sq?.brand && BRANDS[sq.brand]?.text === sq.name) return null; // the mark is just the name again
+  if (sq?.brand) return <BrandLogo brand={sq.brand.startsWith('name:') ? null : sq.brand} name={THEME.squares[i].name} className={className} />;
+  return iconForType(sq?.type) ? <Icon name={iconForType(sq.type)} className={className} size={24} /> : null;
+}
+
+export default function Centre({ g, view, room, you, roll, dieSize, shownPos, skew, beat, moods, playing, big, paused, onOpen, onDetail }) {
+  const over = g.phase === 'over' && !playing;
+  const cur = view.players[view.turn] || view.players[0];
   const pos = shownPos[cur.id] ?? cur.pos;
-  const debtor = g.debts[0] ? playerById(g, g.debts[0].from) : null;
+  const debtor = !playing && g.debts[0] ? playerById(g, g.debts[0].from) : null;
   const mine = cur.id === you;
+  const auction = g.phase === 'auction' && !playing ? g.auction : null;
   let line;
   if (over) line = 'Game over';
   else if (debtor) line = debtor.id === you ? 'You must raise money' : `${debtor.name} is raising money`;
-  else if (g.phase === 'auction') line = 'Auction';
+  else if (auction) line = 'Auction';
   else line = mine ? 'Your turn' : `${cur.name}'s turn`;
-  const a = g.auction;
-  const now = useNow(!!room.auctionDeadline && g.phase === 'auction', 250);
+  const now = useNow(!!room.auctionDeadline && !!auction, 250);
   const left = room.auctionDeadline ? Math.max(0, Math.ceil((room.auctionDeadline - skew - now) / 1000)) : null;
 
+  // Your roll: the dice themselves are the button (once per snapshot, so a double tap cannot roll twice).
+  const canRoll = g.players[g.turn].id === you && g.phase === 'roll' && !g.debts[0] && !paused && !playing;
+  const [rolledAt, setRolledAt] = useState(null);
+  const ready = canRoll && rolledAt !== g.seq;
+  const sale = !beat && !playing && !debtor && g.phase === 'buy' && g.pendingBuy != null ? g.pendingBuy : null;
+  const deciding = sale != null && g.players[g.turn].id === you && !paused;
+
   // First round: before each player's roll, the order decided by the opening roll ("Turn order by roll: ...").
-  const orderLine = !over && !head && g.phase === 'roll' && (g.turnNo || 0) < g.players.filter((p) => !p.bankrupt).length ? g.log.find(isOrderLine) : null;
+  const alive = g.players.filter((p) => !p.bankrupt).length;
+  const orderLine = !over && !beat && !playing && !debtor && g.phase === 'roll' && (g.turnNo || 0) < alive ? g.log.find(isOrderLine) : null;
 
   let body = null;
-  if (head && head.kind === 'buy' && head.square >= 0) body = <BuyMoment head={head} you={you} g={g} />;
+  if (beat?.buy) body = <BuyMoment beat={beat} you={you} g={g} mood={moods[beat.pid]} />;
   else if (orderLine) {
     body = (
       <div className="landed order-banner" key={`order-${orderLine.seq}`}>
@@ -38,68 +59,104 @@ export default function Centre({ g, room, you, roll, dieSize, shownPos, skew, he
       </div>
     );
   }
-  else if (head) {
+  else if (beat) {
+    const p = playerById(g, beat.pid);
     body = (
-      <div className="landed headline" data-kind={head.kind} data-band="true" style={{ '--band': head.color || 'var(--fo-line-strong)' }} key={head.id}>
-        <p className="landed-eyebrow">{head.eyebrow}</p>
-        <p className="landed-name">{head.main}</p>
-        {head.sub ? <p className="landed-sub">{head.sub}</p> : null}
+      <div className="landed headline beat" data-band="true" style={{ '--band': beat.band || p?.color || 'var(--fo-line-strong)' }} key={beat.id} aria-live="polite">
+        {p ? <Buddy id={p.avatar} color={p.color} mood={beat.mood} size={big ? 104 : 58} /> : null}
+        <div className="beat-text">
+          <p className="landed-eyebrow">{beat.icon ? <Icon name={beat.icon} size={16} /> : null}{beat.eyebrow}</p>
+          <p className="landed-name">{beat.main}</p>
+          {beat.sub ? <p className="landed-sub">{beat.sub}</p> : null}
+        </div>
       </div>
     );
-  } else if (g.phase === 'auction' && a) {
-    const leader = a.bidder ? playerById(g, a.bidder) : null;
+  } else if (deciding) {
+    body = <Sale g={g} room={room} you={you} i={sale} onOpen={onOpen} onDetail={onDetail} />;
+  } else if (auction) {
+    const leader = auction.bidder ? playerById(g, auction.bidder) : null;
     body = (
-      <div className="landed" data-band={bandOf(a.square) ? 'true' : undefined} style={{ '--band': bandOf(a.square) || 'transparent' }} key={`auc-${a.square}`}>
+      <div className="landed" data-band="true" style={{ '--band': bandOf(auction.square) || 'transparent' }} key={`auc-${auction.square}`}>
         <p className="landed-eyebrow">Up for auction{left != null ? ` · ${left}s` : ''}</p>
-        <p className="landed-name landed-with-mark">
-          {SQUARES[a.square]?.brand ? <BrandLogo brand={SQUARES[a.square].brand.startsWith('name:') ? null : SQUARES[a.square].brand} name={THEME.squares[a.square].name} className="landed-mark" /> : null}
-          {THEME.squares[a.square].name}
-        </p>
-        <p className="landed-sub">{leader ? <>Top bid <b className="fo-num">{money(a.high)}</b> · {leader.id === you ? 'you' : leader.name}</> : <>No bids yet · list {money(THEME.squares[a.square].price)}</>}</p>
+        <p className="landed-name landed-with-mark"><Mark i={auction.square} />{THEME.squares[auction.square].name}</p>
+        <p className="landed-sub">{leader ? <>Top bid <b className="fo-num">{money(auction.high)}</b> · {leader.id === you ? 'you' : leader.name}</> : <>No bids yet · list {money(THEME.squares[auction.square].price)}</>}</p>
       </div>
     );
-  } else if (!over) {
-    const sq = THEME.squares[pos];
+  } else if (!over && !playing) {
     body = (
       <div className="landed" data-band={bandOf(pos) ? 'true' : undefined} style={{ '--band': bandOf(pos) || 'transparent' }} key={`${cur.id}-${pos}`} aria-live="polite">
-        <p className="landed-eyebrow">{mine ? 'You are on' : `${cur.name} is on`}</p>
-        <p className="landed-name landed-with-mark">
-          {SQUARES[pos]?.brand ? <BrandLogo brand={SQUARES[pos].brand.startsWith('name:') ? null : SQUARES[pos].brand} name={sq.name} className="landed-mark" /> : null}
-          {sq.name}
-        </p>
-        <p className="landed-sub">{cur.inJail && pos === 10 ? `Serving notice · try ${Math.min(3, cur.jailTries + 1)} of 3` : squareSummary(g, pos)}</p>
+        <p className="landed-eyebrow">{sale != null ? `${cur.name} is deciding` : mine ? 'You are on' : `${cur.name} is on`}</p>
+        <p className="landed-name landed-with-mark"><Mark i={pos} />{THEME.squares[pos].name}</p>
+        <p className="landed-sub">{cur.inJail && pos === 10
+          ? mine ? `Locked in, try ${Math.min(3, cur.jailTries + 1)} of 3. Roll a double, or pay ${money(THEME.jailFine)} first.` : `Locked in ${JAIL_NAME}, try ${Math.min(3, cur.jailTries + 1)} of 3`
+          : squareSummary(g, pos, you)}</p>
       </div>
     );
   }
+  const who = debtor || cur;
   return (
-    <div className="centre">
-      <p className="centre-turn" style={{ '--pc': (debtor || cur).color }}>
-        <span className="centre-dot" aria-hidden="true" />
-        <span>{line}</span>
-      </p>
-      <Dice values={roll.values} rollId={roll.id} size={dieSize} label="Last roll" showTotal={roll.id > 0 || !!g.dice} />
+    <div className="centre" data-deciding={deciding ? 'true' : undefined}>
+      <div className="centre-top">
+        <p className="centre-turn" style={{ '--pc': who.color }}>
+          <span>{line}</span>
+        </p>
+        {deciding ? null : (
+          <div className="dice-spot" data-ready={ready ? 'true' : undefined}>
+            <Dice values={roll.values} rollId={roll.id} size={dieSize} label="Last roll" showTotal={!ready && (roll.id > 0 || !!g.dice)} />
+            {ready ? (
+              <button type="button" className="dice-btn" onClick={() => { if (act({ type: 'roll' })) setRolledAt(g.seq); }}>
+                <span>{cur.inJail ? 'Tap to try for a double' : g.rollAgain ? 'Double! Tap to roll again' : 'Tap the dice to roll'}</span>
+              </button>
+            ) : null}
+          </div>
+        )}
+      </div>
       {body}
-      <p className="bank-stock" data-low={g.bank.houses <= 4 || g.bank.hotels <= 1 ? 'true' : undefined}>
-        <span className="fo-sr">The bank has </span>
-        <span aria-hidden="true">Bank: </span><b className="fo-num">{g.bank.houses}</b> {g.bank.houses === 1 ? W.office : W.offices} · <b className="fo-num">{g.bank.hotels}</b> {g.bank.hotels === 1 ? W.hq : W.hqs}
-      </p>
+      {!over && !deciding && !beat && (g.bank.houses <= 4 || g.bank.hotels <= 1) ? (
+        <p className="bank-stock" data-low="true">Bank is low: <b className="fo-num">{g.bank.houses}</b> {g.bank.houses === 1 ? W.office : W.offices}, <b className="fo-num">{g.bank.hotels}</b> {g.bank.hotels === 1 ? W.hq : W.hqs} left</p>
+      ) : null}
     </div>
   );
 }
 
-// Someone bought (or won) a company: its mark big in an owner-colour ring, and one line.
-function BuyMoment({ head, you, g }) {
-  const sq = SQUARES[head.square];
-  const owner = g.players.find((p) => p.name === head.who);
-  const who = owner && owner.id === you ? 'You' : head.who;
+// Buy it or auction it: the actions come from the same model as the panel's (and share its B and A keys).
+function Sale({ g, room, you, i, onOpen, onDetail }) {
+  const model = actionModel(g, room, you);
+  const [sent, setSent] = useState(null);
+  const busy = sent === g.seq;
+  const run = (a) => {
+    if (a.disabled) { toast(a.reason, 'info'); return; }
+    if (a.open) onOpen(a.open); else if (!busy && act(a.action)) setSent(g.seq);
+  };
+  const short = model.main.find((a) => a.key === 'buy' && a.disabled);
   return (
-    <div className="buy-moment" key={head.id} style={{ '--own': head.color || 'var(--f-ember)' }}>
-      <span className="buy-moment-mark">
-        {sq?.brand ? <BrandLogo brand={sq.brand.startsWith('name:') ? null : sq.brand} name={head.name} />
-          : <Icon name={iconForType(sq?.type) || 'buy'} size={44} className="buy-moment-icon" />}
+    <section className="sale" style={{ '--band': bandOf(i) || 'transparent' }} aria-label={`${THEME.squares[i].name} is for sale`}>
+      <p className="landed-name landed-with-mark"><Mark i={i} />{THEME.squares[i].name}</p>
+      <p className="sale-note">{short ? short.reason : model.note}</p>
+      <div className="sale-btns">
+        {model.main.map((a) => (
+          <button key={a.key} type="button" className={a.key === 'buy' ? 'btn btn-primary sale-buy' : 'btn'} aria-disabled={a.disabled || busy ? 'true' : undefined}
+            aria-keyshortcuts={SHORTCUTS[a.key]?.toUpperCase()} onClick={() => run(a)}>
+            {a.label}
+          </button>
+        ))}
+      </div>
+      <button type="button" className="link-btn sale-more" onClick={() => onDetail(i)}>See rents</button>
+    </section>
+  );
+}
+
+// Someone bought (or won) a ticket: its mark big in an owner-colour ring, the happy buyer, and one line.
+function BuyMoment({ beat, you, g, mood }) {
+  const owner = playerById(g, beat.pid);
+  return (
+    <div className="buy-moment" key={beat.id} style={{ '--own': owner?.color || 'var(--f-accent)' }} aria-live="polite">
+      <span className="buy-moment-pair">
+        <span className="buy-moment-mark"><Mark i={beat.square} className="buy-moment-icon" always /></span>
+        {owner ? <Buddy id={owner.avatar} color={owner.color} mood={mood || 'happy'} size={86} /> : null}
       </span>
-      <p className="buy-moment-line"><span className="who">{who}</span> {head.verb} {head.name}</p>
-      <p className="buy-moment-sub">{head.verb === 'won' ? 'at auction for ' : 'for '}<b className="fo-num">{head.amount}</b></p>
+      <p className="buy-moment-line"><span className="who">{owner?.id === you ? 'You' : owner?.name}</span> {beat.verb} {THEME.squares[beat.square].name}</p>
+      <p className="buy-moment-sub">{beat.verb === 'won' ? 'at auction for ' : 'for '}<b className="fo-num">{money(beat.amount)}</b></p>
     </div>
   );
 }

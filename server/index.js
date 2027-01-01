@@ -10,6 +10,7 @@ import { WebSocketServer } from 'ws';
 import { createGame, act, cleanSettings, defaultSettings, MAX_PLAYERS, whoMustAct, finalStandings } from '../shared/engine.js';
 import THEME from '../shared/theme.js';
 import { botAction, botFallback, BOT_NAMES } from '../shared/bot.js';
+import { freeAvatar, isAvatar } from '../shared/avatars.js';
 // node:sqlite prints an "experimental" warning when it loads; drop only that one line, keep every other warning.
 process.removeAllListeners('warning');
 process.on('warning', (w) => {
@@ -234,7 +235,7 @@ function saveNow() {
         code: r.code, hostId: r.hostId, settings: r.settings, game: r.game, chat: r.chat.slice(-60), chatSeq: r.chatSeq, touched: r.touched, creatorIp: r.creatorIp,
         gameId: r.gameId || null, startedAt: r.startedAt || null, recorded: !!r.recorded, paused: r.paused || null,
         members: r.members.map((m) => ({
-          id: m.id, name: m.name, token: m.token, role: m.role, bot: !!m.bot, standIn: !!m.standIn, userId: m.userId || null, picture: m.picture || null,
+          id: m.id, name: m.name, token: m.token, role: m.role, bot: !!m.bot, standIn: !!m.standIn, userId: m.userId || null, picture: m.picture || null, avatar: m.avatar || null,
         })),
       }));
       const tmp = `${STATE_FILE}.tmp`;
@@ -266,6 +267,7 @@ function restoreRooms() {
         debtTimer: null, debtDeadline: null, lastOnline: Date.now(),
       };
       for (const m of room.members) m.offlineSince = Date.now();
+      for (const m of room.members) if (m.role === 'player' && !isAvatar(m.avatar)) m.avatar = pickAvatar(room); // saved before characters
       rooms.set(room.code, room);
       if (room.game && room.game.phase === 'over' && !room.recorded) recordFinished(room); // ended just before a restart
       if (room.game && (room.game.themeVersion || 0) !== (THEME.version || 0)) closeOldBoardGame(room);
@@ -292,11 +294,15 @@ function closeOldBoardGame(room) {
   console.log(`room ${room.code}: closed a game saved on an older board version`);
 }
 
+// Characters (shared/avatars.js): every seat gets a different one; the wanted one if it is free.
+const pickAvatar = (room, wanted, prefer) => freeAvatar(room.members.map((x) => x.avatar).filter(Boolean), wanted, prefer);
+
 function publicMember(m) {
   const out = { id: m.id, name: m.name, role: m.role, online: m.bot ? true : m.sockets.size > 0, userId: m.userId || null };
   if (m.picture) out.picture = m.picture;
   if (m.bot) out.bot = true;
   if (m.standIn) out.standIn = true;
+  if (m.avatar) out.avatar = m.avatar;
   return out;
 }
 
@@ -653,7 +659,7 @@ function handle(ws, msg) {
     }
     if (rooms.size >= MAX_ROOMS) return err(ws, 'The server is full right now. Try again later.');
     const room = makeRoom(ws.ip);
-    const m = { id: newId(), name, token: newToken(), role: 'player', sockets: new Set(), userId: user ? user.id : null, picture: (user && user.picture) || null };
+    const m = { id: newId(), name, token: newToken(), role: 'player', sockets: new Set(), userId: user ? user.id : null, picture: (user && user.picture) || null, avatar: freeAvatar([], msg.avatar) };
     room.members.push(m);
     room.hostId = m.id;
     return attach(ws, room, m);
@@ -669,7 +675,7 @@ function handle(ws, msg) {
       // Rejoin by account from any device: this account already has a member here, so attach to it.
       const mine = room.members.find((x) => x.userId === user.id);
       if (mine) {
-        if (mine.role === 'spectator' && !wantsWatch && !room.game && players.length < MAX_PLAYERS) mine.role = 'player';
+        if (mine.role === 'spectator' && !wantsWatch && !room.game && players.length < MAX_PLAYERS) { mine.role = 'player'; mine.avatar = pickAvatar(room, msg.avatar); }
         if (mine.standIn) {
           mine.bot = false;
           mine.standIn = false;
@@ -696,7 +702,7 @@ function handle(ws, msg) {
     }
     const m = {
       id: newId(), name, token: newToken(), role: wantsWatch ? 'spectator' : 'player', sockets: new Set(),
-      userId: user ? user.id : null, picture: (user && user.picture) || null,
+      userId: user ? user.id : null, picture: (user && user.picture) || null, avatar: wantsWatch ? null : pickAvatar(room, msg.avatar),
     };
     room.members.push(m);
     if (wantsWatch) addChat(room, null, `${name} is watching.`, 'system');
@@ -726,6 +732,14 @@ function handle(ws, msg) {
   if (!room || !m) return err(ws, 'Join a room first.');
   room.touched = Date.now();
 
+  if (t === 'avatar') {
+    if (m.role !== 'player') return err(ws, 'Only players pick a character.');
+    if (!isAvatar(msg.id)) return err(ws, 'That character does not exist.');
+    if (room.members.some((x) => x.id !== m.id && x.avatar === msg.id)) return err(ws, 'Someone in this room already has that character.');
+    if (m.avatar === msg.id) return;
+    m.avatar = msg.id;
+    return broadcast(room);
+  }
   if (t === 'chat') {
     const text = String(msg.text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 240);
     if (!text) return undefined;
@@ -764,7 +778,7 @@ function handle(ws, msg) {
     const taken = new Set(room.members.map((x) => x.name.toLowerCase()));
     let name = cleanName(msg.name);
     if (!name || taken.has(name.toLowerCase())) name = BOT_NAMES.find((n) => !taken.has(n.toLowerCase())) || `Computer ${players.length + 1}`;
-    room.members.push({ id: newId(), name, token: newToken(), role: 'player', bot: true, sockets: new Set() });
+    room.members.push({ id: newId(), name, token: newToken(), role: 'player', bot: true, sockets: new Set(), avatar: pickAvatar(room, null, ['robot', 'alien', 'owl']) });
     return broadcast(room);
   }
   if (t === 'removeBot') {

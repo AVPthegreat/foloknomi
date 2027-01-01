@@ -42,8 +42,7 @@ export function readableOn(color) {
 export function bandOf(theme, sq) {
   if (!sq) return '#3a4257';
   if (sq.group && theme.groups[sq.group]) return theme.groups[sq.group].color;
-  if (sq.type === 'station') return '#5b657d';
-  if (sq.type === 'utility') return (theme.groups.utility && theme.groups.utility.color) || '#8a8f98';
+  if (theme.groups[sq.type]) return theme.groups[sq.type].color; // Cloud and Infra: white and silver
   return '#3a4257';
 }
 export function setNameOf(theme, sq) {
@@ -59,6 +58,8 @@ export const setKeyOf = (sq) => (sq.group ? sq.group : sq.type);
 // ---------- rules: the engine's, through live bindings ----------
 export const groupSquares = (theme, group) => L.groupSquares(theme, group);
 export const ownsSet = (game, theme, pid, group) => L.ownsSet(game, theme, pid, group);
+export const ownedInGroup = (game, theme, pid, group) => L.ownedInGroup(game, theme, pid, group);
+export const setNeed = (theme, group) => L.setNeed(theme, group);
 export function countOwned(game, theme, pid, type) {
   let n = 0;
   theme.squares.forEach((sq, i) => { if (sq.type === type && game.props[i] && game.props[i].owner === pid) n += 1; });
@@ -88,8 +89,8 @@ export const unmortgageProblem = (game, theme, pid, idx) => waitAuction(game) ||
 // Why a property cannot go into a trade (null = it can).
 export function tradeProblem(game, theme, idx) {
   const sq = theme.squares[idx];
-  if (sq.type === 'property' && groupSquares(theme, sq.group).some((j) => game.props[j].houses > 0)) {
-    return `Sell the offices in the ${theme.groups[sq.group].name} set before trading it.`;
+  if (sq.type === 'property' && ownedInGroup(game, theme, game.props[idx].owner, sq.group).some((j) => game.props[j].houses > 0)) {
+    return `Sell the offices on ${theme.groups[sq.group].name} before trading it.`;
   }
   return null;
 }

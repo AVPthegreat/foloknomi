@@ -19,7 +19,7 @@ import Dialog from './Dialog.jsx';
 import { Icon } from './icons.jsx';
 import { splitCardText } from './rules.js';
 
-const ACCENTS = { pivot: '#ffb86b', funding: '#7cc8ff' };
+const ACCENTS = { pivot: 'var(--f-pivot)', funding: 'var(--f-funding)' };
 
 export function cardFromFx(fx, theme, game, you) {
   if (!fx || fx.kind !== 'card') return null;

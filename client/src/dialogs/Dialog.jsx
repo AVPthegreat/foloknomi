@@ -19,6 +19,7 @@
 //                  itself, so Enter never fires a first control such as Sell by accident; Tab enters the controls)
 //   inline         render in place with no backdrop or portal (for galleries and tests)
 //   container      DOM node to portal into (default document.body)
+import Buddy from '../ui/Buddy.jsx';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './icons.jsx';
@@ -175,19 +176,7 @@ export function usePending(seq, error) {
 
 // Small shared bits
 export function Avatar({ player, size = 28 }) {
-  if (!player) return null;
-  const color = player.color || '#5b657d';
-  return (
-    <span className="fo-dlg-avatar" style={{ '--pc': color, width: size, height: size, fontSize: Math.round(size * 0.46) }} aria-hidden="true">
-      <span style={{ color: readable(color) }}>{(String(player.name || '?').trim()[0] || '?').toUpperCase()}</span>
-    </span>
-  );
-}
-function readable(color) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(String(color || ''));
-  if (!m) return '#0b0d12';
-  const [r, g, b] = [0, 2, 4].map((k) => { const c = parseInt(m[1].slice(k, k + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#0b0d12' : '#ffffff';
+  return player ? <Buddy id={player.avatar} color={player.color} mood={player.bankrupt ? 'out' : 'idle'} bust size={size} /> : null;
 }
 
 export function Levels({ houses, label }) {
