@@ -84,9 +84,10 @@ placed.forEach((c, k) => {
   };
 });
 
-// Board value and starting cash (starting_cash_pct_of_board of every buyable square's price, rounded).
+// Board value and starting cash: a fixed starting_cash (v0.4.1: 15,000, Business classic), or else
+// starting_cash_pct_of_board of every buyable square's price, rounded.
 const boardValue = src.squares.reduce((n, s) => n + (s.type === 'street' ? streetAt[s.index].price : s.price || 0), 0);
-const startingCash = round((boardValue * eco.starting_cash_pct_of_board) / 100, eco.starting_cash_round);
+const startingCash = Number.isFinite(eco.starting_cash) ? eco.starting_cash : round((boardValue * eco.starting_cash_pct_of_board) / 100, eco.starting_cash_round);
 const seen = new Set();
 const startingCashOptions = eco.starting_cash_options
   .map((o) => ({ value: o.value ?? startingCash + o.offset, label: o.label, ...(o.recommended ? { recommended: true } : {}) }))

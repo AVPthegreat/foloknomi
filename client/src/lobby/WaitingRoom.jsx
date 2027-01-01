@@ -133,8 +133,8 @@ export default function WaitingRoom({
   const cashNote = (v) => {
     const o = (cashMeta || []).find((x) => Number(x.value) === v);
     if (!o) return null;
-    if (o.recommended) return 'Recommended';
     const label = String(o.label || '').trim();
+    if (o.recommended) return /recommended/i.test(label) ? label : 'Recommended'; // "Recommended · Business classic"
     return label && label !== money(v) && !/^[^A-Za-z]*$/.test(label) ? label : null;
   };
   const code = String(room.code || '');

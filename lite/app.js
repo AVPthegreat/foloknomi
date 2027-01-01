@@ -4,7 +4,7 @@ import { buildProblem, sellProblem, mortgageProblem, unmortgageProblem, rentFor,
 
 const $app = document.getElementById('app');
 const money = (n) => `${THEME.currency}${Number(n).toLocaleString('en-IN')}`;
-// Starting cash choices come from the theme (v0.4: about 22% of the board's value); a saved odd value still shows.
+// Starting cash choices come from the theme (v0.4.1: Rs 15,000 recommended); a saved odd value still shows.
 const cashOptions = (current) => {
   const opts = (THEME.startingCashOptions || [1000, 1500, 2000, 2500, 3000].map((value) => ({ value }))).slice();
   if (Number.isFinite(current) && !opts.some((o) => o.value === current)) opts.push({ value: current });

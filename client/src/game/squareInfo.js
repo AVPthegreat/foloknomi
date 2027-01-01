@@ -118,3 +118,34 @@ export function boardGuide(g) {
     { icon: 'gotojail', title: sqName('gotojail') || 'Outage', text: `Go straight to the ${JAIL_NAME}. No salary.` },
   ];
 }
+
+// ---------- the rules card of a square (theme.rulesPanel), for the square popup and "How to play" ----------
+// Which rulesPanel entry explains a square: by its type (and deck), else by a matching title.
+const RULE_OF_TYPE = { start: 'launch', rest: 'cafe', jail: 'server_room', gotojail: 'outage', tax: 'tax', property: 'colours', station: 'clouds', utility: 'infra' };
+const RULE_ICON = { launch: 'go', cafe: 'parking', server_room: 'jail', outage: 'gotojail', pivot: 'chance', funding: 'chest', tax: 'tax', colours: 'buy', clouds: 'station', infra: 'utility' };
+const RULE_TONE = { launch: 'ok', cafe: 'warm', server_room: 'bad', outage: 'bad', pivot: 'pivot', funding: 'funding', tax: 'bad', colours: 'ink', clouds: 'ink', infra: 'ink' };
+
+// Every rule, in board order: the theme's rules panel, plus clouds and infra (the theme has no entry for them).
+export function allRules(g) {
+  const list = Array.isArray(THEME.rulesPanel) ? THEME.rulesPanel.filter((r) => r && r.title && r.text) : [];
+  const rows = list.map((r) => ({ id: String(r.id || r.title), title: r.title, text: r.text }));
+  const has = (id) => rows.some((r) => r.id === id);
+  const guide = boardGuide(g);
+  if (!rows.length) return guide.filter((r) => r.title).map((r) => ({ id: r.title, title: r.title, text: r.text, icon: r.icon, tone: 'ink' }));
+  if (!has('clouds') && THEME.squares.some((s) => s.type === 'station')) rows.push({ id: 'clouds', title: 'Clouds', text: `Rent is ${THEME.stationRent.map((r) => money(r)).join(', ')} by how many clouds the owner holds. No colour, and nothing can be built on them. A "next cloud" card charges double rent.` });
+  if (!has('infra') && THEME.squares.some((s) => s.type === 'utility')) rows.push({ id: 'infra', title: 'Utilities', text: `Rent is the dice roll times ${THEME.utilityTimes[0]}, or times ${THEME.utilityTimes[1]} when one player owns both. No colour, and nothing can be built on them.` });
+  return rows.map((r) => ({ ...r, icon: RULE_ICON[r.id] || 'info', tone: RULE_TONE[r.id] || 'ink' }));
+}
+
+export function ruleForSquare(g, i) {
+  const sq = THEME.squares[i];
+  if (!sq) return null;
+  const rows = allRules(g);
+  const id = sq.type === 'card' ? sq.deck : RULE_OF_TYPE[sq.type];
+  return rows.find((r) => r.id === id) || rows.find((r) => r.title === sq.name) || null;
+}
+
+// Split a rule into plain text and amounts (money and counts), so the amounts can be set in bold.
+export function ruleParts(text) {
+  return String(text || '').split(/(₹\s?[\d,]+|\b\d+(?:,\d{3})*%?)/).filter((s) => s !== '').map((s) => ({ s, bold: /^(₹|\d)/.test(s) }));
+}

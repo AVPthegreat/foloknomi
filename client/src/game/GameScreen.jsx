@@ -15,7 +15,7 @@ import { ChatBox, EventLog, Fold, useFolds } from '../bits.jsx';
 import { TradeDialog, BuildDialog, MortgageDialog, DebtDialog, AuctionDialog, WinnerScreen } from '../dialogs/index.js';
 import useGameFx, { buzz } from './useGameFx.js';
 import Centre from './Centre.jsx';
-import { Tabs, TurnHeader, ActionPanel, Offers, MoneyLog, MyTickets, SquareActions, MenuDialog, VoteLine, PauseRequestLine, RulesList } from './Panels.jsx';
+import { Tabs, TurnHeader, ActionPanel, Offers, MoneyLog, MyTickets, SquareActions, MenuDialog, VoteLine, PauseRequestLine } from './Panels.jsx';
 import { SquareSheet, BoardGuide, EndVoteSheet, PausedBanner } from './Sheets.jsx';
 import { pausedOf, pauseRequestOf, whoIsBack, endVoteOf } from './protocol.js';
 import { toast } from '../net.js';
@@ -128,13 +128,19 @@ export default function GameScreen({ room, you, skew }) {
   const badge = unread > 0 ? <span className="badge" aria-label={`${unread} new`}>{unread > 9 ? '9+' : unread}</span> : null;
   const owned = Object.values(g.props).filter((pr) => pr.owner === you).length;
   const tickets = <MyTickets g={g} you={you} onOpen={onChip} />;
-  // the same three histories on both layouts; on a phone the History tab opens with the events showing
+  // the same three panels on both layouts, as cards: My money open by default, History and Chat folded (each remembered on this
+  // device); the square rules live in the popup of each square, and all of them in "How to play"
   const histories = (
     <>
-      <Fold title="History" className="fold-log" {...fold(desk ? 'log' : 'log-phone', !desk)}><EventLog game={seen} /></Fold>
-      {me ? <Fold title="My money" {...fold('money')}><MoneyLog g={seen} you={you} /></Fold> : null}
-      <Fold title="Chat" badge={badge} {...chatFold}><ChatBox room={room} you={you} compact /></Fold>
-      <Fold title="Square rules" className="fold-rules" {...fold(desk ? 'rules' : 'rules-phone', desk)}><RulesList g={g} /></Fold>
+      {me ? <Fold title="My money" className="fold-money" {...fold('money', true)}><MoneyLog g={seen} you={you} /></Fold> : null}
+      <Fold title="History" className="fold-log" {...fold(desk ? 'log' : 'log-phone', false)}><EventLog game={seen} /></Fold>
+      <Fold title="Chat" className="fold-chat" badge={badge} {...chatFold}><ChatBox room={room} you={you} compact /></Fold>
+      <p className="side-howto">
+        <button type="button" className="howto-btn" onClick={() => setDialog('guide')}>
+          <Icon name="info" size={16} /><span>How to play</span>
+        </button>
+        <span className="muted small">Tap any square for its rules.</span>
+      </p>
     </>
   );
   const board = (

@@ -1,6 +1,6 @@
 // Presentational pieces of the game screen. They render what game/logic.js computes and call send()/act().
 import { useEffect, useRef, useState } from 'react';
-import { Icon, iconForType } from '../ui/icons.jsx';
+import { Icon } from '../ui/icons.jsx';
 import { Cash } from '../ui/PlayerPanel.jsx';
 import { readableOn } from '../ui/Board.jsx';
 import { act, send, leaveRoom, toast } from '../net.js';
@@ -12,7 +12,6 @@ import { W } from '../words.js';
 import { BuddyPicker } from '../ui/Buddy.jsx';
 import { pickAvatar } from '../net.js';
 import { play, setSound, useSound } from '../sound.js';
-import { boardGuide } from './squareInfo.js';
 import { resign, pauseGame, unpauseGame, requestPause, dismissPause, proposeEnd, pausedOf, pauseRequestOf, endVoteOf } from './protocol.js';
 
 // ---------- tabs (WAI-ARIA pattern, arrow keys) ----------
@@ -421,7 +420,7 @@ export function MenuDialog({ open, onClose, room, you, onGuide }) {
             <li>Passing {THEME.squares[0].name} pays {money(THEME.salary)}. Doubles roll again; three doubles send you to {JAIL_NAME}.</li>
             <li>Short of cash? Sell {W.offices} or mortgage. If you still cannot pay, you are out.</li>
           </ul>
-          <p className="small"><button type="button" className="link-btn" onClick={() => { close(); onGuide(); }}>Board guide</button> · <a className="link" href="/rules" target="_blank" rel="noopener">The full rules</a></p>
+          <p className="small"><button type="button" className="link-btn" onClick={() => { close(); onGuide(); }}>How to play</button> · <a className="link" href="/rules" target="_blank" rel="noopener">The full rules</a></p>
         </details>
         {isHost && live ? (
           paused
@@ -450,50 +449,5 @@ export function MenuDialog({ open, onClose, room, you, onGuide }) {
         <button type="button" className="btn btn-quiet" onClick={() => { if (confirm('Leave this screen? Your seat stays in the game and is saved on this device: pick it up again from Your saved games on the home page.')) leaveRoom(); }}>Leave the game</button>
       </div>
     </Modal>
-  );
-}
-
-// ---------- the rules of the special squares (theme.rulesPanel), like a rules card beside the board ----------
-const RULE_ICON = { launch: 'go', start: 'go', cafe: 'parking', rest: 'parking', server_room: 'jail', jail: 'jail', outage: 'gotojail', gotojail: 'gotojail',
-  pivot: 'chance', funding: 'chest', tax: 'tax', colours: 'buy', colors: 'buy', cloud: 'station', station: 'station', infra: 'utility', utility: 'utility' };
-export function rulesRows(g) {
-  const list = Array.isArray(THEME.rulesPanel) ? THEME.rulesPanel.filter((r) => r && r.title && r.text) : [];
-  if (list.length) return list.map((r) => ({ id: String(r.id || r.title), title: r.title, text: r.text, icon: RULE_ICON[r.id] || iconForType(r.id) || 'info' }));
-  return boardGuide(g).filter((r) => r.title).map((r) => ({ id: r.title, title: r.title, text: r.text, icon: r.icon }));
-}
-// The list alone, for a folding panel (the game screen's "Square rules").
-export function RulesList({ g }) {
-  const rows = rulesRows(g);
-  if (!rows.length) return <p className="muted small">No special squares on this board.</p>;
-  return (
-    <ul className="rules-panel-list" aria-label="What the special squares do">
-      {rows.map((r) => (
-        <li key={r.id}>
-          <span className="rules-panel-icon" aria-hidden="true"><Icon name={r.icon} size={16} /></span>
-          <span className="rules-panel-text"><b>{r.title}</b> {r.text}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-export function RulesPanel({ g, defaultOpen = false, className = '' }) {
-  const rows = rulesRows(g);
-  if (!rows.length) return null;
-  return (
-    <details className={`rules-panel ${className}`.trim()} open={defaultOpen || undefined}>
-      <summary className="rules-panel-head">
-        <Icon name="info" size={16} />
-        <span>Square rules</span>
-        <span className="rules-panel-chev" aria-hidden="true" />
-      </summary>
-      <ul className="rules-panel-list">
-        {rows.map((r) => (
-          <li key={r.id}>
-            <span className="rules-panel-icon" aria-hidden="true"><Icon name={r.icon} size={16} /></span>
-            <span className="rules-panel-text"><b>{r.title}</b> {r.text}</span>
-          </li>
-        ))}
-      </ul>
-    </details>
   );
 }

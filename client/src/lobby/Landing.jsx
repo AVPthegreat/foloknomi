@@ -7,7 +7,7 @@ import { msg, cleanCode, lobbyErrorKind, CODE_LENGTH, MAX_PLAYERS } from './prot
 const NAME_MAX = 18; // server cleanName() keeps 18 characters
 
 // the board's four colour groups (theme v0.4): red, blue, green, yellow
-const SET_STRIP = ['#FF5A36', '#3D5AFE', '#00D98B', '#FFE600'];
+const SET_STRIP = ['#FF5A36', '#3D5AFE', '#1FAF6E', '#FFE600'];
 // Decorative deed cards (laptop only). Made-up companies, not board squares.
 const DEEDS = [
   { set: 'Red', name: 'Ramen Labs', price: 60, rent: 4, color: '#FF5A36' },

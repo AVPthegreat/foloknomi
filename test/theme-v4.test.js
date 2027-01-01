@@ -23,7 +23,7 @@ describe('v0.4 board data', () => {
   it('four colours with the contract colours; clouds and utilities keep their greys', () => {
     expect(THEME.groups.red).toEqual({ name: 'Red', color: '#FF5A36' });
     expect(THEME.groups.blue).toEqual({ name: 'Blue', color: '#3D5AFE' });
-    expect(THEME.groups.green).toEqual({ name: 'Green', color: '#00D98B' });
+    expect(THEME.groups.green).toEqual({ name: 'Green', color: '#1FAF6E' });
     expect(THEME.groups.yellow).toEqual({ name: 'Yellow', color: '#FFE600' });
     expect(THEME.groups.station.name).toBe('Cloud');
     expect(THEME.groups.utility.name).toBe('Utility');
@@ -65,15 +65,14 @@ describe('v0.4 board data', () => {
     expect(THEME.squares.filter((q) => q.type === 'tax').map((q) => q.amount)).toEqual([2000, 1000]);
     expect(THEME.setThreshold).toBe(3);
   });
-  it('starting cash is 22% of the board, rounded to 500, with 3-4 options incl. Business classic 15,000', () => {
+  it('starting cash: Rs 15,000 by default (Recommended · Business classic), options 10,000 / 12,500 / 15,000 / 17,500', () => {
     const total = THEME.squares.reduce((n, q) => n + (q.price || 0), 0);
     expect(THEME.boardValue).toBe(total);
-    expect(THEME.startingCash).toBe(Math.round((total * 0.22) / 500) * 500);
+    expect(THEME.startingCash).toBe(15000);
     const opts = THEME.startingCashOptions;
-    expect(opts.length).toBeGreaterThanOrEqual(3);
-    expect(opts.length).toBeLessThanOrEqual(4);
-    expect(opts.filter((o) => o.recommended)).toEqual([{ value: THEME.startingCash, label: 'Recommended', recommended: true }]);
-    expect(opts.find((o) => o.value === 15000).label).toBe('Business classic');
+    expect(opts.map((o) => o.value)).toEqual([10000, 12500, 15000, 17500]);
+    expect(opts.filter((o) => o.recommended)).toEqual([{ value: 15000, label: 'Recommended · Business classic', recommended: true }]);
+    expect(THEME.rulesText).not.toMatch(/22%/);
     for (const o of opts) expect(cleanSettings({ startingCash: o.value }).startingCash).toBe(o.value);
     expect(setup().players[0].cash).toBe(THEME.startingCash);
     expect(defaultSettings(THEME)).toMatchObject({ startingCash: THEME.startingCash, jackpot: true });

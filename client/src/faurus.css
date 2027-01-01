@@ -784,3 +784,61 @@ body { margin: 0; font-family: var(--f-font); color: var(--f-text); -webkit-font
 /* lobby: a note under a starting cash amount ("Recommended") */
 .fo-lb-seg-opt[data-note] > span:not(.fo-lb-sr) { grid-auto-flow: row; gap: 1px; align-content: center; padding-block: 4px; line-height: 1.15; }
 .fo-lb-seg-note { display: block; max-width: 100%; white-space: normal; text-wrap: balance; text-align: center; font-size: 9.5px; font-weight: 700; letter-spacing: 0; line-height: 1.1; opacity: 0.9; }
+
+/* ---------- v0.4.1 (1 Jan 2027): brand-coloured marks, the left side as cards, square rules in a popup ---------- */
+/* company marks in their brand colours: readable() gives each one a light-board and a dark-board shade */
+.brand-logo { color: var(--ink-l, var(--f-text)); }
+:root[data-mode="dark"] .brand-logo { color: var(--ink-d, var(--f-text)); }
+.brand-logo .bl-ink { color: var(--ink-l); }
+:root[data-mode="dark"] .brand-logo .bl-ink { color: var(--ink-d); }
+
+/* the side panels: one bordered card per section, the same spacing everywhere, subtle in light and dark */
+.desk-left { gap: 10px; padding: 0 2px 14px; }
+.desk-left > .side-players, .desk-left > .fold, .pane > .fold {
+  background: var(--f-b2); border: 1px solid var(--f-line); border-radius: 14px; box-shadow: none !important;
+}
+:root[data-mode="dark"] :is(.desk-left > .side-players, .desk-left > .fold, .pane > .fold) { background: #161716; border-color: #2e302e; }
+.desk-left > .side-players { padding: 12px 8px 8px; gap: 6px; }
+.desk-left > .side-players .fo-panel-title { padding: 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--f-muted); }
+.pane > .fold + .fold { margin-top: 10px; }
+:is(.desk-left, .pane) > .fold .fold-btn { min-height: 46px; padding: 0 12px 0 14px; font-weight: 600; font-size: 14.5px; }
+:is(.desk-left, .pane) > .fold .fold-body { padding: 2px 14px 14px; border-top: 1px solid var(--f-line); padding-top: 10px; }
+:root[data-mode="dark"] :is(.desk-left, .pane) > .fold .fold-body { border-top-color: #2e302e; }
+:is(.desk-left, .pane) > .fold .fold-title { flex: none; }
+:is(.desk-left, .pane) > .fold .badge { margin-left: 2px; background: var(--f-text); color: var(--f-b2); }
+:is(.desk-left, .pane) > .fold .chat { margin-top: 0; }
+.money-sum { margin-top: 0; }
+/* how to play: a quiet link under the cards */
+.side-howto { margin: 2px 0 0; padding: 0 4px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pane > .side-howto { margin-top: 12px; }
+.howto-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--f-line); border-radius: 999px;
+  background: var(--f-b2); color: var(--f-text); font: 500 13.5px/1 var(--f-font); cursor: pointer; }
+:root[data-mode="dark"] .howto-btn { background: #161716; border-color: #2e302e; }
+@media (hover: hover) { .howto-btn:hover { border-color: var(--f-line2); } }
+.howto-btn:focus-visible { outline: 2px solid var(--f-text); outline-offset: 2px; }
+
+/* a square's rules card: icon, kicker, title, the rule with its amounts in bold */
+.rule-card { --tone: var(--f-text); display: flex; gap: 14px; align-items: flex-start; padding: 16px; border-radius: 16px;
+  background: color-mix(in srgb, var(--tone) 7%, var(--f-b2)); border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--f-line)); }
+.rule-card[data-tone="ok"] { --tone: var(--f-ok); }
+.rule-card[data-tone="bad"] { --tone: var(--f-bad); }
+.rule-card[data-tone="warm"], .rule-card[data-tone="funding"] { --tone: var(--f-funding); }
+.rule-card[data-tone="pivot"] { --tone: var(--f-pivot); }
+.rule-card-icon { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px;
+  background: color-mix(in srgb, var(--tone) 14%, var(--f-b2)); color: var(--tone); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 28%, transparent); }
+.rule-card-body { min-width: 0; }
+.rule-card-kicker { margin: 0 0 2px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--f-muted); }
+.rule-card-title { margin: 0 0 6px; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.2; color: var(--f-text); }
+.rule-card-text { margin: 0; font-size: 15px; line-height: 1.55; color: var(--f-text2); text-wrap: pretty; }
+.rule-card-text b { color: var(--f-text); font-weight: 700; }
+.rule-card[data-compact] { gap: 12px; padding: 12px 14px; border-radius: 14px; }
+.rule-card[data-compact] .rule-card-icon { width: 34px; height: 34px; border-radius: 10px; }
+.rule-card[data-compact] .rule-card-title { font-size: 15px; margin-bottom: 3px; }
+.rule-card[data-compact] .rule-card-text { font-size: 14px; line-height: 1.5; }
+.sq-sheet[data-special] { gap: 12px; }
+.sq-sheet[data-special][data-band] { border-top: 0; margin-top: 0; padding-top: 0; }
+.sq-sheet[data-special] .sq-facts { margin: 0; }
+.how-lead { margin: 0 0 12px; }
+.how-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.sq-sheet[data-special] > .rule-card .rule-card-text { font-size: 16px; color: var(--f-text); }
+.sq-sheet[data-special] > .rule-card .rule-card-kicker { margin-bottom: 6px; }

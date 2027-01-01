@@ -1,4 +1,5 @@
-// A company mark, drawn the same way on every square: the vector logo (or a monogram) in one ink (faurus.css).
+// A company mark, drawn the same way on every square: the vector logo (or a monogram) in its brand colour, shifted by readable()
+// until it stands out on the light and the dark board (faurus.css picks --ink-l or --ink-d). A drawn mark keeps each part's colour.
 // mono: the mark takes its parent's colour (a player's company tiles, where the tile is the group colour); knock-out
 // lines ('cut' parts of a drawn mark) then take the tile colour from --logo-cut. On the board they take the square's.
 import { BRANDS, fallbackBrand, readable } from './brands.js';
@@ -13,10 +14,14 @@ export function FaurusMark({ size = 24, className = '', color = 'var(--f-accent)
   );
 }
 
-function Part({ p }) {
-  const ink = p.role === 'cut' ? 'var(--logo-cut, var(--f-b2, #fff))' : 'currentColor';
-  if (p.stroke) return <path d={p.d} fill="none" stroke={ink} strokeWidth={p.w || 2} strokeLinecap="round" strokeLinejoin="round" />;
-  return <path d={p.d} fill={ink} />;
+function Part({ p, mono }) {
+  // a knock-out line sits on the mark's own fill: its brand colour as drawn; on a player's tile (mono) the tile colour
+  const cut = p.role === 'cut' ? (mono ? 'var(--logo-cut, var(--f-b2, #fff))' : p.stroke || p.fill || 'var(--logo-cut, var(--f-b2, #fff))') : null;
+  const ink = cut || 'currentColor';
+  const own = !mono && p.role !== 'cut' ? p.fill || p.stroke : null; // the part's own brand colour, made readable
+  const paint = own ? { className: 'bl-ink', style: readable(own) } : null;
+  if (p.stroke) return <path d={p.d} fill="none" stroke={ink} strokeWidth={p.w || 2} strokeLinecap="round" strokeLinejoin="round" {...paint} />;
+  return <path d={p.d} fill={ink} {...paint} />;
 }
 
 export default function BrandLogo({ brand, name, className = '', mono = false }) {
@@ -27,7 +32,7 @@ export default function BrandLogo({ brand, name, className = '', mono = false })
   if (b.parts) {
     return (
       <span className={cls} data-kind="icon" style={ink} aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="100%" height="100%" focusable="false">{b.parts.map((p, k) => <Part key={k} p={p} />)}</svg>
+        <svg viewBox="0 0 24 24" width="100%" height="100%" focusable="false">{b.parts.map((p, k) => <Part key={k} p={p} mono={mono} />)}</svg>
       </span>
     );
   }

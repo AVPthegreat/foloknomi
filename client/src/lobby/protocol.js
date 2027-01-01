@@ -30,7 +30,7 @@ export const msg = {
 
 // Mirrors shared/engine.js (MAX_PLAYERS, DEFAULT_SETTINGS, cleanSettings bounds). Pass real values as props if they change.
 export const MAX_PLAYERS = 8;
-// Starting cash comes from the theme (v0.4: 22% of the board's value, with 3-4 choices); the room's own settings win.
+// Starting cash comes from the theme (v0.4.1: Rs 15,000 recommended, with 4 choices); the room's own settings win.
 const THEME_CASH = (Array.isArray(BUNDLED_THEME.startingCashOptions) ? BUNDLED_THEME.startingCashOptions : []).map((o) => Number(o?.value)).filter((n) => n > 0);
 export const DEFAULT_SETTINGS = { startingCash: BUNDLED_THEME.startingCash || 1500, jackpot: !!BUNDLED_THEME.cafePot, auctions: true, autoEndTurn: true, turnTimer: 90 };
 export const CASH_OPTIONS = THEME_CASH.length ? THEME_CASH : [1000, 1500, 2000, 2500, 3000];

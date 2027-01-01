@@ -27,7 +27,7 @@ Nothing from v0.1 was renamed or removed.
 | `resume` | `code`, `token` | anyone | Reconnect after a refresh. Reply: `joined` + `room`, or `resumeFailed` (forget the saved session). |
 | `leave` | | member | In the lobby: removes you (host passes to the next player). During a game: just disconnects this socket. |
 | `chat` | `text` (<= 240 chars) | member | Rate limited to 8 per 10 s. |
-| `settings` | `settings: { startingCash?, auctions?, jackpot?, turnTimer?, autoEndTurn? }` | host, lobby only | Values are clamped: startingCash 500..100000, turnTimer 0 (off) or 15..300 seconds. **v0.2.2:** turnTimer defaults to 90. **v0.4.0:** a new room starts with `theme.startingCash` (₹12,500) and `jackpot: true` (the theme's café pot default); show `theme.startingCashOptions` as the choices. |
+| `settings` | `settings: { startingCash?, auctions?, jackpot?, turnTimer?, autoEndTurn? }` | host, lobby only | Values are clamped: startingCash 500..100000, turnTimer 0 (off) or 15..300 seconds. **v0.2.2:** turnTimer defaults to 90. **v0.4.0:** a new room starts with `theme.startingCash` (₹12,500; **v0.4.1:** ₹15,000 "Recommended · Business classic", options 10,000 / 12,500 / 15,000 / 17,500) and `jackpot: true` (the theme's café pot default); show `theme.startingCashOptions` as the choices. |
 | `start` | | host, lobby only | Needs 2..8 players (computers count). |
 | `kick` | `id` | host, lobby only | Remove a member (not yourself). |
 | `addBot` | `name?` | host, lobby only | **v0.2** Add a computer player (up to 8 players total). Default names: Byte, Kernel, Cache, Pixel, Router, Socket, Lambda. |

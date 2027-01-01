@@ -4,32 +4,76 @@ import { useEffect, useRef } from 'react';
 import { Icon, iconForType } from '../ui/icons.jsx';
 import BrandLogo from '../logos/BrandLogo.jsx';
 import { Modal, useNow } from '../bits.jsx';
-import { SQUARES } from '../theme.js';
-import { squareInfo, boardGuide } from './squareInfo.js';
+import { SQUARES, THEME, money } from '../theme.js';
+import { squareInfo, allRules, ruleForSquare, ruleParts } from './squareInfo.js';
 import { voteEnd, unpauseGame } from './protocol.js';
 
+// ---------- a rule, with its amounts in bold ----------
+export function RuleText({ text }) {
+  return <>{ruleParts(text).map((p, k) => (p.bold ? <b key={k} className="fo-num">{p.s}</b> : <span key={k}>{p.s}</span>))}</>;
+}
+
+// The rules card of a special square: icon, title, the rule. `compact` is the smaller version under a company's rent table.
+export function RuleCard({ rule, kicker, compact = false, hideTitle = false, children }) {
+  if (!rule) return null;
+  return (
+    <section className="rule-card" data-tone={rule.tone} data-compact={compact ? 'true' : undefined} aria-label={`${rule.title} rules`}>
+      <span className="rule-card-icon" aria-hidden="true"><Icon name={rule.icon} size={compact ? 18 : 26} /></span>
+      <div className="rule-card-body">
+        {kicker ? <p className="rule-card-kicker">{kicker}</p> : null}
+        {hideTitle ? null : <p className="rule-card-title">{rule.title}</p>}
+        <p className="rule-card-text"><RuleText text={rule.text} /></p>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+// What the square means in this game right now (the rules card says what it does in general).
+function liveNote(g, sq) {
+  const on = !!g.settings?.jackpot;
+  if (sq.type === 'rest') return on ? null : 'The café pot is off in this game: landing here is a free rest.';
+  if (sq.type === 'tax') return `${sq.name}: pay ${money(sq.amount)} ${on ? 'into the café pot' : 'to the bank'}.`;
+  return null;
+}
+
 // ---------- a square, explained ----------
+// Special squares (Launch Day, Pivot, Funding Round, the café, Server Room, Outage, taxes, clouds, utilities) open with their
+// rules card; companies show the price and rent as before, with the colours rule under the table.
+const SPECIAL = new Set(['start', 'rest', 'jail', 'gotojail', 'card', 'tax', 'station', 'utility']);
 export function SquareSheet({ g, i, you, onClose, onGuide, children }) {
   const open = i != null;
   const info = open ? squareInfo(g, i, you) : null;
-  const sq = open ? SQUARES[i] : null;
+  const sq = open ? SQUARES[i] : null; // the board's view (card squares are 'chance' / 'chest' there)
+  const raw = open ? THEME.squares[i] : null; // the theme's own square: its type says which rule applies
+  const rule = open ? ruleForSquare(g, i) : null;
+  const special = !!raw && SPECIAL.has(raw.type) && !!rule;
+  const buyable = !!raw && (raw.type === 'station' || raw.type === 'utility');
   const mark = sq?.brand ? <BrandLogo brand={sq.brand.startsWith('name:') ? null : sq.brand} name={sq.name} className="sq-sheet-logo" />
     : sq ? <Icon name={iconForType(sq.type) || 'go'} size={22} className="sq-sheet-icon" /> : null;
+  const note = special ? liveNote(g, raw) : null;
   return (
     <Modal open={open} onClose={onClose} title={info ? info.title : ''}>
       {info ? (
-        <div className="sq-sheet" style={info.band ? { '--band': info.band } : undefined} data-band={info.band ? 'true' : undefined}>
-          <div className="sq-sheet-head">
-            <span className="sq-sheet-mark" aria-hidden="true">{mark}</span>
-            <div>
-              <p className="sq-sheet-type">{info.typeLabel}</p>
-              <p className="sq-sheet-lead">
-                {info.owner ? <span className="fo-dot" style={{ background: info.owner.color }} aria-hidden="true" /> : null}
-                {info.lead}
-              </p>
+        <div className="sq-sheet" style={info.band ? { '--band': info.band } : undefined} data-band={info.band ? 'true' : undefined} data-special={special ? 'true' : undefined}>
+          {special ? <RuleCard rule={rule} kicker={info.typeLabel} hideTitle /> : null}
+          {!special || buyable ? (
+            <div className="sq-sheet-head">
+              <span className="sq-sheet-mark" aria-hidden="true">{mark}</span>
+              <div>
+                {special ? null : <p className="sq-sheet-type">{info.typeLabel}</p>}
+                <p className="sq-sheet-lead">
+                  {info.owner ? <span className="fo-dot" style={{ background: info.owner.color }} aria-hidden="true" /> : null}
+                  {info.lead}
+                </p>
+              </div>
             </div>
-          </div>
+          ) : null}
+          {note ? <p className="sq-sheet-status">{note}</p> : null}
           {info.status ? <p className="sq-sheet-status">{info.status}</p> : null}
+          {info.facts.length && special && !buyable ? (
+            <dl className="sq-facts">{info.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="fo-num">{v}</dd></div>)}</dl>
+          ) : null}
           {info.table ? (
             <table className="sq-table">
               <caption>{info.table.caption}</caption>
@@ -43,36 +87,41 @@ export function SquareSheet({ g, i, you, onClose, onGuide, children }) {
               </tbody>
             </table>
           ) : null}
-          <details className="more" open={info.table ? undefined : true}>
-          <summary>How it works</summary>
-          {info.points.length ? <ul className="sq-points">{info.points.map((p) => <li key={p}>{p}</li>)}</ul> : null}
-          {info.facts.length ? (
-            <dl className="sq-facts">
-              {info.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="fo-num">{v}</dd></div>)}
-            </dl>
-          ) : null}
-          </details>
+          {raw.type === 'property' && rule ? <RuleCard rule={rule} compact /> : null}
+          {special && !buyable ? (
+            info.points.length ? (
+              <details className="more">
+                <summary>More detail</summary>
+                <ul className="sq-points">{info.points.map((p) => <li key={p}>{p}</li>)}</ul>
+              </details>
+            ) : null
+          ) : (
+            <details className="more" open={info.table ? undefined : true}>
+              <summary>How it works</summary>
+              {info.points.length ? <ul className="sq-points">{info.points.map((p) => <li key={p}>{p}</li>)}</ul> : null}
+              {info.facts.length ? (
+                <dl className="sq-facts">
+                  {info.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="fo-num">{v}</dd></div>)}
+                </dl>
+              ) : null}
+            </details>
+          )}
           {info.here.length ? <p className="muted small">Here now: {info.here.join(', ')}</p> : null}
           {children}
-          <p className="small sq-guide-link"><button type="button" className="link-btn" onClick={onGuide}>Board guide: every kind of square</button></p>
+          <p className="small sq-guide-link"><button type="button" className="link-btn" onClick={onGuide}>How to play: every rule</button></p>
         </div>
       ) : null}
     </Modal>
   );
 }
 
-// ---------- the board guide (first game) ----------
+// ---------- how to play: every rule in one sheet ----------
 export function BoardGuide({ open, g, onClose }) {
   return (
-    <Modal open={open} onClose={onClose} title="Board guide">
-      <p className="muted small">Tap any square on the board to see its rent, costs and owner.</p>
-      <ul className="guide-list">
-        {boardGuide(g).map((r) => (
-          <li key={r.title}>
-            <span className="guide-icon" aria-hidden="true"><Icon name={r.icon} size={20} /></span>
-            <span><b>{r.title}</b><span className="guide-text">{r.text}</span></span>
-          </li>
-        ))}
+    <Modal open={open} onClose={onClose} title="How to play">
+      <p className="muted small how-lead">Roll, move, and buy the companies you land on. Others pay you rent there. Tap any square on the board to see its rules, rent and owner.</p>
+      <ul className="how-list">
+        {allRules(g).map((r) => <li key={r.id}><RuleCard rule={r} compact /></li>)}
       </ul>
       <p className="small"><a className="link" href="/rules" target="_blank" rel="noopener">The full rules</a></p>
     </Modal>
