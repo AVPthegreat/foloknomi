@@ -351,7 +351,8 @@ describe('computers', () => {
     expect(botAction(s, THEME, 'a').type).not.toBe('resign');
   });
   it('a computer in debt with only a set left takes a VC loan instead of breaking the set', () => {
-    const s = setup({});
+    // v0.4.5: with the VC net-worth limit on, this computer (net worth under 5,000) could not borrow; the v0.4.2 case runs with it off
+    const s = setup({ vcCap: false, limitedBank: false });
     RED.slice(0, 3).forEach((i) => { s.props[i].owner = 'a'; });
     s.debts = [{ from: 'a', to: 'b', amount: 3000, reason: 'rent' }];
     P(s, 'a').cash = 1000;

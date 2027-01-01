@@ -409,3 +409,48 @@ Restore: `theme.version` stays 4, board unchanged; `migrateGame` adds the Fair p
 | `ipo` | `false`, forced `false` on restore | The IPO rule is out of play (the founder, 1 Jan): not in `HOUSE_RULES` (so not in the lobby or the rules sheet; it lives in `HIDDEN_RULES`), off for new rooms and forced off for restored games and lobbies. The engine code path is kept. |
 
 `ROOM_SWITCHES` (shared/engine.js) lists the two lobby switches with their text. `cleanSettings` takes both as booleans.
+
+## v0.4.5 loans and the bank (1 Jan 2027)
+Settings (host, lobby, group "Loans and bank"; ON for new rooms): `vcCap`, `interestOnly`, `playerLoans`, `limitedBank`. A restored game without
+these keys gets `vcCap` / `interestOnly` ON and `playerLoans` / `limitedBank` OFF (migrateGame), so it plays on as before. Engine exports `MONEY_RULES`.
+
+All through `{ t: 'act', action }` (errors never change state):
+
+| `type` | Fields | When |
+|---|---|---|
+| `takeLoan` | `amount` | as v0.4.3, plus: with `vcCap` the open principal + `amount` must stay at or under `vcCapOf()` = 30% of net worth to the thousand (at least 5,000 while net worth is 5,000+, at most 15,000); with a limited bank the reserve must stay at or above its safety level. |
+| `loanInterestOnly` | `on` | `interestOnly` on and a VC loan open: at the next Launch Day pay only `vcInterestOf()` (the instalment x 20/120, to 10); `loan.left` stays. One-shot (`loan.io`), at most 2 in a row (`loan.ioRun`); a normal instalment resets the run. |
+| `loanAsk` | `amount`, `rounds`, `collateral?` | `playerLoans` on; 500..20,000 in steps of 100, 1..4 rounds; one open request per player, 3 per table; at most 2 player loans owed; after a request closed without a deal wait a full round (unless in debt); net worth above 0; the pledge: own company, not mortgaged, not pledged, no offices on its colour. |
+| `loanCancel` | `ask` | the borrower |
+| `loanOffer` | `ask`, `rate`, `amount?` | another player: rate 0..30 (flat %), amount 500..ask (default the ask), cash covers it now, no debt, no loan owed to the borrower (no loops), at most 3 loans out. A second call is a revision (`rev` +1, at most 3). |
+| `loanPass` | `ask` | another player: Not lending |
+| `loanWithdraw` / `loanDecline` | `offer` | the lender / the borrower |
+| `loanCounter` | `offer`, `rate` | the borrower, rate below the offer's, at most 2 counters per offer, one waiting at a time |
+| `loanCounterAnswer` | `offer`, `accept` | the lender; `accept: true` signs at the counter rate |
+| `loanAccept` | `offer`, `rev?` | the borrower; `rev` must match (else "The offer changed. Check the new terms."). Signing re-checks everything (`signProblem`), incl. all balances after signing <= net worth before. |
+| `loanRepay` | `loan`, `amount?` | the borrower, any time except during an auction, no debt; pays the overdue first |
+| `buyBond` | `amount` | limited bank with a bond sale open: steps of 1,000, up to `bank.sale.left`, cash, no debt, not in an auction |
+| `proposeTrade` | sides may add `settle: [{ loan, amount }]` | only on the lender's side, for a loan between the two, amount <= balance; accepting lowers the balance (0 closes the loan, frees the pledge). A pledged company can only be traded to its lender. |
+| `loanLastCall` / `loanExpire` | `ask` | `__system__` only (the server's loan clock) |
+
+Terms (`ploanTerms`): interest = amount x rate / 100 to 10; total = amount + interest; instalment = total / rounds rounded up to 10.
+At the borrower's Launch Day (after salary, the VC instalment): the overdue first (unpaid again = default), then the instalment, each only if cash covers it
+in full (no debt). A miss: 10% late fee added, `overdue` set, record `late` +1. Default: a pledged company goes to the lender (the borrower's offices on that colour
+back to the bank at half price first), else the balance becomes a debt `{from, to: lender, reason: 'loan'}`. Rent offset: rent the lender owes the borrower first
+pays that borrower's loans from this lender (overdue first); the rest is charged in cash. Going out: pledges go to their lenders, unsecured loans owed are lost,
+loans given pass to the player who takes the estate (cancelled if that is the borrower or the bank). Net worth: + balances owed to you (borrower still in)
+- balances you owe + IOUs and bonds held.
+
+Limited bank: `game.bank` gains `reserve, start, safety, ious: [{id, to, amount, reason}], bonds: [{id, holder, principal, rate, rounds, accrued, accruals}],
+brokeSince, sale: {left, rate, rounds, opened} | null`. Start = max(7.5 x salary, 2.5 x salary x players) (15,000 / 20,000 / 30,000 for 2 / 4 / 6 on the 2,000
+board); safety 25% of it. The bank pays salaries, dividends, card and unicorn winnings and VC loans from the reserve; short = cash it has + an IOU (log kind 'bank',
+fx `{kind:'bank', what:'iou'}`), and a bond sale opens (IOUs + safety, steps of 1,000, 8% a round, up to 4 rounds of interest accrued at the holder's Launch Days).
+Mortgages, office sales and bankruptcy buy-backs are always paid (the reserve may go below zero). Money in: reserve back to zero, then IOUs oldest first, then
+(above safety) bonds, interest first. While broke or owing IOUs, taxes and fees go to the bank, not the café pot. Absent `reserve` = unlimited (as before).
+Invariant (tested over computer games): sum of cash + café pot + reserve never changes.
+
+Server: loan clock per request, `LOAN_SECONDS` (90) with a last call `LOAN_LASTCALL_SECONDS` (15) before the end; paused or frozen = held, then at least
+`LOAN_RESUME_SECONDS` (30). Snapshot adds `loanDeadlines: { [askId]: ms }` (compare with `serverNow`). New state: `game.loans`, `game.loanAsks`
+(`{id, from, amount, rounds, collateral, openedTurn, answered, lastCall}`), `game.loanOffers` (`{id, ask, lender, borrower, amount, rounds, rate, rev, revs,
+counters, counter}`), `players[].credit {onTime, late, defaults}`, `askTurn`, `lastAskTurn`. The engine also closes a request after a full round without the server.
+Loan actions count as manage actions (one auto-end reset). Log kind 'loan'; fx `{kind:'loan', what:'request'|'offer'|'counter'|'signed'|'offset'|'missed'|'default'|'seized'|'repaid'|'settled'}`.

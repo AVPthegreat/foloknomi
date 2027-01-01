@@ -4,6 +4,45 @@ Docker (VERIFIED 2026-12-25 with this exact command on a spare port: health 200,
 Works now: rooms + join by code, reconnect after refresh, spectators, chat, log, roll/move, doubles, buy, auctions, rent (sets/houses/hotels/clouds/infra), build/sell evenly, mortgage, cards, Notice Period (lock-up), tax, debts, bankruptcy, win, trades (basic), house rules.
 Restart needed for newer versions: will be noted below with a time.
 
+READY v0.4.5 2027-01-01 UTC branch jan1-045 (worktree /home/faurus/dev/folonomy-wt-045, cut from next = v0.4.4 7592c6a). Restart keeps running games (theme.version stays 4, board unchanged).
+  LOANS (the founder, Telegram 11503, 11506, 11525, 11535-11539; design /home/faurus/dev/folonomy-design/loans.md, simplified for a first version):
+    Lobby group "Loans and bank" (4 switches, ON for new rooms, listed ON/OFF in the RULES sheet): VC loan limit by net worth, Interest-only rounds, Loans between players, Limited bank.
+    Restored games: VC limit + interest-only ON, player loans + limited bank OFF (unlimited bank as before).
+  PLAYER LOANS: Ask the table (500..20,000, 1..4 rounds, optional pledged company); others offer their own flat % (0..30) or Not lending; the borrower sees the offers
+    side by side (phone: stacked), cheapest marked, with interest / you get / you pay back (instalments) / what happens if you miss twice / rent offset; Accept, Counter
+    (2 per offer; the lender accepts or keeps), Decline. ~90 s per request (server clock, last call at 15 s), never blocks a turn, auction or debt.
+    Repay: an instalment at each Launch Day, Pay now any time, rent offset (rent the lender owes you pays the loan first), or inside a trade (engine: settle on the
+    lender's side; no trade-dialog row yet). Miss = 10% late fee; miss again = default: pledge to the lender, else a debt. Caps: 1 request each, 3 on the table,
+    2 loans owed, 3 out, no loops, nobody borrows past net worth, wait a round after a request without a deal. Net worth counts loans both ways.
+  VC LOAN: 5,000/10,000/15,000 at 120% and the 25% minimum unchanged; limit = 30% of net worth (at least 5,000 while net worth allows, at most 15,000);
+    Interest only: a per-round choice in the VC dialog, pays the interest share (instalment/6: 750 on a 4,500 minimum), what you owe stays; at most 2 in a row.
+    Open v0.4.4 loans keep working (FXBE 13,500 left / 4,500 min restored unchanged).
+  LIMITED BANK (rule 10): reserve 5,000 per player (min 15,000), safety 25%; Bank chip beside the turn header (reserve + bar; amber Low; red "Bank broke · owes X")
+    with the café pot chip next to it; tap = Bank sheet (reserve, IOU queue, bonds, bond sale card with Buy). Short bank pays cash it has + an IOU; IOUs paid first
+    when money comes back; bond sale (steps of 1,000, 8% a round, up to 4 rounds); mortgages/office sales always paid; café pot pauses while broke.
+  COMPUTERS: lend from spare cash (40% max, floor 5% + record, open at floor+4 max 18%, undercut once, accept counters at or above floor, never fund a runaway leader),
+    ask for the gap to 3 offices on a set (2 rounds, once per 3 rounds), take the cheapest at last call, counter once when over 10%, pay loans off when rich,
+    interest-only when short, buy bonds from spare cash. settleDebt unchanged.
+  Rules text + rules panel (VC loan card) updated, theme re-imported (board and version unchanged). PROTOCOL.md "v0.4.5 loans and the bank".
+  Proof: 244 vitest (was 223): test/v045.test.js 19 (terms, ask/offers/counter/accept, revision check, limits, Launch Day pay, late fee, secured + unsecured default,
+    rent offset, repay + trade settle, system expiry, bot lending, bankruptcy pledge, VC limit, interest only x2 then minimum, v0.4.4 loan after migrate, IOU + payment
+    order + overdraft mortgage, bonds + interest + repayment, pot pause, VC reserve check, conservation over 3 computer games), test/v045.server.test.js 2 on a real
+    server (v0.4.4 save restores with loans/bank OFF, VC loan intact + repay; loan clock last call + expiry with LOAN_SECONDS=6). client npm run build ok.
+    20 games x 4 computers (node scripts/game-length.mjs 20 4): all 20 finished, median 107 turns (avg 122, 48..275), 0 refused, 0 stalemates; 46 VC loans,
+    134 player loans, 81 interest-only rounds, 2 defaults; bank broke (an IOU) in 4 of 20 games (66 IOUs, 5 bonds bought); money conserved at every step.
+    Restore test on a COPY of state-prod/folonomy-rooms.json, v0.4.5 on 127.0.0.1:8824: NBAC (turn 18) and FXBE (turn 78) restored, not closed, player loans and
+    limited bank OFF, the player to move rolled; FXBE's VC loan 15,000/18,000 with 13,500 left and 4,500 minimum unchanged (a Repay was refused only because the roll
+    landed on GST and made a debt: "Pay what you owe first").
+    Headless browser (live 1 human vs 3 computers on :8826 + a crafted save on :8825): lobby "Loans and bank (4 of 4 on)", Bank chip, ask 3,000 -> 2 computer offers
+    compared (cheapest tagged) -> accepted ("You owe Cache 3,270 · 1,640 at your next Launch Day"), RULES sheet lists the 4 switches ON, page scroll 0; crafted:
+    "Bank broke · owes 1,400" + "Café pot 3,400", offers compared (computers undercut 9->7, 12->8), Byte's request with Make an offer / Not lending, bond card, bought
+    a 1,000 bond (owes 1,400 -> 400), VC dialog limit 9,000 + interest-only line (250 instead of 1,500); phone Loans tab with badge; 0 page errors.
+    Shots: /tmp/claude-1001/-home-faurus-dev-faurus-p11/9bd1bf7c-b5f3-4e87-871e-a447b1a69b20/scratchpad/folo-045/.
+  Not done in this version: trade-dialog row for "clear X of the loan" (engine + protocol ready), direct offers from a player card, toasts/buzz for loan events,
+    lite client loan controls, lender-demanded collateral (the borrower pledges in the request), bond sale by lowest bids (fixed 8%).
+  Deploy: copy branch jan1-045 (client/dist is built and committed) + node_modules from the main folder, restart with the same STATE_DIR. Rollback note: a v0.4.4
+    server ignores player loans and the bank reserve in games started on v0.4.5; finish or end those games before a rollback.
+
 READY v0.4.4 2027-01-01 UTC branch jan1-044 (worktree /home/faurus/dev/folonomy-wt-044, cut from next = v0.4.3 9adad4d). Restart keeps running games (theme.version stays 4, board unchanged).
   SMOOTHNESS (the founder: "the game lags a bit"): measured first (headless Chromium, 1 human vs 3 computers, laptop view, CPU slowed 4x like a mid phone).
     Causes: every token on the board ran endless SVG animations (breathe + blink: style, layout and paint on every frame); every state push redrew all 40 squares,
