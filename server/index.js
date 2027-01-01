@@ -55,7 +55,13 @@ const END_VOTE_MS = Number(process.env.END_VOTE_MS || 60000);
 const END_VOTE_COOLDOWN_MS = Number(process.env.END_VOTE_COOLDOWN_MS || 30000);
 const PAUSE_REQUEST_MS = Number(process.env.PAUSE_REQUEST_MS || 120000);
 const PAUSED_MSG = 'The game is paused. The host can resume it.';
-const MANAGE_ACTIONS = new Set(['build', 'sell', 'mortgage', 'unmortgage', 'proposeTrade', 'cancelTrade', 'acceptTrade', 'declineTrade', 'takeover', 'takeLoan']);
+const MANAGE_ACTIONS = new Set(['build', 'sell', 'mortgage', 'unmortgage', 'proposeTrade', 'cancelTrade', 'acceptTrade', 'declineTrade', 'takeover', 'takeLoan',
+  'repayLoan', 'loanInterestOnly', 'buyBond', 'loanAsk', 'loanOffer', 'loanAccept', 'loanCounter', 'loanCounterAnswer', 'loanRepay']);
+// v0.4.5 loan requests: an independent clock per request (the turn clock keeps running); last call LOAN_LASTCALL_SECONDS
+// before the end. Paused or frozen: the clocks wait and come back with at least LOAN_RESUME_SECONDS.
+const LOAN_SECONDS = Math.max(5, Number(process.env.LOAN_SECONDS || 90));
+const LOAN_LASTCALL_SECONDS = Math.min(LOAN_SECONDS - 1, Number(process.env.LOAN_LASTCALL_SECONDS || 15));
+const LOAN_RESUME_SECONDS = Number(process.env.LOAN_RESUME_SECONDS || 30);
 const TAKEOVER_GRACE_MS = Math.max(AUTO_END_MS, Number(process.env.TAKEOVER_GRACE_MS || 12000)); // time to decide on a hostile takeover
 
 // A timer callback must never take the process down (F19).
@@ -366,6 +372,7 @@ function snapshot(room) {
     turnDeadline: room.turnDeadline,
     auctionDeadline: room.auctionDeadline,
     debtDeadline: room.debtDeadline || null,
+    loanDeadlines: room.loanDeadlines || {},
     autoEndAt: room.autoEndAt || null,
     gameId: room.gameId || null,
     paused: room.paused || null,
@@ -399,6 +406,10 @@ function armAutoEnd(room, ms) {
 }
 
 function schedule(room) {
+  scheduleClocks(room);
+  armLoanClock(room);
+}
+function scheduleClocks(room) {
   clearTimeout(room.turnTimer);
   clearTimeout(room.auctionTimer);
   clearTimeout(room.debtTimer);
@@ -445,6 +456,37 @@ function schedule(room) {
       armAutoEnd(room, offer ? TAKEOVER_GRACE_MS : AUTO_END_MS);
     }
   }
+}
+
+function armLoanClock(room) {
+  clearTimeout(room.loanTimer);
+  room.loanTimer = null;
+  const g = room.game;
+  if (!g || g.phase === 'over' || !(g.loanAsks || []).length) { room.loanDeadlines = {}; return; }
+  const now = Date.now();
+  const had = room.loanDeadlines || {};
+  const live = {};
+  for (const a of g.loanAsks) live[a.id] = had[a.id] || now + LOAN_SECONDS * 1000;
+  room.loanDeadlines = live;
+  if (room.paused || room.frozen) { room.loanHeld = true; return; }
+  if (room.loanHeld) {
+    room.loanHeld = false;
+    for (const k of Object.keys(live)) live[k] = Math.max(live[k], now + LOAN_RESUME_SECONDS * 1000);
+  }
+  let at = Infinity; let what = null;
+  for (const a of g.loanAsks) {
+    const end = live[a.id];
+    const lc = end - LOAN_LASTCALL_SECONDS * 1000;
+    if (!a.lastCall && lc < at) { at = lc; what = { type: 'loanLastCall', ask: a.id }; }
+    if (end < at) { at = end; what = { type: 'loanExpire', ask: a.id }; }
+  }
+  if (!what) return;
+  room.loanTimer = setTimeout(safe('loan clock', () => {
+    room.loanTimer = null;
+    const before = room.game;
+    runSystem(room, what);
+    if (room.game === before) armLoanClock(room);
+  }), Math.max(0, at - now));
 }
 
 function runSystem(room, action) {
@@ -499,7 +541,7 @@ function commit(room, next, force = false) {
   const changed = force || !prev || prev.turn !== next.turn || prev.phase !== next.phase || debtKey(prev) !== debtKey(next)
     || (prev.rollNo || 0) !== (next.rollNo || 0)
     || (next.auction && (!prev.auction || prev.auction.bidSeq !== next.auction.bidSeq || prev.auction.square !== next.auction.square));
-  if (changed) schedule(room);
+  if (changed) schedule(room); else armLoanClock(room);
   if (next.phase === 'over') {
     if (room.endVote) { clearTimeout(room.endVoteTimer); room.endVote = null; }
     room.paused = null;
@@ -1020,7 +1062,7 @@ function clientIp(req) {
 }
 function deleteRoom(room) {
   clearTimeout(room.turnTimer); clearTimeout(room.auctionTimer); clearTimeout(room.botTimer);
-  clearTimeout(room.debtTimer); clearTimeout(room.hostTimer); clearTimeout(room.autoEndTimer); clearTimeout(room.endVoteTimer);
+  clearTimeout(room.debtTimer); clearTimeout(room.hostTimer); clearTimeout(room.autoEndTimer); clearTimeout(room.endVoteTimer); clearTimeout(room.loanTimer);
   rooms.delete(room.code);
 }
 const socketsByIp = new Map();
