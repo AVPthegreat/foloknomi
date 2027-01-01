@@ -35,6 +35,12 @@ export const DEFAULT_SETTINGS = {
   // v0.4.4 room switches (not house rules; OFF by default and for restored games)
   autoRaise: false, // when the debt clock ends the server sells/mortgages for a HUMAN debtor; off = it only reminds
   testMode: false, // the host may pick the next dice roll (announced to everyone); the game is not recorded
+  // v0.4.5 loans and the bank (MONEY_RULES). New rooms: all ON. Restored games: the VC limit and interest-only ON,
+  // player loans and the limited bank OFF (see migrateGame), so a saved game plays on as before.
+  vcCap: true, // open VC loans at most 30% of net worth (at least 5,000 while net worth allows, at most 15,000)
+  interestOnly: true, // a VC borrower may pay only the interest share at a Launch Day, at most 2 rounds in a row
+  playerLoans: true, // loans between players: ask the table, offers at each lender's own flat %, pick the cheapest
+  limitedBank: true, // the bank starts with a visible reserve; when it runs out it pays IOUs and sells bank bonds
 };
 
 // The v0.4.2 house rules, for lobbies and the rules page: key, short title, one line.
@@ -74,8 +80,16 @@ export const FAIR_RULES = [
   { key: 'keepMortgages', on: true, title: 'Keep inherited mortgages', text: 'When a player goes bankrupt to you, you pay nothing at once for their mortgaged companies: lift each now or any time later (mortgage value + 10%). Off: the classic rule, 10% interest on each at once.' },
 ];
 export const FAIR_KEYS = FAIR_RULES.map((r) => r.key);
-export const ALL_RULE_KEYS = [...RULE_KEYS, 'ipo', ...FAIR_KEYS];
-const RULE_DEFAULT = Object.fromEntries([...RULE_KEYS.map((k) => [k, true]), ['ipo', false], ...FAIR_RULES.map((r) => [r.key, r.on])]);
+// v0.4.5 "Loans and bank" switches (the founder, Telegram 1 Jan 2027: 11503, 11506, 11525, 11535-11539).
+export const MONEY_RULES = [
+  { key: 'vcCap', on: true, title: 'VC loan limit by net worth', text: 'Your open VC loans (what you borrowed, without the 20%) may be at most 30% of your net worth: never less than 5,000 while your net worth is 5,000 or more, never more than 15,000.' },
+  { key: 'interestOnly', on: true, title: 'Interest-only rounds', text: 'Before you reach Launch Day you may choose to pay only the interest share of your VC instalment (a sixth of it) instead of the 25% minimum. What you owe stays the same. At most 2 rounds in a row; then the minimum is due.' },
+  { key: 'playerLoans', on: true, title: 'Loans between players', text: 'Ask the table for 500 to 20,000 for 1 to 4 rounds. Other players offer their own flat interest; you see the offers side by side, the cheapest marked, and pick one or counter (twice). About 90 seconds, and it never holds up the game. Repay at each Launch Day, any time, by rent the lender owes you, or inside a trade. Two missed payments in a row = default: a pledged company goes to the lender, else the rest becomes a debt.' },
+  { key: 'limitedBank', on: true, title: 'Limited bank', text: 'The bank starts with 5,000 per player (at least 15,000) after paying everyone, shown on the Bank chip. When it runs out it pays salaries and winnings in IOUs, paid first when money comes back, and players can buy bank bonds (8% a round for up to 4 rounds, repaid when the bank recovers). Mortgages and office sales are always paid.' },
+];
+export const MONEY_KEYS = MONEY_RULES.map((r) => r.key);
+export const ALL_RULE_KEYS = [...RULE_KEYS, 'ipo', ...FAIR_KEYS, ...MONEY_KEYS];
+const RULE_DEFAULT = Object.fromEntries([...RULE_KEYS.map((k) => [k, true]), ['ipo', false], ...FAIR_RULES.map((r) => [r.key, r.on]), ...MONEY_RULES.map((r) => [r.key, r.on])]);
 export const BOUNTY = 500;
 export const UNICORN = 1500;
 export const LOAN = 5000;
@@ -92,15 +106,160 @@ export const loanMinOf = (repay) => Math.ceil((repay * LOAN_MIN_PCT) / 100 / 10)
 export const loanLeft = (p) => (p && p.loan ? (Number.isFinite(p.loan.left) ? p.loan.left : p.loan.repay || LOAN_REPAY) : 0);
 // The open principal: what is left to pay back, without the 20% on top (to the nearest 10).
 export const loanPrincipal = (p) => Math.round(((loanLeft(p) * 100) / LOAN_PCT) / 10) * 10;
-// Can pid borrow `amount` now? Returns an error string or null.
-export function loanProblem(s, pid, amount) {
+// v0.4.5 (vcCap): the most a player may have open as VC principal: 30% of net worth, at least 5,000 while net worth
+// is 5,000 or more, never above 15,000 (to the thousand, rounded down).
+export const VC_CAP_PCT = 30;
+export const VC_CAP_FLOOR = 5000;
+export function vcCapOf(s, theme, pid) {
+  if (!theme || !ruleOn(s, 'vcCap')) return LOAN_MAX;
+  const nw = netWorth(s, theme, pid);
+  const raw = Math.floor((Math.max(0, nw) * VC_CAP_PCT) / 100 / 1000) * 1000;
+  return Math.min(LOAN_MAX, Math.max(nw >= VC_CAP_FLOOR ? VC_CAP_FLOOR : 0, raw));
+}
+// What pid may still borrow from the VC (cap minus the open principal).
+export const vcRoomOf = (s, theme, pid) => Math.max(0, vcCapOf(s, theme, pid) - loanPrincipal(player(s, pid)));
+// v0.4.5 (interestOnly): the interest share of this round's VC instalment (20 of every 120), to 10.
+export function vcInterestOf(p) {
+  if (!p || !p.loan) return 0;
+  const due = Math.min(loanLeft(p), p.loan.instalment || LOAN_INSTALMENT);
+  return Math.max(10, Math.round((due * (LOAN_PCT - 100)) / LOAN_PCT / 10) * 10);
+}
+export const VC_IO_MAX = 2; // interest-only rounds in a row
+// Can pid borrow `amount` now? Returns an error string or null. Pass the theme to check the net-worth limit.
+export function loanProblem(s, pid, amount, theme = null) {
   const p = player(s, pid);
   if (!ruleOn(s, 'vcLoan')) return 'VC loans are off in this game.';
   if (!p || p.bankrupt) return 'You are not in the game.';
   if (!LOAN_OPTIONS.includes(amount)) return `Pick ${LOAN_OPTIONS.map((x) => x.toLocaleString('en-IN')).join(', ')}.`;
   const open = loanPrincipal(p);
   if (open + amount > LOAN_MAX) return `Your open VC loans would be ${(open + amount).toLocaleString('en-IN')}: at most ${LOAN_MAX.toLocaleString('en-IN')} at a time. Repay some first.`;
+  if (theme && ruleOn(s, 'vcCap')) {
+    const cap = vcCapOf(s, theme, pid);
+    if (open + amount > cap) {
+      return cap <= open
+        ? `Your VC limit is ${cap.toLocaleString('en-IN')} (30% of your net worth) and you have ${open.toLocaleString('en-IN')} open. Repay some first.`
+        : `You can borrow up to ${(cap - open).toLocaleString('en-IN')} more now (limit ${cap.toLocaleString('en-IN')}: 30% of your net worth).`;
+    }
+  }
+  if (limitedBank(s) && s.bank.reserve - amount < (s.bank.safety || 0)) return `The bank is short of money (${Math.max(0, s.bank.reserve).toLocaleString('en-IN')} in reserve), so it cannot lend ${amount.toLocaleString('en-IN')} now.`;
   return null;
+}
+
+// ---------- v0.4.5 the limited bank (rule 10) ----------
+export const BANK_PER_PLAYER_SALARIES = 2.5; // 5,000 per player on the 2,000-salary board
+export const BANK_MIN_SALARIES = 7.5; // at least 15,000
+export const BANK_SAFETY_PCT = 25;
+export const BOND_RATE = 8; // % of the bond a round (simple interest), at most BOND_ROUNDS rounds
+export const BOND_ROUNDS = 4;
+export const BOND_STEP = 1000;
+export const limitedBank = (s) => !!(s && s.bank && Number.isFinite(s.bank.reserve));
+export const bankOwes = (s) => ((s && s.bank && s.bank.ious) || []).reduce((n, x) => n + x.amount, 0);
+// Broke: the reserve is empty, or the bank still owes IOUs. Taxes then go to the bank, not the café pot.
+export const bankBroke = (s) => limitedBank(s) && (s.bank.reserve <= 0 || bankOwes(s) > 0);
+export function bankStartOf(theme, nPlayers) {
+  const sal = (theme && theme.salary) || 200;
+  const reserve = Math.max(Math.round(sal * BANK_MIN_SALARIES), Math.round(sal * BANK_PER_PLAYER_SALARIES) * nPlayers);
+  return { reserve, start: reserve, safety: Math.round((reserve * BANK_SAFETY_PCT) / 100), ious: [], bonds: [], iouSeq: 0, bondSeq: 0, brokeSince: null, sale: null };
+}
+// For the UI: the Bank chip and sheet.
+export function bankView(s) {
+  if (!limitedBank(s)) return { limited: false };
+  const b = s.bank;
+  const owes = bankOwes(s);
+  const state = b.reserve <= 0 || owes > 0 ? 'broke' : b.reserve < (b.safety || 0) ? 'low' : 'ok';
+  return {
+    limited: true, reserve: b.reserve, start: b.start || 0, safety: b.safety || 0, owes, state,
+    ious: (b.ious || []).slice(), bonds: (b.bonds || []).slice(), sale: b.sale && b.sale.left > 0 ? { ...b.sale } : null,
+  };
+}
+export const bondsHeld = (s, pid) => ((s && s.bank && s.bank.bonds) || []).filter((x) => x.holder === pid).reduce((n, x) => n + x.principal + x.accrued, 0);
+export const iousHeld = (s, pid) => ((s && s.bank && s.bank.ious) || []).filter((x) => x.to === pid).reduce((n, x) => n + x.amount, 0);
+export function bondProblem(s, pid, amount) {
+  const p = player(s, pid);
+  if (!limitedBank(s)) return 'The bank is unlimited in this game.';
+  const sale = s.bank.sale;
+  if (!sale || sale.left <= 0) return 'The bank is not selling bonds right now.';
+  if (!p || p.bankrupt) return 'You are not in the game.';
+  if (!Number.isInteger(amount) || amount < BOND_STEP || amount % BOND_STEP) return `Bonds come in steps of ${BOND_STEP.toLocaleString('en-IN')}.`;
+  if (amount > sale.left) return `The bank is selling only ${sale.left.toLocaleString('en-IN')} more.`;
+  if (p.cash < amount) return 'Not enough cash.';
+  if ((s.debts || []).some((d) => d.from === pid)) return 'Pay what you owe first.';
+  if (s.phase === 'auction') return 'Wait for the auction to finish.';
+  return null;
+}
+
+// ---------- v0.4.5 loans between players ----------
+export const PLOAN_MIN = 500;
+export const PLOAN_MAX = 20000;
+export const PLOAN_STEP = 100;
+export const PLOAN_RATE_MAX = 30;
+export const PLOAN_ROUNDS_MAX = 4;
+export const PLOAN_OWED_MAX = 2; // player loans a borrower may owe at once
+export const PLOAN_OUT_MAX = 3; // loans a lender may have out
+export const PLOAN_ASKS_MAX = 3; // open requests on the table
+export const PLOAN_REVISIONS = 3;
+export const PLOAN_COUNTERS = 2;
+export const PLOAN_LATE_PCT = 10;
+// Flat interest, written as the total to pay back: 5,000 at 6% = 5,300; instalment = total / rounds, rounded up to 10.
+export function ploanTerms(amount, rate, rounds) {
+  const interest = Math.round((amount * rate) / 100 / 10) * 10;
+  const total = amount + interest;
+  const instalment = Math.ceil(total / Math.max(1, rounds) / 10) * 10;
+  return { amount, rate, rounds, interest, total, instalment };
+}
+export const loansOwed = (s, pid) => ((s && s.loans) || []).filter((l) => l.borrower === pid);
+export const loansOut = (s, pid) => ((s && s.loans) || []).filter((l) => l.lender === pid);
+export const pledgedTo = (s, idx) => { const l = ((s && s.loans) || []).find((x) => x.collateral === idx); return l ? l.lender : null; };
+export const creditOf = (p) => (p && p.credit) || { onTime: 0, late: 0, defaults: 0 };
+// Can pid pledge idx for a player loan? (their company, not mortgaged, not pledged, no offices on its colour)
+export function pledgeProblem(s, theme, pid, idx) {
+  if (idx === null || idx === undefined) return null;
+  const sq = theme.squares[idx];
+  const pr = s.props[idx];
+  if (!sq || !pr || pr.owner !== pid) return 'You do not own that company.';
+  if (pr.mortgaged) return 'A mortgaged company cannot be pledged.';
+  if (pledgedTo(s, idx)) return 'It is already pledged.';
+  if (sq.type === 'property' && ownedInGroup(s, theme, pid, sq.group).some((i) => s.props[i].houses > 0)) return `Sell the offices on your ${theme.groups[sq.group].name} companies first.`;
+  return null;
+}
+const owedTotal = (s, pid) => loanLeft(player(s, pid)) + loansOwed(s, pid).reduce((n, l) => n + l.balance, 0);
+export function askProblem(s, theme, pid, amount, rounds, collateral = null) {
+  const p = player(s, pid);
+  if (!ruleOn(s, 'playerLoans')) return 'Loans between players are off in this game.';
+  if (!p || p.bankrupt) return 'You are not in the game.';
+  if (!Number.isInteger(amount) || amount < PLOAN_MIN || amount > PLOAN_MAX || amount % PLOAN_STEP) return `Ask for ${PLOAN_MIN.toLocaleString('en-IN')} to ${PLOAN_MAX.toLocaleString('en-IN')}, in steps of ${PLOAN_STEP}.`;
+  if (!Number.isInteger(rounds) || rounds < 1 || rounds > PLOAN_ROUNDS_MAX) return `Pick 1 to ${PLOAN_ROUNDS_MAX} rounds.`;
+  if ((s.loanAsks || []).some((a) => a.from === pid)) return 'You already have a request open.';
+  if ((s.loanAsks || []).length >= PLOAN_ASKS_MAX) return `There are already ${PLOAN_ASKS_MAX} requests on the table. Wait for one to close.`;
+  if (loansOwed(s, pid).length >= PLOAN_OWED_MAX) return `You already owe ${PLOAN_OWED_MAX} player loans. Repay one first.`;
+  const inDebt = (s.debts || []).some((d) => d.from === pid);
+  const alive = s.players.filter((x) => !x.bankrupt).length;
+  if (!inDebt && Number.isFinite(p.lastAskTurn) && (s.turnNo || 0) - p.lastAskTurn < alive) return 'Your last request closed without a deal. Wait a round before asking again.';
+  if (netWorth(s, theme, pid) <= 0) return 'Your net worth must be above zero to borrow.';
+  const why = pledgeProblem(s, theme, pid, collateral);
+  if (why) return why;
+  return null;
+}
+// Can lender offer on this request (amount at rate)? Checked again when the loan is signed.
+export function offerProblem(s, theme, lenderId, ask, amount, rate) {
+  const q = player(s, lenderId);
+  if (!ruleOn(s, 'playerLoans')) return 'Loans between players are off in this game.';
+  if (!ask) return 'That request is closed.';
+  if (!q || q.bankrupt) return 'You are not in the game.';
+  if (ask.from === lenderId) return 'You cannot lend to yourself.';
+  if (!Number.isInteger(rate) || rate < 0 || rate > PLOAN_RATE_MAX) return `Pick a rate from 0 to ${PLOAN_RATE_MAX}%.`;
+  if (!Number.isInteger(amount) || amount < PLOAN_MIN || amount > ask.amount || amount % PLOAN_STEP) return `Offer ${PLOAN_MIN.toLocaleString('en-IN')} to ${ask.amount.toLocaleString('en-IN')}, in steps of ${PLOAN_STEP}.`;
+  if (q.cash < amount) return 'Not enough cash to lend that.';
+  if ((s.debts || []).some((d) => d.from === lenderId)) return 'Pay what you owe first.';
+  if (loansOwed(s, lenderId).some((l) => l.lender === ask.from)) return 'You owe this player a loan: no lending back and forth.';
+  if (loansOut(s, lenderId).length >= PLOAN_OUT_MAX) return `You already have ${PLOAN_OUT_MAX} loans out.`;
+  return null;
+}
+// For the UI: the offers on a request, cheapest total first (ties: the earlier offer).
+export function askOffers(s, askId) {
+  return ((s && s.loanOffers) || []).filter((o) => o.ask === askId)
+    .map((o) => ({ ...o, terms: ploanTerms(o.amount, o.rate, o.rounds) }))
+    .sort((x, y) => x.rate - y.rate || x.terms.total - y.terms.total || x.id - y.id);
 }
 export const IPO_PAY = 1000;
 export const TAKEOVER_MULT = 1.5;
@@ -184,7 +343,10 @@ export function createGame({ players, settings = {}, theme, rng = Math.random })
       boycott: null, // v0.4.3: the company this player joined a boycott of (once per game)
     })),
     props,
-    bank: { houses: BANK_HOUSES, hotels: BANK_HOTELS },
+    bank: { houses: BANK_HOUSES, hotels: BANK_HOTELS, ...(st.limitedBank ? bankStartOf(theme, players.length) : {}) },
+    loans: [], // v0.4.5 player loans: { id, lender, borrower, principal, rate, rounds, total, instalment, balance, overdue, missed, collateral, offset, signedTurn }
+    loanAsks: [], // v0.4.5 open requests: { id, from, amount, rounds, collateral, openedTurn, answered: [pid], lastCall }
+    loanOffers: [], // v0.4.5 offers: { id, ask, lender, borrower, amount, rounds, rate, rev, revs, counters, counter: null | { rate } }
     decks: {
       pivot: shuffle(theme.cards.pivot.map((_, i) => i), rng),
       funding: shuffle(theme.cards.funding.map((_, i) => i), rng),
@@ -231,7 +393,15 @@ export function migrateGame(state, theme) {
   if (!s || typeof s !== 'object') return s;
   s.settings = s.settings && typeof s.settings === 'object' ? s.settings : {};
   for (const k of ALL_RULE_KEYS) if (s.settings[k] === undefined) s.settings[k] = RULE_DEFAULT[k];
+  // v0.4.5: a restored game keeps an unlimited bank and no player loans unless it was started with them
+  if (s.settings.playerLoans === undefined) s.settings.playerLoans = false;
+  if (s.settings.limitedBank === undefined) s.settings.limitedBank = false;
+  for (const k of ALL_RULE_KEYS) if (s.settings[k] === undefined) s.settings[k] = RULE_DEFAULT[k];
   s.settings.ipo = false; // v0.4.4: IPO is off for every game, restored ones included
+  if (!Array.isArray(s.loans)) s.loans = [];
+  if (!Array.isArray(s.loanAsks)) s.loanAsks = [];
+  if (!Array.isArray(s.loanOffers)) s.loanOffers = [];
+  if (!s.bank || typeof s.bank !== 'object') s.bank = { houses: BANK_HOUSES, hotels: BANK_HOTELS };
   if (s.settings.autoRaise === undefined) s.settings.autoRaise = false; // v0.4.4: a restored game never auto-sells
   if (s.settings.testMode === undefined) s.settings.testMode = false;
   if (s.testPick === undefined) s.testPick = null;
@@ -425,6 +595,12 @@ export const unmortgageCost = (sq) => mortgageValue(sq) + mortgageInterest(sq);
 export function netWorth(s, theme, pid) {
   const p = player(s, pid);
   let w = p.cash - loanLeft(p); // what is left of a VC loan counts against you
+  // v0.4.5: player loans (owed to you from players still in, minus what you owe), bank IOUs and bonds you hold
+  for (const l of s.loans || []) {
+    if (l.borrower === pid) w -= l.balance;
+    else if (l.lender === pid) { const b = player(s, l.borrower); if (b && !b.bankrupt) w += l.balance; }
+  }
+  w += iousHeld(s, pid) + bondsHeld(s, pid);
   theme.squares.forEach((sq, i) => {
     const pr = s.props[i];
     if (!pr || pr.owner !== pid) return;
@@ -458,7 +634,7 @@ function charge(s, theme, pid, amount, to = null, reason = '') {
   if (p.cash >= amount && !s.debts.some((d) => d.from === pid)) {
     p.cash -= amount;
     if (to) player(s, to).cash += amount;
-    else if (s.settings.jackpot && !NO_POT.has(reason)) s.jackpot += amount;
+    else toBank(s, theme, amount, reason);
     fx(s, { kind: 'money', from: pid, to, amount });
   } else {
     s.debts.push({ from: pid, to, amount, reason });
@@ -467,9 +643,85 @@ function charge(s, theme, pid, amount, to = null, reason = '') {
 }
 // Money paid to the bank for these never goes into the café pot.
 const NO_POT = new Set(['build', 'loan']);
-function pay(s, pid, amount) {
+// Money a player has already handed over, to the bank: the café pot when it is on (v0.4.5: not while the bank is
+// broke or owes IOUs: then the pot pauses), else the bank's reserve (when the bank is limited).
+function toBank(s, theme, amount, reason = '') {
+  if (amount <= 0) return;
+  if (s.settings.jackpot && !NO_POT.has(reason) && !bankBroke(s)) s.jackpot += amount;
+  else bankReceive(s, theme, amount);
+}
+// The bank pays a player (salary, winnings, a VC loan). A limited bank pays what it has and the rest as an IOU.
+function pay(s, pid, amount, theme = null, reason = 'bank') {
+  if (amount <= 0) return;
+  const p = player(s, pid);
+  if (!limitedBank(s)) { p.cash += amount; fx(s, { kind: 'money', from: null, to: pid, amount }); return; }
+  const b = s.bank;
+  const cash = Math.max(0, Math.min(amount, b.reserve));
+  const iou = amount - cash;
+  if (cash > 0) { b.reserve -= cash; p.cash += cash; fx(s, { kind: 'money', from: null, to: pid, amount: cash }); }
+  if (iou > 0) {
+    b.iouSeq = (b.iouSeq || 0) + 1;
+    b.ious = b.ious || [];
+    b.ious.push({ id: b.iouSeq, to: pid, amount: iou, reason });
+    const first = b.brokeSince == null;
+    if (first) b.brokeSince = s.turnNo || 0;
+    fx(s, { kind: 'bank', what: 'iou', pid, amount: iou });
+    const f = (n) => (theme ? fmt(theme, n) : Number(n).toLocaleString('en-IN'));
+    log(s, `${first ? 'The bank is broke. ' : ''}${p.name} gets ${cash > 0 ? `${f(cash)} cash and ` : ''}a ${f(iou)} IOU${reason && reason !== 'bank' ? ` for ${reason}` : ''}. The bank pays IOUs first when money comes back.`, 'bank');
+    openBondSale(s, theme);
+  }
+}
+// Always paid, even below zero (the founder's rule 10: swaps for something of value: mortgages, offices sold back).
+function bankSwap(s, pid, amount) {
+  if (amount <= 0) return;
   player(s, pid).cash += amount;
-  fx(s, { kind: 'money', from: null, to: pid, amount });
+  if (limitedBank(s)) s.bank.reserve -= amount;
+}
+// Money into a limited bank: back to zero, then IOUs (oldest first), then up to the safety level, then bonds.
+function bankReceive(s, theme, amount) {
+  if (!limitedBank(s) || amount <= 0) return;
+  s.bank.reserve += amount;
+  settleBank(s, theme);
+}
+function settleBank(s, theme) {
+  const b = s.bank;
+  const f = (n) => (theme ? fmt(theme, n) : Number(n).toLocaleString('en-IN'));
+  b.ious = b.ious || []; b.bonds = b.bonds || [];
+  while (b.reserve > 0 && b.ious.length) {
+    const x = b.ious[0];
+    const part = Math.min(x.amount, b.reserve);
+    b.reserve -= part;
+    x.amount -= part;
+    const q = player(s, x.to);
+    if (q) { q.cash += part; fx(s, { kind: 'money', from: null, to: q.id, amount: part }); }
+    if (x.amount <= 0) { b.ious.shift(); if (q) log(s, `The bank pays ${q.name}'s IOU.`, 'bank'); }
+  }
+  while (!b.ious.length && b.bonds.length && b.reserve > (b.safety || 0)) {
+    const bd = b.bonds[0];
+    const part = Math.min(bd.principal + bd.accrued, b.reserve - (b.safety || 0));
+    b.reserve -= part;
+    const fromInterest = Math.min(bd.accrued, part);
+    bd.accrued -= fromInterest;
+    bd.principal -= part - fromInterest;
+    const q = player(s, bd.holder);
+    if (q) { q.cash += part; fx(s, { kind: 'money', from: null, to: q.id, amount: part }); }
+    if (bd.principal + bd.accrued <= 0) { b.bonds.shift(); if (q) log(s, `The bank repays ${q.name}'s bond in full (${f(part)} now).`, 'bank'); }
+  }
+  if (b.brokeSince != null && !b.ious.length && b.reserve > 0) {
+    b.brokeSince = null;
+    if (b.sale) b.sale = null;
+    fx(s, { kind: 'bank', what: 'recovered', amount: b.reserve });
+    log(s, `The bank has money again (${f(b.reserve)}).`, 'bank');
+  }
+}
+// When the bank goes broke it sells bonds: the IOUs it owes plus its safety level, in steps of BOND_STEP. One sale at a time.
+function openBondSale(s, theme) {
+  const b = s.bank;
+  if (b.sale && b.sale.left > 0) { b.sale.left = Math.max(b.sale.left, Math.ceil(bankOwes(s) / BOND_STEP) * BOND_STEP); return; }
+  const left = Math.ceil((bankOwes(s) + (b.safety || 0)) / BOND_STEP) * BOND_STEP;
+  b.sale = { left, rate: BOND_RATE, rounds: BOND_ROUNDS, opened: s.turnNo || 0 };
+  fx(s, { kind: 'bank', what: 'broke', amount: bankOwes(s) });
+  log(s, `Bank bonds on sale: lend the bank up to ${theme ? fmt(theme, left) : left} in steps of ${BOND_STEP.toLocaleString('en-IN')}, ${BOND_RATE}% a round for up to ${BOND_ROUNDS} rounds, repaid when it recovers.`, 'bank');
 }
 
 function activePlayers(s) { return s.players.filter((p) => !p.bankrupt); }
@@ -492,6 +744,10 @@ function nextTurn(s, theme) {
   s.takeover = null;
   if (wrapped) newRound(s, theme);
   endBoycotts(s, theme);
+  const alive = activePlayers(s).length;
+  for (const ask of (s.loanAsks || []).slice()) {
+    if (s.turnNo - ask.openedTurn > alive) { closeAsk(s, ask); log(s, `${player(s, ask.from).name}'s loan request closed without a deal.`, 'loan'); }
+  }
   log(s, `${s.players[i].name}'s turn.`, 'turn');
 }
 
@@ -556,10 +812,10 @@ function launchDay(s, theme, p, exact) {
   if (s.mood && s.mood.kind === 'winter' && ruleOn(s, 'marketMood')) {
     log(s, `Funding winter: no salary for ${p.name} at ${start}.`, 'bad');
   } else if (exact && ruleOn(s, 'doubleSalary')) {
-    pay(s, p.id, theme.salary * 2 + bonus);
+    pay(s, p.id, theme.salary * 2 + bonus, theme, 'salary');
     log(s, `${p.name} lands exactly on ${start}: double salary, ${fmt(theme, theme.salary * 2)}.${under}`, 'good');
   } else {
-    pay(s, p.id, theme.salary + bonus);
+    pay(s, p.id, theme.salary + bonus, theme, 'salary');
     log(s, `${p.name} passes ${start} and collects ${fmt(theme, theme.salary + bonus)}.${under}`, 'good');
   }
   if (ruleOn(s, 'dividendDay')) {
@@ -570,7 +826,7 @@ function launchDay(s, theme, p, exact) {
       total += Math.round((sq.price * 2) / 100 / 10) * 10; n += 1;
     });
     if (total > 0) {
-      pay(s, p.id, total);
+      pay(s, p.id, total, theme, 'dividends');
       log(s, `Dividend Day: ${p.name} collects ${fmt(theme, total)} from ${n} ${n === 1 ? 'company' : 'companies'}.`, 'good');
     }
   }
@@ -583,14 +839,129 @@ function launchDay(s, theme, p, exact) {
     }
   }
   if (p.loan) {
-    // v0.4.3: the minimum instalment per Launch Day (25% of the total to repay, or what is left)
-    const left = loanLeft(p);
-    const due = Math.min(left, p.loan.instalment || LOAN_INSTALMENT);
-    const rest = left - due;
-    if (rest > 0) p.loan.left = rest; else p.loan = null;
-    log(s, `${p.name} pays a VC loan instalment: ${fmt(theme, due)}${rest > 0 ? ` (${fmt(theme, rest)} left)` : '. The loan is paid off'}.`, 'bad');
-    if (due > 0) charge(s, theme, p.id, due, null, 'loan');
+    const io = !!p.loan.io && ruleOn(s, 'interestOnly') && (p.loan.ioRun || 0) < VC_IO_MAX;
+    if (io) {
+      // v0.4.5 interest only (the borrower's choice for this round): the interest share; what is left stays the same
+      const due = vcInterestOf(p);
+      p.loan.io = false;
+      p.loan.ioRun = (p.loan.ioRun || 0) + 1;
+      log(s, `${p.name} pays only the interest on the VC loan this round: ${fmt(theme, due)} (${fmt(theme, loanLeft(p))} still to repay${p.loan.ioRun >= VC_IO_MAX ? '; the full minimum is due next round' : ''}).`, 'bad');
+      charge(s, theme, p.id, due, null, 'loan');
+    } else {
+      // v0.4.3: the minimum instalment per Launch Day (25% of the total to repay, or what is left)
+      const left = loanLeft(p);
+      const due = Math.min(left, p.loan.instalment || LOAN_INSTALMENT);
+      const rest = left - due;
+      if (rest > 0) { p.loan.left = rest; p.loan.io = false; p.loan.ioRun = 0; } else p.loan = null;
+      log(s, `${p.name} pays a VC loan instalment: ${fmt(theme, due)}${rest > 0 ? ` (${fmt(theme, rest)} left)` : '. The loan is paid off'}.`, 'bad');
+      if (due > 0) charge(s, theme, p.id, due, null, 'loan');
+    }
   }
+  playerLoanDay(s, theme, p);
+  // v0.4.5: bank bonds earn simple interest at each of the holder's Launch Days (at most BOND_ROUNDS times)
+  if (limitedBank(s)) {
+    for (const bd of s.bank.bonds || []) {
+      if (bd.holder !== p.id || (bd.accruals || 0) >= (bd.rounds || BOND_ROUNDS)) continue;
+      bd.accrued += Math.round((bd.principal * bd.rate) / 100 / 10) * 10;
+      bd.accruals = (bd.accruals || 0) + 1;
+    }
+  }
+}
+
+// v0.4.5 player loans at the borrower's Launch Day: the overdue first (unpaid again = default), then the instalment,
+// each only if cash covers it in full (no debt is created); a miss adds a 10% late fee and marks the record.
+function playerLoanDay(s, theme, p) {
+  for (const l of (s.loans || []).filter((x) => x.borrower === p.id)) {
+    if (!s.loans.includes(l)) continue;
+    const lender = player(s, l.lender);
+    const credit = (p.credit = p.credit || { onTime: 0, late: 0, defaults: 0 });
+    if (l.overdue > 0) {
+      if (p.cash >= l.overdue && !s.debts.some((d) => d.from === p.id)) {
+        p.cash -= l.overdue; lender.cash += l.overdue; l.balance -= l.overdue;
+        fx(s, { kind: 'money', from: p.id, to: lender.id, amount: l.overdue });
+        log(s, `${p.name} pays the overdue ${fmt(theme, l.overdue)} on the loan from ${lender.name}.`, 'loan');
+        l.overdue = 0; l.missed = 0;
+        if (l.balance <= 0) { closeLoan(s, theme, l, 'repaid'); continue; }
+      } else {
+        defaultLoan(s, theme, l);
+        continue;
+      }
+    }
+    const due = Math.min(l.balance, l.instalment);
+    if (p.cash >= due && !s.debts.some((d) => d.from === p.id)) {
+      p.cash -= due; lender.cash += due; l.balance -= due;
+      credit.onTime += 1;
+      fx(s, { kind: 'money', from: p.id, to: lender.id, amount: due });
+      log(s, `${p.name} pays ${lender.name} a loan instalment: ${fmt(theme, due)}${l.balance > 0 ? ` (${fmt(theme, l.balance)} left)` : '. The loan is paid off'}.`, 'loan');
+      if (l.balance <= 0) closeLoan(s, theme, l, 'repaid');
+    } else {
+      const fee = Math.round((due * PLOAN_LATE_PCT) / 100 / 10) * 10;
+      l.balance += fee;
+      l.overdue = due + fee;
+      l.missed = (l.missed || 0) + 1;
+      credit.late += 1;
+      fx(s, { kind: 'loan', what: 'missed', id: l.id, from: p.id, to: lender.id, amount: l.overdue });
+      log(s, `${p.name} missed a ${fmt(theme, due)} payment to ${lender.name}: ${fmt(theme, l.overdue)} overdue (with a ${fmt(theme, fee)} late fee). Pay before the next ${theme.squares[0].name} or the loan defaults.`, 'warn');
+    }
+  }
+}
+function closeLoan(s, theme, l, why) {
+  s.loans = (s.loans || []).filter((x) => x.id !== l.id);
+  fx(s, { kind: 'loan', what: why, id: l.id, from: l.borrower, to: l.lender, amount: 0 });
+}
+// Two missed payments in a row: a pledged company goes to the lender (the borrower's offices on that colour go back
+// to the bank at half price first, cash to the borrower), the loan closes; unsecured, the balance becomes a debt.
+function defaultLoan(s, theme, l) {
+  const b = player(s, l.borrower);
+  const lender = player(s, l.lender);
+  b.credit = b.credit || { onTime: 0, late: 0, defaults: 0 };
+  b.credit.defaults += 1;
+  closeLoan(s, theme, l, 'default');
+  if (l.collateral != null && s.props[l.collateral] && s.props[l.collateral].owner === b.id) {
+    const sq = theme.squares[l.collateral];
+    if (sq.type === 'property') {
+      for (const i of ownedInGroup(s, theme, b.id, sq.group)) {
+        const pr = s.props[i];
+        if (!pr.houses) continue;
+        if (pr.houses === HOTEL) { s.bank.hotels += 1; bankSwap(s, b.id, Math.floor((theme.squares[i].house * 5) / 2)); }
+        else { s.bank.houses += pr.houses; bankSwap(s, b.id, Math.floor((theme.squares[i].house * pr.houses) / 2)); }
+        pr.houses = 0;
+      }
+    }
+    s.props[l.collateral].owner = lender.id;
+    fx(s, { kind: 'loan', what: 'seized', id: l.id, from: b.id, to: lender.id, amount: l.balance, square: l.collateral });
+    log(s, `${b.name}'s loan from ${lender.name} defaulted: the pledged ${sq.name} goes to ${lender.name} and the loan is closed.`, 'bad');
+    dropStaleTrades(s, theme);
+  } else {
+    log(s, `${b.name}'s loan from ${lender.name} defaulted: the ${fmt(theme, l.balance)} left is now a debt to ${lender.name}.`, 'bad');
+    s.debts.push({ from: b.id, to: lender.id, amount: l.balance, reason: 'loan' });
+  }
+}
+// Rent a lender owes a borrower first pays that borrower's loans from this lender (offset on, overdue first, oldest
+// loan first); the rest is paid in cash. Returns the cash still to charge.
+function applyOffset(s, theme, payer, owner, rent) {
+  if (rent <= 0 || !(s.loans || []).length) return rent;
+  let left = rent;
+  let used = 0;
+  const mine = s.loans.filter((l) => l.lender === payer.id && l.borrower === owner.id && l.offset !== false)
+    .sort((a, b) => (b.overdue > 0) - (a.overdue > 0) || a.id - b.id);
+  for (const l of mine) {
+    if (left <= 0) break;
+    const take = Math.min(left, l.balance);
+    l.balance -= take; left -= take; used += take;
+    if (l.overdue > 0) { l.overdue = Math.max(0, l.overdue - take); if (!l.overdue) l.missed = 0; }
+    if (l.balance <= 0) closeLoan(s, theme, l, 'repaid');
+  }
+  if (used > 0) {
+    fx(s, { kind: 'loan', what: 'offset', from: owner.id, to: payer.id, amount: used });
+    log(s, `${payer.name}'s ${fmt(theme, rent)} rent: ${fmt(theme, used)} clears ${owner.name}'s loan${left > 0 ? `, ${fmt(theme, left)} paid in cash` : ''}.`, 'loan');
+  }
+  return left;
+}
+function dropStaleTrades(s, theme) {
+  s.trades = (s.trades || []).filter((x) => {
+    try { sanitizeAssets(s, theme, x.from, x.give, x.to); sanitizeAssets(s, theme, x.to, x.get, x.from); return true; } catch { return false; }
+  });
 }
 function moveTo(s, theme, p, to) {
   const steps = (to - p.pos + 40) % 40;
@@ -653,6 +1024,7 @@ function finishAuction(s, theme) {
   if (a.bidder) {
     const p = player(s, a.bidder);
     p.cash -= a.high;
+    bankReceive(s, theme, a.high);
     s.props[a.square].owner = p.id;
     fx(s, { kind: 'money', from: p.id, to: null, amount: a.high });
     log(s, `${p.name} wins ${sq.name} at auction for ${fmt(theme, a.high)}.`, 'good');
@@ -705,13 +1077,13 @@ function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
           // v0.4.3 CCI fair-rent rule: 20% of a big rent goes to the café pot (the bank if the pot is off)
           const cut = cciCut(rent);
           const toPot = !!s.settings.jackpot;
-          charge(s, theme, p.id, rent - cut, owner.id, 'rent');
+          charge(s, theme, p.id, applyOffset(s, theme, p, owner, rent - cut), owner.id, 'rent');
           charge(s, theme, p.id, cut, null, 'cci');
           s.cci = { seq: s.seq + 1, turnNo: s.turnNo || 0, pid: p.id, owner: owner.id, square: idx, rent, cut, toPot };
           fx(s, { kind: 'cci', pid: p.id, owner: owner.id, square: idx, rent, cut, toPot });
           log(s, `CCI fair-rent rule: ${fmt(theme, cut)} of that rent (${CCI_PCT}%) goes ${toPot ? 'into the café pot' : 'to the bank'}; ${owner.name} gets ${fmt(theme, rent - cut)}.`, 'cci');
         } else {
-          charge(s, theme, p.id, rent, owner.id, 'rent');
+          charge(s, theme, p.id, applyOffset(s, theme, p, owner, rent), owner.id, 'rent');
         }
       }
       // Hostile takeover: the lander may now buy it from the owner at 1.5x (they cannot refuse).
@@ -735,7 +1107,8 @@ function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
     case 'rest':
       if (s.settings.jackpot && s.jackpot > 0) {
         log(s, `${p.name} takes the ${fmt(theme, s.jackpot)} pot at ${sq.name}.`, 'good');
-        pay(s, p.id, s.jackpot);
+        p.cash += s.jackpot; // from the pot, not the bank
+        fx(s, { kind: 'money', from: null, to: p.id, amount: s.jackpot });
         s.jackpot = 0;
       }
       break;
@@ -787,7 +1160,7 @@ function applyCard(s, theme, p, deckId, card, rng) {
       landOn(s, theme, p, 0, card.target === 'station' ? { double: true } : { tenX: true }, rng);
       return;
     }
-    case 'collect': pay(s, p.id, card.amount); break;
+    case 'collect': pay(s, p.id, card.amount, theme, 'card'); break;
     case 'pay': charge(s, theme, p.id, card.amount, null, 'card'); break;
     case 'payPercent': {
       const due = Math.round((p.cash * card.percent) / 100 / 10) * 10;
@@ -826,7 +1199,7 @@ function rollBonus(s, theme, p, d) {
   } else if (d[0] === 6 && d[1] === 6 && ruleOn(s, 'unicorn')) {
     fx(s, { kind: 'bonus', bonus: 'unicorn', pid: p.id, amount: UNICORN });
     log(s, `Double 6! Unicorn moment: ${p.name} collects ${fmt(theme, UNICORN)} from the bank.`, 'good');
-    pay(s, p.id, UNICORN);
+    pay(s, p.id, UNICORN, theme, 'unicorn');
   }
 }
 
@@ -836,7 +1209,7 @@ function checkWinner(s, theme) {
     // Everyone is out (only possible through removals): the game ends with no winner.
     s.phase = 'over';
     s.winner = null;
-    s.auction = null; s.auctionQueue = []; s.debts = []; s.trades = [];
+    s.auction = null; s.auctionQueue = []; s.debts = []; s.trades = []; s.loanAsks = []; s.loanOffers = [];
     log(s, 'Every player is out, so the game ends with no winner.', 'warn');
     return true;
   }
@@ -847,11 +1220,52 @@ function checkWinner(s, theme) {
     s.auctionQueue = [];
     s.debts = [];
     s.trades = [];
+    s.loanAsks = []; s.loanOffers = [];
     fx(s, { kind: 'win', pid: alive[0].id });
     log(s, `${alive[0].name} wins Folonomy.`, 'good');
     return true;
   }
   return false;
+}
+
+// v0.4.5: a player going out settles their loans first. Pledged companies go to their lenders (offices on them back to
+// the bank at half price, into the estate); loans they owe unsecured are lost; loans they gave pass to the player
+// who takes the estate (cancelled if that is the borrower, or the bank); IOUs and bonds pass the same way; their
+// requests and offers close.
+function exitLoans(s, theme, p, creditor) {
+  s.loanAsks = (s.loanAsks || []).filter((a) => a.from !== p.id);
+  const asks = new Set(s.loanAsks.map((a) => a.id));
+  s.loanOffers = (s.loanOffers || []).filter((o) => o.lender !== p.id && o.borrower !== p.id && asks.has(o.ask));
+  for (const l of (s.loans || []).slice()) {
+    if (l.borrower === p.id) {
+      if (l.collateral != null && s.props[l.collateral] && s.props[l.collateral].owner === p.id) {
+        const pr = s.props[l.collateral];
+        const sq = theme.squares[l.collateral];
+        if (pr.houses) {
+          const back = pr.houses === HOTEL ? Math.floor((sq.house * 5) / 2) : Math.floor((sq.house * pr.houses) / 2);
+          if (pr.houses === HOTEL) s.bank.hotels += 1; else s.bank.houses += pr.houses;
+          pr.houses = 0;
+          bankSwap(s, p.id, back);
+        }
+        pr.owner = l.lender;
+        log(s, `${player(s, l.lender).name} takes the pledged ${sq.name} from ${p.name}.`, 'loan');
+      }
+      s.loans = s.loans.filter((x) => x.id !== l.id);
+    } else if (l.lender === p.id) {
+      if (creditor && creditor.id !== l.borrower) l.lender = creditor.id;
+      else s.loans = s.loans.filter((x) => x.id !== l.id);
+    }
+  }
+  if (limitedBank(s)) {
+    const b = s.bank;
+    if (creditor) {
+      for (const x of b.ious || []) if (x.to === p.id) x.to = creditor.id;
+      for (const x of b.bonds || []) if (x.holder === p.id) x.holder = creditor.id;
+    } else {
+      b.ious = (b.ious || []).filter((x) => x.to !== p.id);
+      b.bonds = (b.bonds || []).filter((x) => x.holder !== p.id);
+    }
+  }
 }
 
 function goBankrupt(s, theme, pid) {
@@ -860,14 +1274,18 @@ function goBankrupt(s, theme, pid) {
   const debt = s.debts.find((d) => d.from === pid && d.to) || null;
   const creditor = debt ? player(s, debt.to) : null;
   const wasCurrent = current(s).id === pid;
+  exitLoans(s, theme, p, creditor);
   // Buildings go back to the bank at half price; that cash joins the estate.
   let cash = p.cash;
   const owned = [];
   theme.squares.forEach((sq, i) => {
     const pr = s.props[i];
     if (!pr || pr.owner !== pid) return;
-    if (pr.houses === HOTEL) { s.bank.hotels += 1; cash += Math.floor((sq.house * 5) / 2); }
-    else if (pr.houses) { s.bank.houses += pr.houses; cash += Math.floor((sq.house * pr.houses) / 2); }
+    let back = 0;
+    if (pr.houses === HOTEL) { s.bank.hotels += 1; back = Math.floor((sq.house * 5) / 2); }
+    else if (pr.houses) { s.bank.houses += pr.houses; back = Math.floor((sq.house * pr.houses) / 2); }
+    cash += back;
+    if (back && limitedBank(s)) s.bank.reserve -= back; // always paid, even below zero
     pr.houses = 0;
     owned.push(i);
   });
@@ -915,6 +1333,7 @@ function goBankrupt(s, theme, pid) {
   } else {
     for (const i of owned) { s.props[i].owner = null; s.props[i].mortgaged = false; }
     for (const d of p.cards) returnCard(s, theme, d);
+    bankReceive(s, theme, cash); // the estate's cash goes back to the bank
     log(s, `${p.name} is bankrupt to the bank. Their properties return to the bank.`, 'bad');
   }
   p.cards = [];
@@ -980,6 +1399,8 @@ export function mortgageProblem(s, theme, pid, idx) {
   const pr = s.props[idx];
   if (!pr || pr.owner !== pid) return 'You do not own this.';
   if (pr.mortgaged) return 'Already mortgaged.';
+  const pl = pledgedTo(s, idx);
+  if (pl) return `Pledged to ${player(s, pl)?.name || 'a lender'} until the loan is repaid.`;
   if (sq.type === 'property' && ownedInGroup(s, theme, pid, sq.group).some((i) => s.props[i].houses > 0)) return `Sell the buildings on your ${theme.groups[sq.group].name} companies first.`;
   return null;
 }
@@ -992,7 +1413,7 @@ export function unmortgageProblem(s, theme, pid, idx) {
   return null;
 }
 
-function sanitizeAssets(s, theme, pid, input) {
+function sanitizeAssets(s, theme, pid, input, to = null) {
   const a = input && typeof input === 'object' ? input : {};
   const p = player(s, pid);
   const cash = Math.max(0, Math.floor(Number(a.cash) || 0));
@@ -1002,10 +1423,32 @@ function sanitizeAssets(s, theme, pid, input) {
     const sq = theme.squares[i];
     if (!sq || !s.props[i] || s.props[i].owner !== pid) fail(`${p.name} does not own that.`);
     if (sq.type === 'property' && ownedInGroup(s, theme, pid, sq.group).some((j) => s.props[j].houses > 0)) fail(`Sell the buildings on ${p.name}'s ${theme.groups[sq.group].name} companies before trading one.`);
+    const pl = pledgedTo(s, i);
+    if (pl && pl !== to) fail(`${sq.name} is pledged to ${player(s, pl)?.name || 'a lender'}: it can only go to them until the loan is repaid.`);
   }
   const cards = Math.max(0, Math.floor(Number(a.cards) || 0));
   if (cards > p.cards.length) fail(`${p.name} does not hold that many get-out cards.`);
-  return { cash, props, cards };
+  // v0.4.5: the lender's side may clear part or all of a loan the other player owes them
+  const settle = [];
+  for (const x of Array.isArray(a.settle) ? a.settle : []) {
+    const amount = Math.floor(Number(x && x.amount) || 0);
+    if (amount <= 0) continue;
+    const l = (s.loans || []).find((y) => y.id === Number(x.loan));
+    if (!l || l.lender !== pid || (to && l.borrower !== to)) fail('That loan is not between these two players any more.');
+    if (amount > l.balance) fail(`Only ${l.balance.toLocaleString('en-IN')} is left on that loan.`);
+    settle.push({ loan: l.id, amount });
+  }
+  return settle.length ? { cash, props, cards, settle } : { cash, props, cards };
+}
+function applySettle(s, theme, side, lender, borrower) {
+  for (const x of side.settle || []) {
+    const l = (s.loans || []).find((y) => y.id === x.loan);
+    if (!l) continue;
+    l.balance -= x.amount;
+    if (l.overdue > 0) { l.overdue = Math.max(0, l.overdue - x.amount); if (!l.overdue) l.missed = 0; }
+    log(s, `${borrower.name}'s trade clears ${fmt(theme, x.amount)} of the loan from ${lender.name}${l.balance > 0 ? ` (${fmt(theme, l.balance)} left)` : '. The loan is closed'}.`, 'loan');
+    if (l.balance <= 0) closeLoan(s, theme, l, 'settled');
+  }
 }
 
 export function tradeKey(t) {
@@ -1104,7 +1547,7 @@ function apply(s, pid, a, theme, rng) {
       if (blockedByDebt(s)) fail('Debts must be settled first.');
       if (p.cash < theme.jailFine) fail(`Not enough cash for the ${feeName(theme)}.`);
       p.cash -= theme.jailFine;
-      if (s.settings.jackpot) s.jackpot += theme.jailFine;
+      toBank(s, theme, theme.jailFine, 'fine');
       p.inJail = false; p.jailTries = 0;
       fx(s, { kind: 'money', from: p.id, to: null, amount: theme.jailFine });
       log(s, `${p.name} pays the ${fmt(theme, theme.jailFine)} ${feeName(theme)} and leaves the ${theme.squares[10].name}.`);
@@ -1126,6 +1569,7 @@ function apply(s, pid, a, theme, rng) {
       const sq = theme.squares[idx];
       if (p.cash < sq.price) fail('Not enough cash. Raise money or let it go to auction.');
       p.cash -= sq.price;
+      bankReceive(s, theme, sq.price);
       s.props[idx].owner = p.id;
       s.pendingBuy = null;
       fx(s, { kind: 'money', from: p.id, to: null, amount: sq.price });
@@ -1185,7 +1629,7 @@ function apply(s, pid, a, theme, rng) {
       const ranked = activePlayers(s).map((x) => ({ id: x.id, w: netWorth(s, theme, x.id), seat: x.seat ?? 0 })).sort((x, y) => y.w - x.w || x.seat - y.seat);
       s.phase = 'over';
       s.winner = ranked[0].id;
-      s.auction = null; s.auctionQueue = []; s.debts = []; s.trades = [];
+      s.auction = null; s.auctionQueue = []; s.debts = []; s.trades = []; s.loanAsks = []; s.loanOffers = [];
       s.endedEarly = true;
       s.endedBy = a.reason === 'vote' ? 'vote' : 'host';
       fx(s, { kind: 'win', pid: ranked[0].id });
@@ -1221,6 +1665,7 @@ function apply(s, pid, a, theme, rng) {
       if (pr.houses === 4) { s.bank.houses += 4; s.bank.hotels -= 1; } else s.bank.houses -= 1;
       pr.houses += 1;
       p.cash -= sq.house;
+      bankReceive(s, theme, sq.house);
       fx(s, { kind: 'build', square: sqI, pid: p.id });
       log(s, `${p.name} builds ${pr.houses === HOTEL ? 'a hotel' : 'a house'} on ${sq.name}.`, 'good');
       return;
@@ -1245,7 +1690,7 @@ function apply(s, pid, a, theme, rng) {
         pr.houses -= 1;
       }
       const got = Math.floor((sq.house * levels) / 2);
-      p.cash += got;
+      bankSwap(s, p.id, got);
       log(s, `${p.name} sells ${levels > 1 ? `a hotel (${levels} levels)` : 'a building'} on ${sq.name} for ${fmt(theme, got)}.`);
       return;
     }
@@ -1255,7 +1700,7 @@ function apply(s, pid, a, theme, rng) {
       if (why) fail(why);
       const sq = theme.squares[sqI];
       s.props[sqI].mortgaged = true;
-      p.cash += mortgageValue(sq);
+      bankSwap(s, p.id, mortgageValue(sq));
       log(s, `${p.name} mortgages ${sq.name} for ${fmt(theme, mortgageValue(sq))}.`);
       return;
     }
@@ -1266,6 +1711,7 @@ function apply(s, pid, a, theme, rng) {
       const sq = theme.squares[sqI];
       s.props[sqI].mortgaged = false;
       p.cash -= unmortgageCost(sq);
+      bankReceive(s, theme, unmortgageCost(sq));
       log(s, `${p.name} pays ${fmt(theme, unmortgageCost(sq))} to lift the mortgage on ${sq.name}.`);
       return;
     }
@@ -1275,7 +1721,7 @@ function apply(s, pid, a, theme, rng) {
       if (p.cash < d.amount) fail(`You need ${fmt(theme, d.amount - p.cash)} more. Sell buildings or mortgage.`);
       p.cash -= d.amount;
       if (d.to) player(s, d.to).cash += d.amount;
-      else if (s.settings.jackpot && !NO_POT.has(d.reason)) s.jackpot += d.amount;
+      else toBank(s, theme, d.amount, d.reason);
       s.debts.shift();
       fx(s, { kind: 'money', from: p.id, to: d.to, amount: d.amount });
       log(s, `${p.name} pays ${fmt(theme, d.amount)}${d.to ? ` to ${player(s, d.to).name}` : ''}.`);
@@ -1314,9 +1760,9 @@ function apply(s, pid, a, theme, rng) {
       if (!other || other.bankrupt || other.id === p.id) fail('Pick another player still in the game.');
       if (s.trades.length >= 8) fail('Too many open offers. Wait for some to be answered.');
       if (s.trades.some((t) => t.from === p.id)) fail('You already have an open offer. Cancel it first.');
-      const give = sanitizeAssets(s, theme, p.id, a.give);
-      const get = sanitizeAssets(s, theme, other.id, a.get);
-      if (!give.cash && !give.props.length && !give.cards && !get.cash && !get.props.length && !get.cards) fail('The offer is empty.');
+      const give = sanitizeAssets(s, theme, p.id, a.give, other.id);
+      const get = sanitizeAssets(s, theme, other.id, a.get, p.id);
+      if (!give.cash && !give.props.length && !give.cards && !get.cash && !get.props.length && !get.cards && !give.settle && !get.settle) fail('The offer is empty.');
       s.tradeSeq = (s.tradeSeq || 0) + 1;
       s.trades.push({ id: s.tradeSeq, from: p.id, to: other.id, give, get });
       log(s, `${p.name} sends ${other.name} a trade offer.`, 'trade');
@@ -1339,8 +1785,8 @@ function apply(s, pid, a, theme, rng) {
       }
       if (s.phase === 'auction') fail('Wait for the auction to finish.');
       // Re-check everything at acceptance time: assets may have changed.
-      const give = sanitizeAssets(s, theme, t.from, t.give);
-      const get = sanitizeAssets(s, theme, t.to, t.get);
+      const give = sanitizeAssets(s, theme, t.from, t.give, t.to);
+      const get = sanitizeAssets(s, theme, t.to, t.get, t.from);
       const A = player(s, t.from);
       const B = player(s, t.to);
       const fee = (props) => props.reduce((n, i) => n + (s.props[i].mortgaged ? mortgageInterest(theme.squares[i]) : 0), 0);
@@ -1350,15 +1796,16 @@ function apply(s, pid, a, theme, rng) {
       if (B.cash - get.cash + give.cash < feeB) fail(`${B.name} cannot cover the 10% interest on mortgaged properties.`);
       A.cash += get.cash - give.cash - feeA;
       B.cash += give.cash - get.cash - feeB;
+      bankReceive(s, theme, feeA + feeB);
+      applySettle(s, theme, give, A, B);
+      applySettle(s, theme, get, B, A);
       for (const i of give.props) s.props[i].owner = B.id;
       for (const i of get.props) s.props[i].owner = A.id;
       for (let k = 0; k < give.cards; k++) B.cards.push(A.cards.shift());
       for (let k = 0; k < get.cards; k++) A.cards.push(B.cards.shift());
       s.trades = s.trades.filter((x) => x.id !== t.id);
       // Offers that relied on assets that just moved are dropped.
-      s.trades = s.trades.filter((x) => {
-        try { sanitizeAssets(s, theme, x.from, x.give); sanitizeAssets(s, theme, x.to, x.get); return true; } catch { return false; }
-      });
+      dropStaleTrades(s, theme);
       fx(s, { kind: 'trade', a: A.id, b: B.id });
       log(s, `${B.name} accepts ${A.name}'s trade.`, 'trade');
       checkIpo(s, theme);
@@ -1380,9 +1827,7 @@ function apply(s, pid, a, theme, rng) {
       s.props[o.square].owner = p.id;
       s.takeover = null;
       s.takeoverTurn = s.turnNo || 0;
-      s.trades = s.trades.filter((x) => {
-        try { sanitizeAssets(s, theme, x.from, x.give); sanitizeAssets(s, theme, x.to, x.get); return true; } catch { return false; }
-      });
+      dropStaleTrades(s, theme);
       fx(s, { kind: 'money', from: p.id, to: owner.id, amount: price });
       fx(s, { kind: 'takeover', pid: p.id, from: owner.id, square: o.square, amount: price });
       log(s, `Hostile takeover! ${p.name} buys ${sq.name} from ${owner.name} for ${fmt(theme, price)}.`, 'trade');
@@ -1412,7 +1857,7 @@ function apply(s, pid, a, theme, rng) {
     }
     case 'takeLoan': {
       const amount = a.amount === undefined || a.amount === null ? LOAN : Math.floor(Number(a.amount));
-      const why = loanProblem(s, p.id, amount);
+      const why = loanProblem(s, p.id, amount, theme);
       if (why) fail(why);
       const more = loanRepayOf(amount);
       if (p.loan) {
@@ -1424,7 +1869,7 @@ function apply(s, pid, a, theme, rng) {
       } else {
         p.loan = { amount, repay: more, left: more, instalment: loanMinOf(more), turnNo: s.turnNo || 0 };
       }
-      pay(s, p.id, amount);
+      pay(s, p.id, amount, theme, 'loan');
       log(s, `${p.name} takes a ${fmt(theme, amount)} VC loan (pays back ${fmt(theme, more)}; now ${fmt(theme, p.loan.left)} to repay, at least ${fmt(theme, p.loan.instalment)} at each ${theme.squares[0].name}).`, 'info');
       return;
     }
@@ -1439,15 +1884,197 @@ function apply(s, pid, a, theme, rng) {
       const paid = Math.min(amt, left);
       if (p.cash < paid) fail(`You need ${fmt(theme, paid)} in cash to repay that.`);
       p.cash -= paid;
+      bankReceive(s, theme, paid);
       const rest = left - paid;
       if (rest > 0) p.loan.left = rest; else p.loan = null;
       fx(s, { kind: 'money', from: p.id, to: null, amount: paid });
       log(s, `${p.name} repays ${fmt(theme, paid)} of the VC loan${rest > 0 ? ` (${fmt(theme, rest)} left)` : '. The loan is paid off'}.`, 'info');
       return;
     }
+    case 'loanInterestOnly': {
+      // v0.4.5: choose to pay only the interest share of the VC instalment at your next Launch Day (or undo it)
+      if (!p.loan) fail('You have no VC loan.');
+      if (!ruleOn(s, 'interestOnly')) fail('Interest-only rounds are off in this game.');
+      const on = a.on !== false;
+      if (on && (p.loan.ioRun || 0) >= VC_IO_MAX) fail(`You paid only the interest ${VC_IO_MAX} rounds in a row: the minimum is due this round.`);
+      p.loan.io = on;
+      log(s, on ? `${p.name} will pay only the interest (${fmt(theme, vcInterestOf(p))}) on the VC loan at the next ${theme.squares[0].name}.` : `${p.name} will pay the full VC minimum at the next ${theme.squares[0].name}.`, 'info');
+      return;
+    }
+    case 'buyBond': {
+      const amount = Math.floor(Number(a.amount));
+      const why = bondProblem(s, p.id, amount);
+      if (why) fail(why);
+      const b = s.bank;
+      p.cash -= amount;
+      b.bondSeq = (b.bondSeq || 0) + 1;
+      b.bonds.push({ id: b.bondSeq, holder: p.id, principal: amount, rate: b.sale.rate, rounds: b.sale.rounds || BOND_ROUNDS, accrued: 0, accruals: 0 });
+      b.sale.left -= amount;
+      fx(s, { kind: 'bank', what: 'bond', pid: p.id, amount });
+      log(s, `${p.name} lends the bank ${fmt(theme, amount)} (a bond at ${b.sale.rate}% a round).`, 'bank');
+      bankReceive(s, theme, amount);
+      if (b.sale && b.sale.left <= 0) b.sale = null;
+      return;
+    }
+    case 'loanAsk': {
+      const amount = Math.floor(Number(a.amount));
+      const rounds = Math.floor(Number(a.rounds || 2));
+      const collateral = a.collateral === null || a.collateral === undefined || a.collateral === '' ? null : Number(a.collateral);
+      const why = askProblem(s, theme, p.id, amount, rounds, collateral);
+      if (why) fail(why);
+      s.loanAskSeq = (s.loanAskSeq || 0) + 1;
+      s.loanAsks.push({ id: s.loanAskSeq, from: p.id, amount, rounds, collateral, openedTurn: s.turnNo || 0, answered: [], lastCall: false });
+      p.askTurn = s.turnNo || 0;
+      fx(s, { kind: 'loan', what: 'request', id: s.loanAskSeq, from: p.id, amount });
+      log(s, `${p.name} asks the table for a loan of ${fmt(theme, amount)} for ${rounds} ${rounds === 1 ? 'round' : 'rounds'}${collateral != null ? ` (${theme.squares[collateral].name} pledged)` : ''}.`, 'loan');
+      return;
+    }
+    case 'loanCancel': {
+      const ask = (s.loanAsks || []).find((x) => x.id === Number(a.ask));
+      if (!ask || ask.from !== p.id) fail('That request is not open.');
+      closeAsk(s, ask);
+      log(s, `${p.name} withdraws the loan request.`, 'loan');
+      return;
+    }
+    case 'loanPass': {
+      const ask = (s.loanAsks || []).find((x) => x.id === Number(a.ask));
+      if (!ask) fail('That request is closed.');
+      if (ask.from === p.id) fail('That is your own request.');
+      if (!ask.answered.includes(p.id)) ask.answered.push(p.id);
+      return;
+    }
+    case 'loanOffer': {
+      const ask = (s.loanAsks || []).find((x) => x.id === Number(a.ask));
+      const amount = a.amount === undefined || a.amount === null ? (ask ? ask.amount : 0) : Math.floor(Number(a.amount));
+      const rate = Math.floor(Number(a.rate));
+      const why = offerProblem(s, theme, p.id, ask, amount, rate);
+      if (why) fail(why);
+      const old = s.loanOffers.find((o) => o.ask === ask.id && o.lender === p.id);
+      if (old) {
+        if ((old.revs || 0) >= PLOAN_REVISIONS) fail(`You can change an offer ${PLOAN_REVISIONS} times.`);
+        old.amount = amount; old.rate = rate; old.rev += 1; old.revs = (old.revs || 0) + 1; old.counter = null;
+      } else {
+        s.loanOfferSeq = (s.loanOfferSeq || 0) + 1;
+        s.loanOffers.push({ id: s.loanOfferSeq, ask: ask.id, lender: p.id, borrower: ask.from, amount, rounds: ask.rounds, rate, rev: 1, revs: 0, counters: 0, counter: null, collateral: ask.collateral });
+      }
+      if (!ask.answered.includes(p.id)) ask.answered.push(p.id);
+      fx(s, { kind: 'loan', what: 'offer', id: ask.id, from: p.id, to: ask.from, amount });
+      return;
+    }
+    case 'loanWithdraw':
+    case 'loanDecline': {
+      const o = (s.loanOffers || []).find((x) => x.id === Number(a.offer));
+      if (!o) fail('That offer is closed.');
+      if (a.type === 'loanWithdraw' ? o.lender !== p.id : o.borrower !== p.id) fail('That offer is not yours.');
+      s.loanOffers = s.loanOffers.filter((x) => x.id !== o.id);
+      return;
+    }
+    case 'loanCounter': {
+      const o = (s.loanOffers || []).find((x) => x.id === Number(a.offer));
+      if (!o || o.borrower !== p.id) fail('That offer is not for you.');
+      const rate = Math.floor(Number(a.rate));
+      if (o.counter) fail('Wait for the answer to your last counter.');
+      if ((o.counters || 0) >= PLOAN_COUNTERS) fail(`You can counter an offer ${PLOAN_COUNTERS} times.`);
+      if (!Number.isInteger(rate) || rate < 0 || rate >= o.rate) fail(`Ask for less than ${o.rate}%.`);
+      o.counter = { rate };
+      o.counters = (o.counters || 0) + 1;
+      fx(s, { kind: 'loan', what: 'counter', id: o.id, from: p.id, to: o.lender, amount: o.amount });
+      log(s, `${p.name} asks ${player(s, o.lender).name} for ${rate}% instead of ${o.rate}%.`, 'loan');
+      return;
+    }
+    case 'loanCounterAnswer': {
+      const o = (s.loanOffers || []).find((x) => x.id === Number(a.offer));
+      if (!o || o.lender !== p.id || !o.counter) fail('There is no counter to answer.');
+      if (!a.accept) { o.counter = null; log(s, `${p.name} keeps ${o.rate}%.`, 'loan'); return; }
+      o.rate = o.counter.rate; o.counter = null; o.rev += 1;
+      signLoan(s, theme, o);
+      return;
+    }
+    case 'loanAccept': {
+      const o = (s.loanOffers || []).find((x) => x.id === Number(a.offer));
+      if (!o || o.borrower !== p.id) fail('That offer is closed.');
+      if (a.rev !== undefined && Number(a.rev) !== o.rev) fail('The offer changed. Check the new terms.');
+      signLoan(s, theme, o);
+      return;
+    }
+    case 'loanRepay': {
+      const l = (s.loans || []).find((x) => x.id === Number(a.loan));
+      if (!l || l.borrower !== p.id) fail('You have no such loan.');
+      if (s.phase === 'auction') fail('Wait for the auction to finish.');
+      if (s.debts.some((d) => d.from === p.id)) fail('Pay what you owe first.');
+      const amt = a.amount === undefined || a.amount === null ? l.balance : Math.floor(Number(a.amount));
+      if (!Number.isFinite(amt) || amt <= 0) fail('Pick an amount to repay.');
+      const paid = Math.min(amt, l.balance);
+      if (p.cash < paid) fail(`You need ${fmt(theme, paid)} in cash to repay that.`);
+      const lender = player(s, l.lender);
+      p.cash -= paid; lender.cash += paid; l.balance -= paid;
+      if (l.overdue > 0) { l.overdue = Math.max(0, l.overdue - paid); if (!l.overdue) l.missed = 0; }
+      fx(s, { kind: 'money', from: p.id, to: lender.id, amount: paid });
+      log(s, `${p.name} repays ${fmt(theme, paid)} of the loan from ${lender.name}${l.balance > 0 ? ` (${fmt(theme, l.balance)} left)` : '. The loan is paid off'}.`, 'loan');
+      if (l.balance <= 0) closeLoan(s, theme, l, 'repaid');
+      return;
+    }
+    case 'loanLastCall': {
+      if (!system) fail('Only the room clock does that.');
+      const ask = (s.loanAsks || []).find((x) => x.id === Number(a.ask));
+      if (ask) ask.lastCall = true;
+      return;
+    }
+    case 'loanExpire': {
+      if (!system) fail('Only the room clock closes loan requests.');
+      const ask = (s.loanAsks || []).find((x) => x.id === Number(a.ask));
+      if (!ask) return;
+      closeAsk(s, ask);
+      log(s, `${player(s, ask.from).name}'s loan request closed without a deal.`, 'loan');
+      return;
+    }
     default:
       fail('Unknown action.');
   }
+}
+
+// v0.4.5: a request closes (withdrawn, expired, or signed): its offers go too; without a deal the borrower waits a round.
+function closeAsk(s, ask, deal = false) {
+  s.loanAsks = (s.loanAsks || []).filter((x) => x.id !== ask.id);
+  s.loanOffers = (s.loanOffers || []).filter((o) => o.ask !== ask.id);
+  const b = player(s, ask.from);
+  if (b && !deal) b.lastAskTurn = s.turnNo || 0;
+}
+// Sign an offer: every limit is checked again, the money moves at once, the request and its other offers close.
+// Can this offer be signed now (rate = the offer's, or a counter's)? Returns a reason or null.
+export function signProblem(s, theme, o, rate = o.rate) {
+  const ask = (s.loanAsks || []).find((x) => x.id === o.ask);
+  const b = player(s, o.borrower);
+  const lender = player(s, o.lender);
+  if (!ask || !b || b.bankrupt) return 'That request is closed.';
+  const why = offerProblem(s, theme, o.lender, ask, o.amount, rate);
+  if (why) return why === 'Not enough cash to lend that.' ? `${lender.name} no longer has the cash for this loan.` : why;
+  if (loansOwed(s, b.id).length >= PLOAN_OWED_MAX) return `${b.name} already owes ${PLOAN_OWED_MAX} player loans.`;
+  const t = ploanTerms(o.amount, rate, o.rounds);
+  const worth = netWorth(s, theme, b.id);
+  const f = (n) => Number(n).toLocaleString('en-IN');
+  if (owedTotal(s, b.id) + t.total > Math.max(0, worth)) return `Nobody borrows past what they own: ${b.name} would owe ${f(owedTotal(s, b.id) + t.total)} against a net worth of ${f(worth)}.`;
+  if (o.collateral != null && pledgeProblem(s, theme, b.id, o.collateral)) return `The pledge no longer works: ${pledgeProblem(s, theme, b.id, o.collateral)}`;
+  return null;
+}
+function signLoan(s, theme, o) {
+  const ask = (s.loanAsks || []).find((x) => x.id === o.ask);
+  const b = player(s, o.borrower);
+  const lender = player(s, o.lender);
+  const why = signProblem(s, theme, o);
+  if (why) fail(why);
+  const t = ploanTerms(o.amount, o.rate, o.rounds);
+  lender.cash -= t.amount;
+  b.cash += t.amount;
+  s.loanSeq = (s.loanSeq || 0) + 1;
+  s.loans.push({
+    id: s.loanSeq, lender: lender.id, borrower: b.id, principal: t.amount, rate: t.rate, rounds: t.rounds, total: t.total, instalment: t.instalment,
+    balance: t.total, overdue: 0, missed: 0, collateral: o.collateral ?? null, offset: true, signedTurn: s.turnNo || 0,
+  });
+  closeAsk(s, ask, true);
+  fx(s, { kind: 'money', from: lender.id, to: b.id, amount: t.amount });
+  fx(s, { kind: 'loan', what: 'signed', id: s.loanSeq, from: lender.id, to: b.id, amount: t.amount });
+  log(s, `${lender.name} lends ${b.name} ${fmt(theme, t.amount)} at ${t.rate}% for ${t.rounds} ${t.rounds === 1 ? 'round' : 'rounds'} (pays back ${fmt(theme, t.total)}, ${fmt(theme, t.instalment)} at each ${theme.squares[0].name}).`, 'loan');
 }
 
 // What the current player can do now (for the UI). The server still checks every action.

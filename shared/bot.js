@@ -4,7 +4,8 @@
 import {
   whoMustAct, groupSquares, ownsSet, setNeed, ownedInGroup, buildProblem, sellProblem, mortgageProblem, unmortgageProblem,
   mortgageValue, mortgageInterest, unmortgageCost, HOTEL, tradeKey, takeoverProblem, takeoverPrice, ruleOn, LOAN, LOAN_REPAY, netWorth,
-  rentFor, boycotted, loanLeft,
+  rentFor, boycotted, loanLeft, loanProblem, vcInterestOf, VC_IO_MAX, askProblem, offerProblem, signProblem, ploanTerms,
+  loansOwed, creditOf, askOffers, bondProblem, BOND_STEP, PLOAN_MIN, PLOAN_MAX, PLOAN_STEP, PLOAN_COUNTERS,
 } from './engine.js';
 
 export const BOT_NAMES = ['Byte', 'Kernel', 'Cache', 'Pixel', 'Router', 'Socket', 'Lambda'];
@@ -184,7 +185,7 @@ export function tradeIdea(s, theme, pid) {
 
 function loanHelps(s, theme, pid, owed) {
   const p = me(s, pid);
-  if (p.loan || !ruleOn(s, 'vcLoan') || p.cash + LOAN < owed) return false;
+  if (p.loan || !ruleOn(s, 'vcLoan') || p.cash + LOAN < owed || loanProblem(s, pid, LOAN, theme)) return false;
   const loose = owned(s, pid).some((i) => !mortgageProblem(s, theme, pid, i) && !(theme.squares[i].type === 'property' && ownsSet(s, theme, pid, theme.squares[i].group)));
   if (loose) return false;
   // worth it only if what we keep (a set, offices) is worth more than the 1,000 interest: we hold a set
@@ -230,6 +231,112 @@ function concedes(s, theme, pid) {
   return alive.every((p) => p.id === pid || w(p.id) >= mine);
 }
 
+// ---------- v0.4.5 loans between players and bank bonds ----------
+const spareCash = (s, theme, p) => p.cash - 2 * reserve(s, theme) - (p.loan ? Math.min(loanLeft(p), p.loan.instalment || 0) : 0)
+  - loansOwed(s, p.id).reduce((n, l) => n + Math.min(l.balance, l.instalment) + (l.overdue || 0), 0);
+// The lowest rate this computer lends at to this borrower (null = it does not lend to them).
+function lendFloor(s, theme, pid, ask) {
+  const c = creditOf(me(s, ask.from));
+  if (c.defaults >= 2) return null;
+  let floor = 5 + 5 * c.late + 10 * c.defaults;
+  if (ask.collateral != null && theme.squares[ask.collateral].price >= ask.amount) floor -= 2;
+  return Math.max(1, floor);
+}
+// Answer a request on the table: an offer from spare cash (at most 40% of it), or Not lending.
+function answerAsk(s, theme, pid, ask) {
+  const p = me(s, pid);
+  const floor = lendFloor(s, theme, pid, ask);
+  const alive = s.players.filter((x) => !x.bankrupt);
+  const w = (id) => netWorth(s, theme, id);
+  const leader = alive.reduce((a, b) => (w(b.id) > w(a.id) ? b : a));
+  const fundsLeader = leader.id === ask.from && w(ask.from) > 1.3 * Math.max(1, w(pid));
+  const amount = Math.min(ask.amount, Math.floor((spareCash(s, theme, p) * 0.4) / PLOAN_STEP) * PLOAN_STEP);
+  if (floor == null || fundsLeader || amount < PLOAN_MIN) return { type: 'loanPass', ask: ask.id };
+  const rate = Math.min(floor + 4, 18);
+  const o = { ask: ask.id, lender: pid, borrower: ask.from, amount, rounds: ask.rounds, rate, collateral: ask.collateral };
+  if (offerProblem(s, theme, pid, ask, amount, rate) || signProblem(s, theme, o)) return { type: 'loanPass', ask: ask.id };
+  return { type: 'loanOffer', ask: ask.id, amount, rate };
+}
+function loanStep(s, theme, pid) {
+  if (!ruleOn(s, 'playerLoans')) return null;
+  const p = me(s, pid);
+  // counters on our offers: accept at or above our floor
+  for (const o of s.loanOffers || []) {
+    if (o.lender !== pid || !o.counter) continue;
+    const ask = (s.loanAsks || []).find((a) => a.id === o.ask);
+    const floor = ask ? lendFloor(s, theme, pid, ask) : null;
+    const ok = floor != null && o.counter.rate >= floor && !signProblem(s, theme, o, o.counter.rate);
+    return { type: 'loanCounterAnswer', offer: o.id, accept: ok };
+  }
+  // requests by others we have not answered yet; undercut once if someone beat our rate
+  for (const ask of s.loanAsks || []) {
+    if (ask.from === pid) continue;
+    if (!ask.answered.includes(pid)) return answerAsk(s, theme, pid, ask);
+    const mine = (s.loanOffers || []).find((o) => o.ask === ask.id && o.lender === pid);
+    if (!mine || mine.revs > 0 || mine.counter) continue;
+    const best = Math.min(...(s.loanOffers || []).filter((o) => o.ask === ask.id).map((o) => o.rate));
+    const floor = lendFloor(s, theme, pid, ask);
+    if (floor != null && best < mine.rate && Math.max(floor, best - 1) < mine.rate) {
+      const rate = Math.max(floor, best - 1);
+      if (!offerProblem(s, theme, pid, ask, mine.amount, rate)) return { type: 'loanOffer', ask: ask.id, amount: mine.amount, rate };
+    }
+  }
+  // our own request: take the cheapest offer at last call or once everyone answered; counter once if it is dear
+  const ask = (s.loanAsks || []).find((a) => a.from === pid);
+  if (ask) {
+    const offers = askOffers(s, ask.id).filter((o) => !signProblem(s, theme, o));
+    const others = s.players.filter((x) => !x.bankrupt && x.id !== pid).length;
+    const done = ask.lastCall || ask.answered.length >= others;
+    if (offers.length && !offers.some((o) => o.counter)) {
+      const best = offers[0];
+      if (best.rate > 10 && (best.counters || 0) < 1 && best.counters < PLOAN_COUNTERS && !done) return { type: 'loanCounter', offer: best.id, rate: best.rate - 2 };
+      if (done || best.rate <= 8) return { type: 'loanAccept', offer: best.id, rev: best.rev };
+    }
+    if (done && !offers.length && !(s.loanOffers || []).some((o) => o.ask === ask.id && o.counter)) return { type: 'loanCancel', ask: ask.id };
+  }
+  // pay a player loan off once it leaves a healthy reserve
+  for (const l of loansOwed(s, pid)) {
+    if (p.cash - l.balance >= reserve(s, theme) * 3 && !(s.debts || []).some((d) => d.from === pid) && s.phase !== 'auction') return { type: 'loanRepay', loan: l.id };
+  }
+  return null;
+}
+// On our own turn: ask the table for the gap when a set cannot be brought to 3 offices (2 rounds, once per 3 rounds).
+function askStep(s, theme, pid) {
+  if (!ruleOn(s, 'playerLoans')) return null;
+  const p = me(s, pid);
+  const alive = s.players.filter((x) => !x.bankrupt).length;
+  if (Number.isFinite(p.askTurn) && (s.turnNo || 0) - p.askTurn < 3 * alive) return null;
+  let gap = 0;
+  for (const g of Object.keys(theme.groups)) {
+    const sqs = groupSquares(theme, g);
+    if (!sqs.length || theme.squares[sqs[0]].type !== 'property' || !ownsSet(s, theme, pid, g)) continue;
+    const mine = ownedInGroup(s, theme, pid, g);
+    if (mine.some((i) => s.props[i].mortgaged)) continue;
+    const cost = mine.reduce((n, i) => n + Math.max(0, 3 - s.props[i].houses) * theme.squares[i].house, 0);
+    if (cost > 0) { gap = Math.max(gap, cost - (p.cash - reserve(s, theme))); break; }
+  }
+  if (gap < PLOAN_MIN) return null;
+  const amount = Math.min(PLOAN_MAX, Math.floor(netWorth(s, theme, pid) / 2 / PLOAN_STEP) * PLOAN_STEP, Math.ceil(gap / PLOAN_STEP) * PLOAN_STEP);
+  if (amount < PLOAN_MIN || askProblem(s, theme, pid, amount, 2, null)) return null;
+  return { type: 'loanAsk', amount, rounds: 2 };
+}
+// v0.4.5: the bank sells bonds while it is broke: buy from spare cash (at most 2 bonds held).
+function bondStep(s, theme, pid) {
+  const sale = s.bank && s.bank.sale;
+  if (!sale || sale.left <= 0) return null;
+  const p = me(s, pid);
+  if ((s.bank.bonds || []).filter((b) => b.holder === pid).length >= 2) return null;
+  const amount = Math.min(sale.left, Math.floor((spareCash(s, theme, p) * 0.3) / BOND_STEP) * BOND_STEP);
+  return amount >= BOND_STEP && !bondProblem(s, pid, amount) ? { type: 'buyBond', amount } : null;
+}
+// v0.4.5 interest only: short of cash for the next VC minimum, pay just the interest (the engine allows 2 in a row).
+function interestOnlyStep(s, theme, pid) {
+  const p = me(s, pid);
+  if (!p.loan || p.loan.io || !ruleOn(s, 'interestOnly') || (p.loan.ioRun || 0) >= VC_IO_MAX) return null;
+  const due = Math.min(loanLeft(p), p.loan.instalment || 0);
+  return p.cash < due + reserve(s, theme) && p.cash >= vcInterestOf(p) ? { type: 'loanInterestOnly', on: true } : null;
+}
+
 export function botAction(s, theme, pid, bots = null) {
   if (!s || s.phase === 'over') return null;
   const p = me(s, pid);
@@ -262,6 +369,9 @@ export function botAction(s, theme, pid, bots = null) {
     const proposerIsHuman = bots ? !bots.has(offer.from) : true;
     return { type: judgeTrade(s, theme, pid, offer, proposerIsHuman) ? 'acceptTrade' : 'declineTrade', id: offer.id };
   }
+  // v0.4.5 loans: answer requests and counters, take an offer on our own request, pay loans off
+  const ls = loanStep(s, theme, pid);
+  if (ls) return ls;
 
   if (whoMustAct(s) !== pid) return null;
 
@@ -292,7 +402,8 @@ export function botAction(s, theme, pid, bots = null) {
     if (concedes(s, theme, pid)) return { type: 'resign' };
     const left = loanLeft(p); // v0.4.3: repay the VC loan early once it leaves a healthy reserve
     if (left > 0 && p.cash - left >= reserve(s, theme) * 3) return { type: 'repayLoan' };
-    return takeoverStep(s, theme, pid) || unmortgageStep(s, theme, pid) || buildStep(s, theme, pid) || boycottStep(s, theme, pid) || tradeIdea(s, theme, pid) || { type: 'endTurn' };
+    return takeoverStep(s, theme, pid) || unmortgageStep(s, theme, pid) || buildStep(s, theme, pid) || boycottStep(s, theme, pid) || tradeIdea(s, theme, pid)
+      || interestOnlyStep(s, theme, pid) || bondStep(s, theme, pid) || askStep(s, theme, pid) || { type: 'endTurn' };
   }
   return null;
 }
@@ -303,6 +414,12 @@ export function botFallback(s, pid) {
   if (s.phase === 'auction' && s.auction && s.auction.active.includes(pid) && s.auction.bidder !== pid) return { type: 'auctionPass' };
   const t = s.trades.find((x) => x.to === pid);
   if (t) return { type: 'declineTrade', id: t.id };
+  const ask = (s.loanAsks || []).find((a) => a.from !== pid && !a.answered.includes(pid));
+  if (ask) return { type: 'loanPass', ask: ask.id };
+  const counter = (s.loanOffers || []).find((o) => o.lender === pid && o.counter);
+  if (counter) return { type: 'loanCounterAnswer', offer: counter.id, accept: false };
+  const mine = (s.loanAsks || []).find((a) => a.from === pid);
+  if (mine) return { type: 'loanCancel', ask: mine.id };
   if (whoMustAct(s) === pid) {
     if (s.phase === 'roll') return { type: 'roll' };
     if (s.phase === 'buy') return { type: 'decline' };
