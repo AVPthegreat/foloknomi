@@ -129,21 +129,31 @@ export function Leaderboard() {
 // The theme's full rules text: lines in capitals are headings, blank lines split paragraphs.
 export function Rules() {
   const text = THEME.rulesText || '';
-  const blocks = text.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+  const lines = text.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+  // a heading sits on its own first line, directly above its text: split it off
+  const blocks = lines.flatMap((b) => { const k = b.indexOf('\n'); const h = b.slice(0, k); return k > 0 && h.length < 70 && h === h.toUpperCase() && /[A-Z]/.test(h) ? [h, b.slice(k + 1)] : [b]; });
   const isHead = (b) => !b.includes('\n') && b.length < 70 && b === b.toUpperCase() && /[A-Z]/.test(b);
   if (blocks.length && isHead(blocks[0])) blocks.shift(); // the title line; the page has its own
   const isList = (b) => b.split('\n').length > 1 && b.split('\n').every((l) => /^\s*([-*•]|\d+[.)])\s/.test(l));
+  const sections = [];
+  for (const b of blocks) {
+    if (isHead(b) || !sections.length) sections.push({ head: isHead(b) ? b : 'THE GAME', body: isHead(b) ? [] : [b] });
+    else sections[sections.length - 1].body.push(b);
+  }
   return (
     <Page title="Rules">
       <p className="eyebrow">How to play</p>
       <h1 className="h2 h2-sm">The rules</h1>
       {!blocks.length ? <p className="muted">The rules are not available from this server.</p> : (
         <article className="rules">
-          {blocks.map((b, i) => {
-            if (isHead(b)) return <h2 key={i} className="h3">{sentence(b)}</h2>;
-            if (isList(b)) return <ul key={i}>{b.split('\n').map((l, k) => <li key={k}>{l.replace(/^\s*([-*•]|\d+[.)])\s/, '')}</li>)}</ul>;
-            return <p key={i}>{b.split('\n').map((l, k, a) => <span key={k}>{l}{k < a.length - 1 ? <br /> : null}</span>)}</p>;
-          })}
+          {sections.map((sec, i) => (
+            <details key={sec.head} className="more" open={i < 3}>
+              <summary><h2 className="h3">{sentence(sec.head)}</h2></summary>
+              {sec.body.map((b, k) => (isList(b)
+                ? <ul key={k}>{b.split('\n').map((l) => <li key={l}>{l.replace(/^\s*([-*•]|\d+[.)])\s/, '')}</li>)}</ul>
+                : <p key={k}>{b}</p>))}
+            </details>
+          ))}
         </article>
       )}
     </Page>

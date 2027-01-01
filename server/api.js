@@ -2,7 +2,7 @@
 import {
   AuthError, COOKIE_NAME, clearCookie, createLimiter, parseCookies, sameOrigin, sessionCookie, verifyGoogleIdToken,
 } from './auth.js';
-import { meUser } from './db.js';
+import { meUser } from './store.js';
 
 const MAX_BODY = 8 * 1024;
 

@@ -3,16 +3,12 @@
 import fs from 'node:fs';
 
 const src = JSON.parse(fs.readFileSync(process.argv[2] || 'themes/tech.source.json', 'utf8'));
-// Our own palette: a growth spectrum from sprout green to gold (not the classic board colours).
-const PALETTE = {
-  seed: '#8cc63f', series_a: '#2fb5a8', series_b: '#4f86e8', unicorns: '#9b6bd6',
-  decacorns: '#e0559a', it_majors: '#f08a3c', global_tech: '#d8413f', trillion_club: '#c9a227',
-};
 const deckId = { A: 'pivot', B: 'funding' };
 const groups = {};
-for (const s of src.sets) groups[s.id] = { name: s.name, color: PALETTE[s.id] || s.colour };
-groups.station = { name: 'Cloud', color: '#5d6675' };
-groups.utility = { name: 'Utility', color: '#8a93a3' };
+for (const s of src.sets) groups[s.id] = { name: s.name, color: s.colour };
+// The two kinds of colourless ticket: white and silver, never one of the four company colours.
+groups.station = { name: 'Cloud', color: '#ffffff' };
+groups.utility = { name: 'Infra', color: '#a7afba' };
 
 const squares = src.squares.map((s) => {
   const base = { name: s.name };
@@ -57,12 +53,17 @@ const theme = {
   salary: src.economy.salary,
   jailFine: src.economy.lockup_fine,
   startingCash: src.economy.starting_cash,
+  buildNeed: src.economy.build_need, // companies of one colour you need for double rent and building
+  stationRent: src.squares.find((s) => s.type === 'station').rent, // by Clouds owned
+  utilityTimes: src.squares.find((s) => s.type === 'utility').dice_multiplier, // dice times this, by Infra owned
+  nearestUtilityTimes: src.decks.A.cards.find((c) => c.action.type === 'move_nearest_utility').action.value,
   decks: { pivot: { name: src.decks.A.name }, funding: { name: src.decks.B.name } },
   groups,
   squares,
   cards: { pivot: src.decks.A.cards.map(mapCard), funding: src.decks.B.cards.map(mapCard) },
   tokens: ['Laptop', 'Rocket', 'Mug', 'Phone', 'Robot', 'Cube', 'Key', 'Bolt'],
-  playerColors: ['#ff7a59', '#4cc9f0', '#ffd166', '#7bd88f', '#c792ea', '#ff9ec7', '#5eead4', '#e8e6df'],
+  // none of these is close to a company colour, so an owner's ring never looks like a ticket's band
+  playerColors: ['#0f8a9d', '#d6337f', '#7f8791', '#a3683a', '#788c14', '#5f7bd0', '#a5579c', '#b0605c'],
   rulesText: src.rules_text,
 };
 if (squares.length !== 40) throw new Error('a board needs 40 squares');

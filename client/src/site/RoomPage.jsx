@@ -28,7 +28,7 @@ export default function RoomPage() {
   if (code.length !== 4) return <Page title="Room not found"><Missing text="That link does not have a 4-letter room code." /></Page>;
 
   if (room && room.code === code) {
-    if (room.game) return <GameScreen room={room} you={net.you} skew={net.clockSkew} />;
+    if (room.game) return <GameScreen key={room.gameId || room.code} room={room} you={net.you} skew={net.clockSkew} />;
     return (
       <div className="site site-room">
         <WaitingRoom room={room} you={net.you} send={send} onLeave={forgetRoom} colors={THEME.playerColors} currency={THEME.currency}

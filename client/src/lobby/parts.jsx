@@ -1,9 +1,10 @@
 // Small shared pieces for the lobby screens: logo, avatar, spinner, colour helpers, money.
 import { FaurusMark } from '../logos/BrandLogo.jsx';
+import Buddy from '../ui/Buddy.jsx';
 import { Icon } from './icons.jsx';
 
 // shared/theme.js playerColors (seat i gets colour i in the game). Pass `colors` to override.
-export const PLAYER_COLORS = ['#e4572e', '#2e86ab', '#f2c14e', '#7fb069', '#b56cd6', '#ef8bb5', '#4ecdc4', '#f7f7f2'];
+export const PLAYER_COLORS = ['#0f8a9d', '#d6337f', '#7f8791', '#a3683a', '#788c14', '#5f7bd0', '#a5579c', '#b0605c'];
 
 function lum(hex) {
   const h = String(hex || '').replace('#', '');
@@ -42,10 +43,10 @@ export function Logo({ size = 'md' }) {
   );
 }
 
-export function Avatar({ name, color, computer = false, online = true, size = 40 }) {
+export function Avatar({ name, color, avatar, computer = false, online = true, size = 46 }) {
   return (
     <span className="fo-lb-avatar" style={{ '--pc': color, '--ink': inkOn(color), '--sz': `${size}px` }} aria-hidden="true">
-      {initials(name)}
+      {avatar ? <Buddy id={avatar} color={color} bust size={size} /> : initials(name)}
       {computer ? <span className="fo-lb-avatar-badge"><Icon name="cpu" size={12} strokeWidth={2} /></span> : null}
       {!computer && !online ? <span className="fo-lb-avatar-away" /> : null}
     </span>

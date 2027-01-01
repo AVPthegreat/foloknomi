@@ -2,6 +2,7 @@
 import { Link, NavLink, useNavigate } from 'react-router';
 import { useAccount, signOut } from '../api.js';
 import { UserAvatar } from './bits.jsx';
+import { ModeButton } from '../bits.jsx';
 import { FaurusMark } from '../logos/BrandLogo.jsx';
 
 export function Brand({ small = false }) {
@@ -27,6 +28,7 @@ export default function Header() {
           <NavLink to="/rules">Rules</NavLink>
         </nav>
         <div className="site-acct">
+          <ModeButton />
           {user ? (
             <>
               <Link to={`/u/${encodeURIComponent(user.id)}`} className="acct-chip" aria-label={`Your profile, ${user.name}`}>

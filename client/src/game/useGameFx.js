@@ -1,88 +1,122 @@
-// Presentation timing for the game screen, fed by the server's fx hints and log: the dice roll, tokens waiting
-// for the dice to land, your own card, and the centre headlines (one at a time, about 2 seconds each).
-import { useEffect, useRef, useState } from 'react';
-import { prefersReducedMotion } from '../ui/boardGeometry.js';
-import { THEME, cardParts } from '../theme.js';
-import { headlineFor, lastSeq } from './logic.js';
+// Plays the server's fx in order, one beat at a time: the dice, the walk, then what the square did. Each beat sets the
+// token places, the centre message, the characters' moods and a sound. The server waits the same time (shared/beats.js).
+// `view` is the game as shown so far: cash, owners and the turn follow the beats, so nothing is given away early.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { prefersReducedMotion, hopPath } from '../ui/boardGeometry.js';
+import { beatMs } from '../../../shared/beats.js';
+import { cardParts } from '../theme.js';
+import { play } from '../sound.js';
+import { beatText } from './beatText.js';
 
 // A short buzz on phones, only after the player has touched the page (browsers block it before).
 export function buzz(pattern) {
   try { if (navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate(pattern); } catch { /* ignore */ }
+}
+const places = (g) => Object.fromEntries(g.players.map((p) => [p.id, p.pos]));
+const patchPlayer = (v, id, fn) => ({ ...v, players: v.players.map((p) => (p.id === id ? { ...p, ...fn(p) } : p)) });
+
+// The part of the state a beat makes visible.
+function reveal(v, f) {
+  const setOwner = (i, owner) => ({ ...v, props: { ...v.props, [i]: { ...v.props[i], owner } } });
+  switch (f.kind) {
+    case 'money': {
+      let n = v;
+      if (f.from) n = patchPlayer(n, f.from, (p) => ({ cash: p.cash - f.amount }));
+      if (f.to) n = patchPlayer(n, f.to, (p) => ({ cash: p.cash + f.amount }));
+      return n;
+    }
+    case 'buy': case 'won': return setOwner(f.square, f.pid);
+    case 'jail': return patchPlayer(v, f.pid, () => ({ inJail: true }));
+    case 'freed': return patchPlayer(v, f.pid, () => ({ inJail: false }));
+    case 'rest': return f.skip ? patchPlayer(v, f.pid, () => ({ skipNext: true })) : v;
+    case 'miss': return patchPlayer(v, f.pid, () => ({ skipNext: false }));
+    case 'turn': return { ...v, turn: Math.max(0, v.players.findIndex((p) => p.id === f.pid)) };
+    default: return v;
+  }
 }
 
 export default function useGameFx(room, you) {
   const g = room.game;
   const [roll, setRoll] = useState({ id: 0, values: g.dice || [3, 4] });
   const [card, setCard] = useState(null);
-  const [shownPos, setShownPos] = useState(() => Object.fromEntries(g.players.map((p) => [p.id, p.pos])));
-  const [heads, setHeads] = useState([]);
-  const [head, setHead] = useState(null);
-  const holdUntil = useRef(0);
-  const lastFx = useRef(0);
-  const lastHead = useRef(lastSeq(g));
-  const timers = useRef([]);
+  const [shownPos, setShownPos] = useState(() => places(g));
+  const [beat, setBeat] = useState(null);
+  const [moods, setMoods] = useState({});
+  const [playing, setPlaying] = useState(false);
+  const [view, setView] = useState(g);
+  const latest = useRef(g);
+  const queue = useRef([]);
+  const timer = useRef(null);
+  const lastFx = useRef((room.fx || []).reduce((n, f) => Math.max(n, f.seq), 0)); // joining or reloading does not replay
+  const afterCard = useRef(false);
 
-  // Timers outlive later snapshots (a computer often acts again before a card shows); cleared when the screen goes.
-  useEffect(() => () => { timers.current.forEach(clearTimeout); timers.current = []; }, []);
+  const next = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = null;
+    const now = latest.current;
+    while (queue.current.length) {
+      const f = queue.current.shift();
+      const own = f.pid === you;
+      setView((v) => reveal(v, f));
+      if (f.kind === 'turn' && own) play('turn');
+      if (f.kind === 'bid') play('bid');
+      if (f.kind === 'offer' && f.to === you) play('offer');
+      if (f.kind === 'win') play('win');
+      if (f.kind === 'money' && afterCard.current) { play(f.to ? 'good' : 'pay'); afterCard.current = false; }
+      if (f.kind === 'dice') { setRoll({ id: f.seq, values: f.dice }); setBeat(null); setMoods(f.pid ? { [f.pid]: 'roll' } : {}); play('dice', prefersReducedMotion()); }
+      if (f.kind === 'move') {
+        const hops = hopPath(f.from, f.to).length;
+        setBeat(null);
+        setMoods({ [f.pid]: 'walk' });
+        setShownPos((p) => ({ ...p, [f.pid]: f.to }));
+        if (hops > 1 || Math.abs(f.to - f.from) === 1) play('move', hops); else play('jump');
+        if (own) buzz(12);
+      }
+      if (f.kind === 'jail') setShownPos((p) => ({ ...p, [f.pid]: 10 }));
+      const text = beatText(f, now, you);
+      let ms = beatMs(f, own);
+      if (text) {
+        play(text.sound);
+        setMoods({ [f.pid]: text.mood, ...(text.gain ? { [text.gain]: 'happy' } : {}) });
+        if (f.kind === 'card') {
+          afterCard.current = true;
+          if (own) setCard({ key: f.seq, deck: f.deck, ...cardParts(f.deck, f.card, f.text) });
+        }
+        if (ms && !(f.kind === 'card' && own)) setBeat({ ...text, id: f.seq, pid: f.pid });
+      }
+      if (f.kind === 'turn') afterCard.current = false;
+      if (!ms) continue;
+      // reading time is never cut for you; when other people's moves pile up, theirs play faster
+      const waiting = queue.current.reduce((n, x) => n + beatMs(x, x.pid === you), 0);
+      if (!own && waiting > 6000) ms *= 0.4;
+      if (prefersReducedMotion() && (f.kind === 'dice' || f.kind === 'move')) ms = 250;
+      timer.current = setTimeout(() => { setCard(null); next(); }, ms);
+      return;
+    }
+    setBeat(null);
+    setMoods({});
+    setShownPos(places(now));
+    setView(now);
+    setPlaying(false);
+  }, [you]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    latest.current = g;
     const fresh = (room.fx || []).filter((f) => f.seq > lastFx.current);
-    if (!fresh.length) return;
-    lastFx.current = fresh[fresh.length - 1].seq;
-    const later = (fn, ms = 0) => {
-      const id = setTimeout(() => { timers.current = timers.current.filter((x) => x !== id); fn(); }, ms);
-      timers.current.push(id);
-    };
-    const dice = [...fresh].reverse().find((f) => f.kind === 'dice');
-    if (dice) {
-      later(() => setRoll({ id: dice.seq, values: dice.dice }));
-      if (!prefersReducedMotion()) holdUntil.current = Date.now() + 700;
+    if (fresh.length) {
+      lastFx.current = fresh[fresh.length - 1].seq;
+      queue.current.push(...fresh);
     }
-    const settle = Math.max(0, holdUntil.current - Date.now()) + (dice ? 650 : 0);
-    const news = [];
-    const c = [...fresh].reverse().find((f) => f.kind === 'card');
-    if (c) {
-      const parts = cardParts(c.deck, c.card, c.text);
-      const drawer = g.players.find((p) => p.id === c.pid);
-      // your own card opens big over the board; somebody else's is a centre headline
-      if (c.pid === you) later(() => setCard({ key: c.seq, deck: c.deck, mine: true, who: drawer?.name, ...parts }), settle);
-      else news.push({ id: `c${c.seq}`, kind: 'card', eyebrow: `${THEME.decks[c.deck]?.name || 'Card'} · ${drawer?.name || 'someone'}`, main: parts.title, sub: parts.text, color: drawer?.color, ms: 3600 });
-    }
-    for (const l of g.log) {
-      if (l.seq <= lastHead.current) continue;
-      const h = headlineFor(l, g);
-      if (h) news.push(h.kind === 'buy' ? { ...h, ms: 2600 } : h);
-    }
-    lastHead.current = Math.max(lastHead.current, lastSeq(g));
-    if (news.length) {
-      const at = Date.now() + settle;
-      setHeads((q) => [...q, ...news.map((n) => ({ ...n, at }))].slice(-3));
-    }
-    if (fresh.some((f) => f.kind === 'move' && f.pid === you)) buzz(12);
-  }, [room, g, you]);
+    if (document.hidden) queue.current = queue.current.filter((f) => f.kind === 'turn').slice(-1); // nobody is watching: jump to now
+    if (timer.current) return;
+    if (queue.current.some((f) => beatMs(f, f.pid === you))) setPlaying(true);
+    next();
+  }, [room, g, you, next]);
+  useEffect(() => () => { clearTimeout(timer.current); timer.current = null; }, []);
 
-  // tokens follow the state, after the dice land
-  useEffect(() => {
-    const t = setTimeout(() => setShownPos(Object.fromEntries(g.players.map((p) => [p.id, p.pos]))), Math.max(0, holdUntil.current - Date.now()));
-    return () => clearTimeout(t);
-  }, [g.seq, g.players]);
-
-  // one headline at a time
-  useEffect(() => {
-    if (!heads.length) return undefined;
-    const h = heads[0];
-    const wait = Math.max(0, h.at - Date.now());
-    const t1 = setTimeout(() => setHead(h), wait);
-    const t2 = setTimeout(() => { setHead(null); setHeads((q) => q.slice(1)); }, wait + (h.ms || 2200));
-    return () => { clearTimeout(t1); clearTimeout(t2); };
-  }, [heads]);
-
-  // your card closes by itself after a while
-  useEffect(() => {
-    if (!card) return undefined;
-    const t = setTimeout(() => setCard(null), 9000);
-    return () => clearTimeout(t);
-  }, [card]);
-
-  return { roll, card, dismissCard: () => setCard(null), shownPos, head };
+  const dismissCard = useCallback(() => { setCard(null); next(); }, [next]);
+  // News that has not been queued yet counts as playing. Without this the first frame after a move already shows its outcome
+  // (the ticket for sale), which takes the dice off the table just when they should roll.
+  const pending = (room.fx || []).some((f) => f.seq > lastFx.current && beatMs(f, f.pid === you) > 0);
+  return { roll, card, dismissCard, shownPos, beat, moods, playing: playing || pending, view };
 }

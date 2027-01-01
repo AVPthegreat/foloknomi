@@ -33,8 +33,8 @@ const P = (s, id) => s.players.find((p) => p.id === id);
 const give = (s, pid, ...idx) => { idx.forEach((i) => { s.props[i].owner = pid; }); return s; };
 
 // Board facts this suite relies on (theme B).
-const SEED = [1, 3]; // 60 each, house 50
-const SERIES_A = [6, 8, 9];
+const RED = [1, 9, 16]; // three of the six reds: enough to build
+const GREEN = [6, 13, 19]; // three of the five greens
 const STATIONS = [5, 15, 25, 35];
 const UTILS = [12, 28];
 const TRILLION = [37, 39];
@@ -151,36 +151,38 @@ describe('doubles', () => {
 });
 
 describe('rent', () => {
-  it('base rent, doubled for a full set without buildings, then house and hotel tiers', () => {
+  it('base rent, doubled for three of a colour without buildings, then house and hotel tiers', () => {
     const s = setup();
-    give(s, 'a', SEED[0]);
-    expect(rentFor(s, THEME, SEED[0], 7)).toBe(THEME.squares[SEED[0]].rent[0]);
-    give(s, 'a', SEED[1]);
-    expect(rentFor(s, THEME, SEED[0], 7)).toBe(THEME.squares[SEED[0]].rent[0] * 2);
+    give(s, 'a', RED[0]);
+    expect(rentFor(s, THEME, RED[0], 7)).toBe(THEME.squares[RED[0]].rent[0]);
+    give(s, 'a', RED[1]); // two of a colour: still base rent
+    expect(rentFor(s, THEME, RED[0], 7)).toBe(THEME.squares[RED[0]].rent[0]);
+    give(s, 'a', RED[2]);
+    expect(rentFor(s, THEME, RED[0], 7)).toBe(THEME.squares[RED[0]].rent[0] * 2);
     for (let h = 1; h <= 5; h++) {
-      s.props[SEED[0]].houses = h;
-      expect(rentFor(s, THEME, SEED[0], 7)).toBe(THEME.squares[SEED[0]].rent[h]);
+      s.props[RED[0]].houses = h;
+      expect(rentFor(s, THEME, RED[0], 7)).toBe(THEME.squares[RED[0]].rent[h]);
     }
   });
   it('no rent on a mortgaged property; set double still applies to the others', () => {
-    const s = give(setup(), 'a', ...SERIES_A);
-    s.props[SERIES_A[0]].mortgaged = true;
-    expect(rentFor(s, THEME, SERIES_A[0], 7)).toBe(0);
-    expect(rentFor(s, THEME, SERIES_A[1], 7)).toBe(THEME.squares[SERIES_A[1]].rent[0] * 2);
+    const s = give(setup(), 'a', ...GREEN);
+    s.props[GREEN[0]].mortgaged = true;
+    expect(rentFor(s, THEME, GREEN[0], 7)).toBe(0);
+    expect(rentFor(s, THEME, GREEN[1], 7)).toBe(THEME.squares[GREEN[1]].rent[0] * 2);
   });
-  it('stations pay 25/50/100/200 by count', () => {
+  it('stations pay 50/100/200/400 by count', () => {
     const s = setup();
-    const expected = [25, 50, 100, 200];
+    const expected = [50, 100, 200, 400];
     STATIONS.forEach((idx, k) => {
       give(s, 'a', idx);
       expect(rentFor(s, THEME, STATIONS[0], 7)).toBe(expected[k]);
     });
   });
-  it('utilities pay 4x dice, or 10x with both', () => {
+  it('utilities pay 10x dice, or 20x with both', () => {
     const s = give(setup(), 'a', UTILS[0]);
-    expect(rentFor(s, THEME, UTILS[0], 9)).toBe(36);
-    give(s, 'a', UTILS[1]);
     expect(rentFor(s, THEME, UTILS[0], 9)).toBe(90);
+    give(s, 'a', UTILS[1]);
+    expect(rentFor(s, THEME, UTILS[0], 9)).toBe(180);
   });
   it('landing on an owned property pays the owner', () => {
     let s = give(setup(), 'b', 3);
@@ -195,77 +197,77 @@ describe('rent', () => {
     P(s, 'a').pos = 5;
     s = ok(s, 'a', { type: 'roll' }, dice(3, 4)); // 5 -> 12
     expect(P(s, 'a').pos).toBe(12);
-    expect(P(s, 'b').cash).toBe(1500 + 28);
+    expect(P(s, 'b').cash).toBe(1500 + 70);
   });
 });
 
 describe('building', () => {
-  it('needs the full set, unmortgaged', () => {
-    let s = give(setup(), 'a', SEED[0]);
-    expect(bad(s, 'a', { type: 'build', square: SEED[0] })).toMatch(/whole colour set/);
-    give(s, 'a', SEED[1]);
-    s.props[SEED[1]].mortgaged = true;
-    expect(bad(s, 'a', { type: 'build', square: SEED[0] })).toMatch(/Unmortgage/);
-    s.props[SEED[1]].mortgaged = false;
-    s = ok(s, 'a', { type: 'build', square: SEED[0] });
-    expect(s.props[SEED[0]].houses).toBe(1);
+  it('needs three of a colour, unmortgaged', () => {
+    let s = give(setup(), 'a', RED[0], RED[1]);
+    expect(bad(s, 'a', { type: 'build', square: RED[0] })).toMatch(/Own 3 Red companies/);
+    give(s, 'a', RED[2]);
+    s.props[RED[1]].mortgaged = true;
+    expect(bad(s, 'a', { type: 'build', square: RED[0] })).toMatch(/Lift the mortgages/);
+    s.props[RED[1]].mortgaged = false;
+    s = ok(s, 'a', { type: 'build', square: RED[0] });
+    expect(s.props[RED[0]].houses).toBe(1);
     expect(s.bank.houses).toBe(31);
-    expect(P(s, 'a').cash).toBe(1500 - THEME.squares[SEED[0]].house);
+    expect(P(s, 'a').cash).toBe(1500 - THEME.squares[RED[0]].house);
   });
   it('must build evenly and sell evenly', () => {
-    let s = give(setup(), 'a', ...SERIES_A);
+    let s = give(setup(), 'a', ...GREEN);
     P(s, 'a').cash = 5000;
-    s = ok(s, 'a', { type: 'build', square: SERIES_A[0] });
-    expect(bad(s, 'a', { type: 'build', square: SERIES_A[0] })).toMatch(/evenly/);
-    s = ok(s, 'a', { type: 'build', square: SERIES_A[1] });
-    s = ok(s, 'a', { type: 'build', square: SERIES_A[2] });
-    s = ok(s, 'a', { type: 'build', square: SERIES_A[0] }); // 2,1,1
-    expect(bad(s, 'a', { type: 'sell', square: SERIES_A[1] })).toMatch(/evenly/);
+    s = ok(s, 'a', { type: 'build', square: GREEN[0] });
+    expect(bad(s, 'a', { type: 'build', square: GREEN[0] })).toMatch(/evenly/);
+    s = ok(s, 'a', { type: 'build', square: GREEN[1] });
+    s = ok(s, 'a', { type: 'build', square: GREEN[2] });
+    s = ok(s, 'a', { type: 'build', square: GREEN[0] }); // 2,1,1
+    expect(bad(s, 'a', { type: 'sell', square: GREEN[1] })).toMatch(/evenly/);
     const before = P(s, 'a').cash;
-    s = ok(s, 'a', { type: 'sell', square: SERIES_A[0] });
-    expect(P(s, 'a').cash).toBe(before + THEME.squares[SERIES_A[0]].house / 2);
-    expect(s.props[SERIES_A[0]].houses).toBe(1);
+    s = ok(s, 'a', { type: 'sell', square: GREEN[0] });
+    expect(P(s, 'a').cash).toBe(before + THEME.squares[GREEN[0]].house / 2);
+    expect(s.props[GREEN[0]].houses).toBe(1);
   });
   it('a hotel replaces 4 houses, which go back to the bank', () => {
-    let s = give(setup(), 'a', ...SEED);
+    let s = give(setup(), 'a', ...RED);
     P(s, 'a').cash = 5000;
-    for (let k = 0; k < 4; k++) for (const i of SEED) s = ok(s, 'a', { type: 'build', square: i });
-    expect(s.bank.houses).toBe(24);
-    s = ok(s, 'a', { type: 'build', square: SEED[0] });
-    expect(s.props[SEED[0]].houses).toBe(5);
-    expect(s.bank).toEqual({ houses: 28, hotels: 11 });
-    expect(bad(s, 'a', { type: 'build', square: SEED[0] })).toMatch(/already has a hotel/);
-    s = ok(s, 'a', { type: 'sell', square: SEED[0] });
-    expect(s.props[SEED[0]].houses).toBe(4);
-    expect(s.bank).toEqual({ houses: 24, hotels: 12 });
+    for (let k = 0; k < 4; k++) for (const i of RED) s = ok(s, 'a', { type: 'build', square: i });
+    expect(s.bank.houses).toBe(20);
+    s = ok(s, 'a', { type: 'build', square: RED[0] });
+    expect(s.props[RED[0]].houses).toBe(5);
+    expect(s.bank).toEqual({ houses: 24, hotels: 11 });
+    expect(bad(s, 'a', { type: 'build', square: RED[0] })).toMatch(/already has a hotel/);
+    s = ok(s, 'a', { type: 'sell', square: RED[0] });
+    expect(s.props[RED[0]].houses).toBe(4);
+    expect(s.bank).toEqual({ houses: 20, hotels: 12 });
   });
   it('refuses when the bank is out of houses or hotels', () => {
-    const s = give(setup(), 'a', ...SEED);
+    const s = give(setup(), 'a', ...RED);
     P(s, 'a').cash = 5000;
     s.bank.houses = 0;
-    expect(bad(s, 'a', { type: 'build', square: SEED[0] })).toBe('The bank has no offices left (all 32 are on the board). Wait until someone sells or upgrades to an HQ.');
-    expect(buildProblem(s, THEME, 'a', SEED[0])).toMatch(/^The bank has no offices left/);
-    s.props[SEED[0]].houses = 4; s.props[SEED[1]].houses = 4; s.bank.hotels = 0;
-    expect(bad(s, 'a', { type: 'build', square: SEED[0] })).toBe('The bank has no HQs left (all 12 are on the board). Wait until someone sells one.');
+    expect(bad(s, 'a', { type: 'build', square: RED[0] })).toBe('The bank has no offices left (all 32 are on the board). Wait until someone sells or upgrades to an HQ.');
+    expect(buildProblem(s, THEME, 'a', RED[0])).toMatch(/^The bank has no offices left/);
+    RED.forEach((i) => { s.props[i].houses = 4; }); s.bank.hotels = 0;
+    expect(bad(s, 'a', { type: 'build', square: RED[0] })).toBe('The bank has no HQs left (all 12 are on the board). Wait until someone sells one.');
     // the stock is part of the state every snapshot carries
     expect(s.bank).toEqual({ houses: 0, hotels: 0 });
   });
   it('selling a hotel when the bank has fewer than 4 houses gives back what it has, rest paid at half', () => {
-    let s = give(setup(), 'a', ...SEED);
-    s.props[SEED[0]].houses = 5; s.props[SEED[1]].houses = 5; s.bank.houses = 1; s.bank.hotels = 10;
-    s = ok(s, 'a', { type: 'sell', square: SEED[0] });
-    expect(s.props[SEED[0]].houses).toBe(1);
+    let s = give(setup(), 'a', ...RED);
+    RED.forEach((i) => { s.props[i].houses = 5; }); s.bank.houses = 1; s.bank.hotels = 10;
+    s = ok(s, 'a', { type: 'sell', square: RED[0] });
+    expect(s.props[RED[0]].houses).toBe(1);
     expect(s.bank).toEqual({ houses: 0, hotels: 11 });
-    expect(P(s, 'a').cash).toBe(1500 + (THEME.squares[SEED[0]].house * 4) / 2);
+    expect(P(s, 'a').cash).toBe(1500 + (THEME.squares[RED[0]].house * 4) / 2);
     // still sells evenly: the other hotel must go next
-    expect(bad(s, 'a', { type: 'sell', square: SEED[0] })).toMatch(/evenly/);
-    s = ok(s, 'a', { type: 'sell', square: SEED[1] });
-    expect(s.props[SEED[1]].houses).toBe(0);
+    expect(bad(s, 'a', { type: 'sell', square: RED[0] })).toMatch(/evenly/);
+    s = ok(s, 'a', { type: 'sell', square: RED[1] });
+    expect(s.props[RED[1]].houses).toBe(0);
   });
   it('cannot build on someone else\'s property or a station', () => {
-    const s = give(setup(), 'b', ...SEED);
+    const s = give(setup(), 'b', ...RED);
     give(s, 'a', STATIONS[0]);
-    expect(buildProblem(s, THEME, 'a', SEED[0])).toMatch(/do not own/);
+    expect(buildProblem(s, THEME, 'a', RED[0])).toMatch(/do not own/);
     expect(buildProblem(s, THEME, 'a', STATIONS[0])).toMatch(/Only company/);
   });
 });
@@ -282,9 +284,9 @@ describe('mortgages', () => {
     expect(unmortgageCost({ price: 350 })).toBe(193);
   });
   it('refuses while the set has buildings', () => {
-    const s = give(setup(), 'a', ...SEED);
-    s.props[SEED[1]].houses = 1;
-    expect(bad(s, 'a', { type: 'mortgage', square: SEED[0] })).toMatch(/Sell the buildings/);
+    const s = give(setup(), 'a', ...RED);
+    s.props[RED[1]].houses = 1;
+    expect(bad(s, 'a', { type: 'mortgage', square: RED[0] })).toMatch(/Sell your buildings on Red/);
   });
   it('a mortgaged property charges no rent when landed on', () => {
     let s = give(setup(), 'b', 3);
@@ -395,7 +397,7 @@ describe('cards', () => {
     let s = give(setup(), 'b', 25);
     s = drawWith(s, 'pivot', (c) => c.kind === 'nearest' && c.target === 'station', 12, [2, 3]); // 17 -> 25
     expect(P(s, 'a').pos).toBe(25);
-    expect(P(s, 'b').cash).toBe(1500 + 50);
+    expect(P(s, 'b').cash).toBe(1500 + 100);
   });
   it('nearest cloud unowned: may buy it', () => {
     let s = setup();
@@ -403,16 +405,16 @@ describe('cards', () => {
     expect(s.phase).toBe('buy');
     expect(s.pendingBuy).toBe(25);
   });
-  it('nearest utility: roll again and pay 10x', () => {
+  it('nearest utility: roll again and pay 20x', () => {
     let s = give(setup(), 'b', 28);
-    // first roll 2+3 lands on 17 (pivot); the card's roll is 4+5 = 9 -> 90
+    // first roll 2+3 lands on 17 (pivot); the card's roll is 4+5 = 9 -> 180
     s = drawWith(s, 'pivot', (c) => c.kind === 'nearest' && c.target === 'utility', 12, [2, 3, 4, 5]);
     expect(P(s, 'a').pos).toBe(28);
-    expect(P(s, 'b').cash).toBe(1500 + 90);
+    expect(P(s, 'b').cash).toBe(1500 + 180);
   });
   it('repairs charge per house and per hotel', () => {
-    let s = give(setup(), 'a', ...SEED);
-    s.props[SEED[0]].houses = 3; s.props[SEED[1]].houses = 5;
+    let s = give(setup(), 'a', ...RED);
+    s.props[RED[0]].houses = 3; s.props[RED[1]].houses = 5;
     const card = THEME.cards.pivot.find((c) => c.kind === 'repairs');
     s = drawWith(s, 'pivot', (c) => c.kind === 'repairs', 0, [1, 1]);
     expect(P(s, 'a').cash).toBe(1500 - (3 * card.house + card.hotel));
@@ -531,13 +533,13 @@ describe('trades', () => {
     expect(s.trades).toHaveLength(0);
   });
   it('refuses property you do not own, cash you lack, buildings in the set, empty offers', () => {
-    const s = give(setup(), 'a', ...SEED);
+    const s = give(setup(), 'a', ...RED);
     bad(s, 'a', { type: 'proposeTrade', to: 'b', give: { props: [6] }, get: {} });
     bad(s, 'a', { type: 'proposeTrade', to: 'b', give: { cash: 99999 }, get: {} });
     bad(s, 'a', { type: 'proposeTrade', to: 'b', give: {}, get: {} });
     bad(s, 'a', { type: 'proposeTrade', to: 'a', give: { cash: 1 }, get: {} });
-    s.props[SEED[1]].houses = 1;
-    expect(bad(s, 'a', { type: 'proposeTrade', to: 'b', give: { props: [SEED[0]] }, get: {} })).toMatch(/Sell the buildings/);
+    s.props[RED[1]].houses = 1;
+    expect(bad(s, 'a', { type: 'proposeTrade', to: 'b', give: { props: [RED[0]] }, get: {} })).toMatch(/Sell A's buildings on Red/);
   });
   it('re-checks at acceptance: an offer for cash that was spent fails', () => {
     let s = give(setup(), 'a', 1);
@@ -580,8 +582,8 @@ describe('debts and bankruptcy', () => {
     }
   });
   it('bankrupt to a player: cash, properties and cards go to the creditor; last player wins', () => {
-    let s = give(setup(), 'b', ...SEED);
-    s.props[SEED[1]].houses = 5; s.props[SEED[0]].houses = 4;
+    let s = give(setup(), 'b', 3, 11, 18);
+    s.props[3].houses = 5; s.props[11].houses = 4; s.props[18].houses = 4;
     give(s, 'a', 6, 39);
     s.props[39].mortgaged = true;
     P(s, 'a').cash = 10;
@@ -601,8 +603,8 @@ describe('debts and bankruptcy', () => {
   });
   it('bankrupt to the bank: buildings return, properties are auctioned, game goes on', () => {
     let s = setup(3);
-    give(s, 'a', ...SEED, 6);
-    s.props[SEED[0]].houses = 1; s.props[SEED[1]].houses = 1; // can raise 5 + 50 + 110 = 165 < 200
+    give(s, 'a', 1, 9);
+    s.props[1].houses = 1; s.props[9].houses = 1; // can raise 5 + 50 + 90 = 145 < 200
     s.bank.houses -= 2;
     P(s, 'a').cash = 5;
     s = ok(s, 'a', { type: 'roll' }, dice(1, 3)); // tax 200
@@ -613,11 +615,10 @@ describe('debts and bankruptcy', () => {
     expect(s.phase).toBe('auction');
     expect(s.auction.active).not.toContain('a');
     const queued = [s.auction.square, ...s.auctionQueue].sort((x, y) => x - y);
-    expect(queued).toEqual([1, 3, 6]);
+    expect(queued).toEqual([1, 9]);
     s = ok(s, 'b', { type: 'bid', amount: 40 });
     s = ok(s, 'c', { type: 'auctionPass' });
     expect(s.props[queued[0]].owner).toBe('b');
-    s = ok(s, '__system__', { type: 'auctionClose' });
     s = ok(s, '__system__', { type: 'auctionClose' });
     expect(s.phase).toBe('roll');
     expect(s.players[s.turn].id).toBe('b');
@@ -793,14 +794,14 @@ describe('final standings (v0.3.0 history)', () => {
 
 describe('resign (v0.3.2)', () => {
   it('out of turn, owing a player: that player takes everything', () => {
-    let s = give(setup(3), 'b', ...SERIES_A);
-    s.props[SERIES_A[0]].houses = 1; // a building goes back to the bank; its half value joins the estate
+    let s = give(setup(3), 'b', ...GREEN);
+    s.props[GREEN[0]].houses = 1; // a building goes back to the bank; its half value joins the estate
     s.debts = [{ from: 'b', to: 'c', amount: 900, reason: 'rent' }];
     P(s, 'b').cash = 100;
     s = ok(s, 'b', { type: 'resign' });
     expect(P(s, 'b').bankrupt).toBe(true);
-    expect(SERIES_A.map((i) => s.props[i].owner)).toEqual(['c', 'c', 'c']);
-    expect(P(s, 'c').cash).toBe(1500 + 100 + Math.floor(THEME.squares[SERIES_A[0]].house / 2));
+    expect(GREEN.map((i) => s.props[i].owner)).toEqual(['c', 'c', 'c']);
+    expect(P(s, 'c').cash).toBe(1500 + 100 + Math.floor(THEME.squares[GREEN[0]].house / 2));
     expect(s.log.some((l) => l.text === 'B resigned.')).toBe(true);
     expect(s.players[s.turn].id).toBe('a'); // not b's turn: nothing else moves
     expect(s.debts).toEqual([]);
@@ -837,5 +838,68 @@ describe('resign (v0.3.2)', () => {
     s = ok(s, 'c', { type: 'resign' });
     expect(s.auction.bidder).toBe(null);
     expect(s.auction.active).not.toContain('c');
+  });
+});
+
+describe('Business rules: colours, colourless tickets, rest house, first lap', () => {
+  const COLOURS = ['red', 'blue', 'green', 'yellow'];
+  it('has four colours, every side of the board has all four, and neighbours never match', () => {
+    const companies = THEME.squares.map((sq, i) => ({ ...sq, i })).filter((sq) => sq.type === 'property');
+    expect(new Set(companies.map((c) => c.group))).toEqual(new Set(COLOURS));
+    for (let side = 0; side < 4; side++) expect(new Set(companies.filter((c) => Math.floor(c.i / 10) === side).map((c) => c.group)).size).toBe(4);
+    companies.forEach((c, k) => expect(c.group).not.toBe(companies[(k + 1) % companies.length].group));
+  });
+  it('colourless tickets cost more than the average company, start at a higher rent, and cannot be built on', () => {
+    const co = THEME.squares.filter((sq) => sq.type === 'property');
+    const avg = co.reduce((n, sq) => n + sq.price, 0) / co.length;
+    const s = give(setup(), 'a', ...STATIONS, ...UTILS);
+    for (const i of [...STATIONS, ...UTILS]) {
+      expect(THEME.squares[i].price).toBeGreaterThan(avg);
+      expect(buildProblem(s, THEME, 'a', i)).toMatch(/Only company/);
+    }
+    expect(THEME.stationRent[0]).toBeGreaterThanOrEqual(Math.max(...co.map((sq) => sq.rent[0])));
+  });
+  it('two players can hold three of one colour each, and their buildings do not block each other', () => {
+    let s = give(setup(), 'a', 1, 9, 16);
+    give(s, 'b', 23, 29, 37);
+    P(s, 'a').cash = 9000; P(s, 'b').cash = 9000;
+    for (const i of [1, 9, 16, 1]) s = ok(s, 'a', { type: 'build', square: i });
+    s = ok(s, 'b', { type: 'mortgage', square: 37 }); // a's buildings do not matter to b
+    s = ok(s, 'b', { type: 'unmortgage', square: 37 });
+    s = ok(s, 'b', { type: 'build', square: 23 });
+    s = ok(s, 'a', { type: 'sell', square: 1 });
+    expect([s.props[1].houses, s.props[23].houses]).toEqual([1, 1]);
+  });
+  it('the rest square costs the next turn once; the rule can be switched off', () => {
+    let s = setup(2);
+    P(s, 'a').pos = 15;
+    s = ok(s, 'a', { type: 'roll' }, dice(2, 3));
+    s = ok(s, 'a', { type: 'endTurn' });
+    for (const back of ['b', 'a']) { // b plays twice, then a is back
+      s = ok(s, 'b', { type: 'roll' }, dice(1, 3));
+      s = ok(s, 'b', { type: 'endTurn' });
+      expect(s.players[s.turn].id).toBe(back);
+      P(s, 'b').pos = 0;
+    }
+    let off = setup(2, { restSkip: false });
+    P(off, 'a').pos = 15;
+    off = ok(off, 'a', { type: 'roll' }, dice(2, 3));
+    expect(P(off, 'a').skipNext).toBeFalsy();
+  });
+  it('when everyone is resting the game still moves on', () => {
+    let s = setup(2);
+    s.players.forEach((p) => { p.skipNext = true; });
+    s.phase = 'end';
+    s = ok(s, 'a', { type: 'endTurn' });
+    expect(s.phase).toBe('roll');
+  });
+  it('first lap rule: no buying until you have passed Start', () => {
+    let s = setup(2, { firstLap: true });
+    s = ok(s, 'a', { type: 'roll' }, dice(1, 2));
+    expect(s.phase).toBe('end');
+    s = ok(s, 'a', { type: 'endTurn' });
+    P(s, 'b').pos = 38;
+    s = ok(s, 'b', { type: 'roll' }, dice(1, 2)); // 38 -> 1, past Start
+    expect(s.phase).toBe('buy');
   });
 });

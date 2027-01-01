@@ -27,7 +27,7 @@ Nothing from v0.1 was renamed or removed.
 | `resume` | `code`, `token` | anyone | Reconnect after a refresh. Reply: `joined` + `room`, or `resumeFailed` (forget the saved session). |
 | `leave` | | member | In the lobby: removes you (host passes to the next player). During a game: just disconnects this socket. |
 | `chat` | `text` (<= 240 chars) | member | Rate limited to 8 per 10 s. |
-| `settings` | `settings: { startingCash?, auctions?, jackpot?, turnTimer?, autoEndTurn? }` | host, lobby only | Values are clamped: startingCash 500..10000, turnTimer 0 (off) or 15..300 seconds. **v0.2.2:** turnTimer defaults to 90. |
+| `settings` | `settings: { startingCash?, auctions?, jackpot?, turnTimer?, autoEndTurn?, restSkip?, firstLap? }` | host, lobby only | Values are clamped: startingCash 500..10000, turnTimer 0 (off) or 15..300 seconds. **v0.2.2:** turnTimer defaults to 90. |
 | `start` | | host, lobby only | Needs 2..8 players (computers count). |
 | `kick` | `id` | host, lobby only | Remove a member (not yourself). |
 | `addBot` | `name?` | host, lobby only | **v0.2** Add a computer player (up to 8 players total). Default names: Byte, Kernel, Cache, Pixel, Router, Socket, Lambda. |
@@ -142,9 +142,10 @@ no `rulesText`); v0.2 switches to the tech theme.
 ## Auto end turn (v0.2.2)
 
 Room setting `autoEndTurn` (default on). When a human player's move is fully resolved (`phase === 'end'`: bought or
-auctioned, rent/tax paid, card done, no double to roll again, no open debt), the server sets `autoEndAt` = now + 3 s
-and then ends the turn itself. During the grace the player may still build, sell, mortgage, unmortgage or trade; the
-first such action restarts the 3 s once. `{t:'holdTurn'}` adds 10 s, at most twice. "End turn" still works at any
+auctioned, rent/tax paid, card done, no double to roll again, no open debt), the server ends
+the turn at once; clients finish showing their own messages meanwhile. With the env `AUTO_END_MS` set there is a grace first
+(`autoEndAt`), in which the player may still build, sell, mortgage, unmortgage or trade; the
+first such action restarts it once. `{t:'holdTurn'}` adds 10 s, at most twice. "End turn" still works at any
 time. Computers (and stand-ins) end their own turns and never get `autoEndAt`.
 
 ## Absent players (v0.2.2)
@@ -319,3 +320,17 @@ user; a guest seat has no user; a seat a computer was standing in for counts for
 The 32 houses / 12 hotels limit stays. `buildProblem` (and the refusal) now say: "The bank has no offices left (all 32
 are on the board). Wait until someone sells or upgrades to an HQ." and, for hotels, "The bank has no HQs left (all 12
 are on the board). Wait until someone sells one." The stock is in every snapshot as `game.bank: { houses, hotels }`.
+
+## Business rules (four colours)
+
+- Companies come in four colours: red, blue, green, yellow. Clouds (`station`) and Infra (`utility`) have no colour and can never be built on.
+- A player who owns `theme.buildNeed` (3) companies of a colour gets double base rent on their unbuilt ones and may build. Building, selling, mortgaging and trading look only at that player's own companies of the colour, so two players can both build on one colour.
+- Rents without buildings come from the theme: `stationRent`, `utilityTimes`, `nearestUtilityTimes`.
+- `restSkip` (default on): landing on the rest square sets `player.skipNext`; that player's next turn is passed over once.
+- `firstLap` (default off): nobody can buy until they have passed Start (`player.lapped`).
+
+## Characters, events and pacing
+
+- **Characters.** Members carry `avatar`, an id from `shared/avatars.js`. `create` and `join` may send `avatar?`; `{ t: 'avatar', id }` changes it, in the lobby or in a game. Each seat has a different one: a taken or unknown id is refused with an `error`. Saved with the room.
+- **Events.** `fx` now has one entry for everything a player should be told: `pass`, `tax`, `rest`, `outage`, `triples`, `jail {why}`, `visit`, `stuck {tries}`, `freed {how}`, `miss`, `rent`, `own`, `norent`, `locked`, `nobuildings`, `owes`, `buy`, `won`, `nobids`, `auction`, `bid`, `offer`, `trade`, `tradeNo`, `sellb`, `mortgage`, `unmortgage`, `turn`, `out`, besides `dice`, `move`, `money`, `card`, `build` and `win`. Clients play them in order.
+- **Pacing.** `shared/beats.js` says how long each event is on screen. The server adds that time before the 3-second end of turn, before a computer moves, and to the auction clock. `PACE=0` turns it off (tests).

@@ -156,7 +156,9 @@ function lobby() {
         <select data-set="startingCash" ${isHost ? '' : 'disabled'}>${[1000, 1500, 2000, 2500, 3000].map((v) => `<option value="${v}" ${s.startingCash === v ? 'selected' : ''}>${money(v)}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" data-set="auctions" ${s.auctions ? 'checked' : ''} ${isHost ? '' : 'disabled'}> Auctions when a buyer passes</label>
       <label class="check"><input type="checkbox" data-set="jackpot" ${s.jackpot ? 'checked' : ''} ${isHost ? '' : 'disabled'}> ${esc(THEME.squares[20].name)} jackpot (taxes and fees go to the pot)</label>
-      <label class="check"><input type="checkbox" data-set="autoEndTurn" ${s.autoEndTurn !== false ? 'checked' : ''} ${isHost ? '' : 'disabled'}> End turns automatically (3 seconds after the move is done)</label>
+      <label class="check"><input type="checkbox" data-set="restSkip" ${s.restSkip ? 'checked' : ''} ${isHost ? '' : 'disabled'}> ${esc(THEME.squares[20].name)}: miss your next turn</label>
+      <label class="check"><input type="checkbox" data-set="firstLap" ${s.firstLap ? 'checked' : ''} ${isHost ? '' : 'disabled'}> No buying on the first lap</label>
+      <label class="check"><input type="checkbox" data-set="autoEndTurn" ${s.autoEndTurn ? 'checked' : ''} ${isHost ? '' : 'disabled'}> End turns automatically (3 seconds after the move is done)</label>
       <label>Turn timer
         <select data-set="turnTimer" ${isHost ? '' : 'disabled'}>${[0, 30, 60, 90, 120].map((v) => `<option value="${v}" ${s.turnTimer === v ? 'selected' : ''}>${v ? `${v} seconds` : 'Off'}</option>`).join('')}</select></label>
     </div>
@@ -323,13 +325,13 @@ function squareSheet(i) {
   if (sq.type === 'property') {
     const labels = ['Rent', 'With 1 house', 'With 2 houses', 'With 3 houses', 'With 4 houses', 'With a hotel'];
     body = `<table>${sq.rent.map((r, k) => `<tr class="${pr.houses === k && pr.owner ? 'cur' : ''}"><td>${labels[k]}</td><td>${money(r)}</td></tr>`).join('')}
-      <tr><td>Full set, no buildings</td><td>${money(sq.rent[0] * 2)}</td></tr></table>
+      <tr><td>With ${THEME.buildNeed} of this colour, no buildings</td><td>${money(sq.rent[0] * 2)}</td></tr></table>
       <p class="muted">Price ${money(sq.price)} · Building ${money(sq.house)} · Mortgage ${money(mortgageValue(sq))}</p>`;
-  } else if (sq.type === 'station') body = `<p>Rent ₹25 / 50 / 100 / 200 for 1 / 2 / 3 / 4 clouds owned.</p><p class="muted">Price ${money(sq.price)}</p>`;
-  else if (sq.type === 'utility') body = `<p>Rent is 4 times the dice, or 10 times if you own both infra squares.</p><p class="muted">Price ${money(sq.price)}</p>`;
+  } else if (sq.type === 'station') body = `<p>Rent ${THEME.stationRent.map(money).join(' / ')} for 1 / 2 / 3 / 4 clouds owned.</p><p class="muted">Price ${money(sq.price)}</p>`;
+  else if (sq.type === 'utility') body = `<p>Rent is ${THEME.utilityTimes[0]} times the dice, or ${THEME.utilityTimes[1]} times if you own both infra squares.</p><p class="muted">Price ${money(sq.price)}</p>`;
   else if (sq.type === 'tax') body = `<p>Pay ${money(sq.amount)}.</p>`;
   else if (sq.type === 'card') body = `<p>Draw a ${esc(THEME.decks[sq.deck].name)} card.</p>`;
-  else if (sq.type === 'jail') body = `<p>Just passing through, unless you are serving notice. Leave by rolling a double, paying ${money(THEME.jailFine)}, or using a get-out card.</p>`;
+  else if (sq.type === 'jail') body = `<p>Just visiting costs nothing. If you are locked in, leave by rolling a double, paying ${money(THEME.jailFine)}, or using a get-out card.</p>`;
   else if (sq.type === 'gotojail') body = `<p>Go straight to the ${esc(THEME.squares[10].name)}.</p>`;
   else if (sq.type === 'rest') body = `<p>Take a break.${g.settings.jackpot ? ` The pot holds ${money(g.jackpot)}.` : ''}</p>`;
   else if (sq.type === 'start') body = `<p>Collect ${money(THEME.salary)} each time you pass.</p>`;

@@ -11,3 +11,8 @@ if (!refs.length) throw new Error('index.html references no assets');
 for (const r of refs) if (!fs.statSync(path.join(dist, r)).size) throw new Error(`empty asset ${r}`);
 fs.writeFileSync(path.join(dist, '.folonomy-ready'), `${new Date().toISOString()}\n`);
 console.log(`client/dist ready (${refs.length} assets)`);
+
+// The page asks for the engine's rules at /shared/ (see src/rules): on Node the server sends them, on Pages they are files.
+const { cpSync, mkdirSync } = await import('node:fs');
+mkdirSync(new URL('../dist/shared/', import.meta.url), { recursive: true });
+for (const f of ['engine.js', 'theme.js', 'bot.js']) cpSync(new URL(`../../shared/${f}`, import.meta.url), new URL(`../dist/shared/${f}`, import.meta.url));

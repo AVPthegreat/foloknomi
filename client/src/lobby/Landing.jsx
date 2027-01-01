@@ -6,12 +6,12 @@ import { msg, cleanCode, lobbyErrorKind, CODE_LENGTH, MAX_PLAYERS } from './prot
 
 const NAME_MAX = 18; // server cleanName() keeps 18 characters
 
-const SET_STRIP = ['#b88a5a', '#7cc6d6', '#d46fa3', '#ee9a3a', '#df4b45', '#e7c93c', '#3e9b5f', '#3a55b4'];
+const SET_STRIP = ['#e5383b', '#2f7df6', '#23a455', '#f7c325', '#ffffff', '#a7afba'];
 // Decorative deed cards (laptop only). Made-up companies, not board squares.
 const DEEDS = [
-  { set: 'Seed', name: 'Ramen Labs', price: 60, rent: 4, color: '#b88a5a' },
-  { set: 'Series B', name: 'Orbit Pay', price: 220, rent: 18, color: '#ee9a3a' },
-  { set: 'Trillion Club', name: 'Quanta Cloud', price: 400, rent: 50, color: '#3a55b4' },
+  { set: 'Seed', name: 'Ramen Labs', price: 60, rent: 4, color: '#e5383b' },
+  { set: 'Series B', name: 'Orbit Pay', price: 220, rent: 18, color: '#23a455' },
+  { set: 'Trillion Club', name: 'Quanta Cloud', price: 400, rent: 50, color: '#2f7df6' },
 ];
 
 function DeedFan({ money }) {

@@ -29,7 +29,7 @@ export const msg = {
 
 // Mirrors shared/engine.js (MAX_PLAYERS, DEFAULT_SETTINGS, cleanSettings bounds). Pass real values as props if they change.
 export const MAX_PLAYERS = 8;
-export const DEFAULT_SETTINGS = { startingCash: 1500, jackpot: false, auctions: true, turnTimer: 0 };
+export const DEFAULT_SETTINGS = { startingCash: 1500, jackpot: false, auctions: true, restSkip: true, firstLap: false, autoEndTurn: true, turnTimer: 90 };
 export const CASH_OPTIONS = [1000, 1500, 2000, 2500, 3000];
 export const TIMER_OPTIONS = [0, 30, 60, 90, 120];
 export const CODE_LENGTH = 4;

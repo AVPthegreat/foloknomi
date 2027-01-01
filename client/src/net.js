@@ -3,6 +3,8 @@
 // The seat (code + token) is saved under the same key as the plain client, so a refresh or a switch keeps your seat.
 import { create } from 'zustand';
 import { words } from './words.js';
+import { THEME } from '../../shared/theme.js';
+import { AVATARS, isAvatar } from '../../shared/avatars.js';
 
 const SESSION_KEY = 'folonomy:session';
 const NAME_KEY = 'folonomy:name';
@@ -62,6 +64,14 @@ const writeSession = (s) => { try { if (s) localStorage.setItem(SESSION_KEY, JSO
 export const savedName = () => { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } };
 export const saveName = (n) => { try { localStorage.setItem(NAME_KEY, n); } catch { /* ignore */ } };
 
+// The character you last picked, offered again in the next room (the server gives another one if it is taken).
+const AVATAR_KEY = 'folonomy:avatar';
+const savedAvatar = () => { try { const a = localStorage.getItem(AVATAR_KEY); return isAvatar(a) ? a : undefined; } catch { return undefined; } };
+export function pickAvatar(id) {
+  try { localStorage.setItem(AVATAR_KEY, id); } catch { /* ignore */ }
+  return send({ t: 'avatar', id });
+}
+
 let ws = null;
 let left = null; // the room code you just left: its late snapshots are ignored until you join or resume again
 let retry = 0;
@@ -112,6 +122,7 @@ function connect() {
   sock.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
+    if (msg.t === 'ping') { sock.send('{"t":"pong"}'); return; }
     if (msg.t === 'room' && left && msg.code === left) return;
     if (msg.t === 'joined') {
       left = null;
@@ -121,6 +132,8 @@ function connect() {
     } else if (msg.t === 'room') {
       // the engine says houses/hotels; players see offices/HQs (words.js)
       if (msg.game && Array.isArray(msg.game.log)) msg.game.log = msg.game.log.map((l) => (/house|hotel/i.test(l.text) ? { ...l, text: words(l.text) } : l));
+      // characters live on the room's members; every screen draws players, so hand each player theirs
+      if (msg.game) msg.game.players.forEach((p, i) => { p.avatar = msg.members.find((m) => m.id === p.id)?.avatar || AVATARS[(i + 5) % AVATARS.length].id; p.color = THEME.playerColors[i % THEME.playerColors.length]; });
       if (Array.isArray(msg.chat)) msg.chat = msg.chat.map((c) => (c.kind === 'system' && /house|hotel/i.test(c.text) ? { ...c, text: words(c.text) } : c));
       if (msg.game && msg.game.players.some((p) => p.id === msg.you)) {
         noteSeat(msg.code, { started: true, over: msg.game.phase === 'over', paused: !!(msg.paused ?? msg.pause), players: msg.game.players.map((p) => p.name), savedAt: Date.now() });
@@ -164,7 +177,7 @@ export function send(obj) {
     if (obj.t === 'create' || obj.t === 'join') set({ pending: obj.t === 'join' && obj.spectator ? 'watch' : obj.t, problem: null });
     if (obj.t === 'create' && obj.name) saveName(obj.name);
     if (obj.t === 'join' && obj.name) saveName(obj.name);
-    ws.send(JSON.stringify(obj));
+    ws.send(JSON.stringify(obj.t === 'create' || obj.t === 'join' ? { avatar: savedAvatar(), ...obj } : obj));
     return true;
   }
   toast('Reconnecting… try again in a moment.', 'error');

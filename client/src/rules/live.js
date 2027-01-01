@@ -17,6 +17,8 @@ export let rentFor = BUNDLED.rentFor;
 export let netWorth = BUNDLED.netWorth;
 export let ownsSet = BUNDLED.ownsSet;
 export let groupSquares = BUNDLED.groupSquares;
+export let ownedInGroup = BUNDLED.ownedInGroup;
+export let setNeed = BUNDLED.setNeed;
 export let buildProblem = BUNDLED.buildProblem;
 export let sellProblem = BUNDLED.sellProblem;
 export let mortgageProblem = BUNDLED.mortgageProblem;
@@ -26,7 +28,7 @@ export let BANK_HOUSES = BUNDLED.BANK_HOUSES ?? 32;
 export let BANK_HOTELS = BUNDLED.BANK_HOTELS ?? 12;
 export let source = 'bundled'; // 'bundled' | 'server'
 
-const NEEDED = ['act', 'mortgageValue', 'unmortgageCost', 'rentFor', 'netWorth', 'ownsSet', 'groupSquares', 'buildProblem', 'sellProblem', 'mortgageProblem', 'unmortgageProblem'];
+const NEEDED = ['act', 'mortgageValue', 'unmortgageCost', 'rentFor', 'netWorth', 'ownsSet', 'groupSquares', 'ownedInGroup', 'setNeed', 'buildProblem', 'sellProblem', 'mortgageProblem', 'unmortgageProblem'];
 
 // Use an engine module's rules (the server's at runtime; a test passes one in). Returns false if it lacks any.
 export function setRules(E, from = 'server') {
@@ -39,6 +41,8 @@ export function setRules(E, from = 'server') {
   netWorth = E.netWorth;
   ownsSet = E.ownsSet;
   groupSquares = E.groupSquares;
+  ownedInGroup = E.ownedInGroup;
+  setNeed = E.setNeed;
   buildProblem = E.buildProblem;
   sellProblem = E.sellProblem;
   mortgageProblem = E.mortgageProblem;

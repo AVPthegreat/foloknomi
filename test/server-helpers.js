@@ -2,9 +2,10 @@
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 
-export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const freePort = () => new Promise((resolve) => {
   const s = net.createServer();
   s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
@@ -18,7 +19,7 @@ export async function startServer(env, stateDir) {
     cwd: ROOT,
     env: {
       PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', STATE_DIR: stateDir,
-      BOT_MIN_MS: '5', BOT_MAX_MS: '10', BOT_FAST_MS: '1', AUTO_END_MS: '600000', STANDIN_AFTER_MS: '600000', HOST_GRACE_MS: '600000',
+      BOT_MIN_MS: '5', BOT_MAX_MS: '10', BOT_FAST_MS: '1', PACE: '0', AUTO_END_MS: '600000', STANDIN_AFTER_MS: '600000', HOST_GRACE_MS: '600000',
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],

@@ -131,7 +131,7 @@ describe('saved games and away clocks', () => {
   it('after a restart, absent players get a fresh grace before a computer stands in for them', async () => {
     const dir = tmp('grace');
     const members = [{ id: 'g1', name: 'Asha' }, { id: 'g2', name: 'Bilal' }];
-    const game = createGame({ players: members, settings: {}, theme: THEME, rng: () => 0.3 });
+    const game = createGame({ players: members, settings: { autoEndTurn: true }, theme: THEME, rng: () => 0.3 });
     const room = {
       code: 'GRCE', hostId: 'g1', settings: game.settings, game, chat: [], chatSeq: 0, touched: Date.now() - 2 * 24 * 3600 * 1000, creatorIp: '198.51.100.2',
       gameId: 'gid-grace', startedAt: Date.now(), recorded: false, paused: null,
@@ -162,7 +162,7 @@ describe('saved games and away clocks', () => {
       const members = [{ id: `a${code}`, name: 'Asha' }, { id: `b${code}`, name: 'Bilal' }];
       let game = null;
       if (!lobby) {
-        game = createGame({ players: members, settings: {}, theme: THEME, rng: () => 0.3 });
+        game = createGame({ players: members, settings: { autoEndTurn: true }, theme: THEME, rng: () => 0.3 });
         if (phase) game.phase = phase;
         if (phase === 'over') game.winner = members[0].id;
       }

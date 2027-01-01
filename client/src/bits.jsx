@@ -1,12 +1,15 @@
 // Small shared pieces: avatar, chat, event log, a clock hook and a modal dialog.
+import { useDark, setMode } from './mode.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import { send } from './net.js';
-import { readableOn } from './ui/Board.jsx';
+import Buddy from './ui/Buddy.jsx';
 import { Icon } from './ui/icons.jsx';
 
-export function Avatar({ name, color, size = 32 }) {
+// A player's character in a round frame; someone without one (a watcher) gets their initial.
+export function Avatar({ name, color, avatar, mood, size = 32 }) {
+  if (avatar) return <Buddy id={avatar} color={color} mood={mood} bust size={size} />;
   return (
-    <span className="avatar" aria-hidden="true" style={{ '--pc': color, color: readableOn(color), width: size, height: size, fontSize: size * 0.44 }}>
+    <span className="avatar" aria-hidden="true" style={{ '--pc': color, width: size, height: size, fontSize: size * 0.44 }}>
       {(String(name || '?').trim()[0] || '?').toUpperCase()}
     </span>
   );
@@ -94,5 +97,46 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
         </div>
       ) : null}
     </dialog>
+  );
+}
+
+// Which panels are folded open, remembered on this device.
+const FOLD_KEY = 'folonomy:folds';
+export function useFolds() {
+  const [folds, setFolds] = useState(() => { try { return JSON.parse(localStorage.getItem(FOLD_KEY)) || {}; } catch { return {}; } });
+  useEffect(() => { try { localStorage.setItem(FOLD_KEY, JSON.stringify(folds)); } catch { /* ignore */ } }, [folds]);
+  return (key, byDefault = false) => {
+    const open = folds[key] ?? byDefault;
+    return { open, onToggle: () => setFolds((f) => ({ ...f, [key]: !open })) };
+  };
+}
+
+// A panel that folds to its title. `peek` is one line shown only while it is closed.
+export function Fold({ title, badge, side, peek, open, onToggle, className = '', children }) {
+  const id = useId();
+  return (
+    <section className={`fold ${className}`.trim()} data-open={open ? 'true' : undefined}>
+      <h2 className="fold-head">
+        <button type="button" className="fold-btn" aria-expanded={open} aria-controls={id} onClick={onToggle}>
+          <span className="fold-title">{title}</span>{badge}
+          {side ? <span className="fold-side">{side}</span> : null}
+          <Icon name="chevron" size={18} className="fold-chev" />
+        </button>
+      </h2>
+      {!open && peek ? <p className="fold-peek">{peek}</p> : null}
+      <div id={id} className="fold-body" hidden={!open}>{open ? children : null}</div>
+    </section>
+  );
+}
+
+// Light or dark, one tap; "same as this device" is in the game menu.
+export function ModeButton({ className = 'fo-iconbtn' }) {
+  const dark = useDark();
+  return (
+    <button type="button" className={className} aria-pressed={dark} aria-label="Dark mode" title={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setMode(dark ? 'light' : 'dark')}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {dark ? <><circle cx="12" cy="12" r="4" /><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400" /></> : <path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z" />}
+      </svg>
+    </button>
   );
 }

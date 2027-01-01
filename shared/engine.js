@@ -11,10 +11,12 @@ const fail = (msg) => { throw new GameError(msg); };
 
 export const DEFAULT_SETTINGS = {
   startingCash: 1500,
+  restSkip: true, // the rest square costs you your next turn (the classic Rest House)
+  firstLap: false, // nobody may buy until they have passed Start once
   jackpot: false, // tax and fees go to the Chai Break pot; landing there collects it
   auctions: true, // a declined property goes to auction
   turnTimer: 90, // seconds, 0 = off (the server enforces it). On by default so one absent player cannot freeze a game.
-  autoEndTurn: true, // the server ends a human's turn a few seconds after their landing is fully resolved
+  autoEndTurn: true, // the server ends a human's turn once their landing is fully resolved. Off: they press End turn
 };
 
 export function cleanSettings(input = {}, base = DEFAULT_SETTINGS) {
@@ -25,6 +27,8 @@ export function cleanSettings(input = {}, base = DEFAULT_SETTINGS) {
   }
   if (input.jackpot !== undefined) s.jackpot = !!input.jackpot;
   if (input.auctions !== undefined) s.auctions = !!input.auctions;
+  if (input.restSkip !== undefined) s.restSkip = !!input.restSkip;
+  if (input.firstLap !== undefined) s.firstLap = !!input.firstLap;
   if (input.autoEndTurn !== undefined) s.autoEndTurn = !!input.autoEndTurn;
   if (input.turnTimer !== undefined) {
     const v = Math.round(Number(input.turnTimer));
@@ -114,9 +118,22 @@ export function groupSquares(theme, group) {
   theme.squares.forEach((sq, i) => { if (sq.group === group) out.push(i); });
   return out;
 }
-export function ownsSet(s, theme, pid, group) {
-  return groupSquares(theme, group).every((i) => s.props[i].owner === pid);
+// The companies of one colour this player owns.
+export function ownedInGroup(s, theme, pid, group) {
+  return groupSquares(theme, group).filter((i) => s.props[i].owner === pid);
 }
+// How many companies of a colour unlock double rent and building: theme.buildNeed (3), or the whole colour.
+export function setNeed(theme, group) {
+  const size = groupSquares(theme, group).length;
+  return Math.min(theme.buildNeed || size, size);
+}
+// Does this player own enough of a colour for double rent and building? Two players can both have a "set" of one
+// colour, so every check on buildings looks only at the player's OWN companies.
+export function ownsSet(s, theme, pid, group) {
+  const need = setNeed(theme, group);
+  return need > 0 && ownedInGroup(s, theme, pid, group).length >= need;
+}
+const hasBuildings = (s, theme, pid, group) => ownedInGroup(s, theme, pid, group).some((i) => s.props[i].houses > 0);
 function countOwned(s, theme, pid, type) {
   let n = 0;
   theme.squares.forEach((sq, i) => { if (sq.type === type && s.props[i].owner === pid) n += 1; });
@@ -133,12 +150,12 @@ export function rentFor(s, theme, idx, diceTotal, opts = {}) {
   }
   if (sq.type === 'station') {
     const n = countOwned(s, theme, pr.owner, 'station');
-    const base = 25 * 2 ** (n - 1);
+    const base = theme.stationRent[n - 1];
     return opts.double ? base * 2 : base;
   }
   if (sq.type === 'utility') {
     const n = countOwned(s, theme, pr.owner, 'utility');
-    const mult = opts.tenX ? 10 : n >= 2 ? 10 : 4;
+    const mult = opts.nearest ? theme.nearestUtilityTimes : theme.utilityTimes[Math.min(n, theme.utilityTimes.length) - 1];
     return diceTotal * mult;
   }
   return 0;
@@ -189,6 +206,7 @@ function charge(s, theme, pid, amount, to = null, reason = '') {
     fx(s, { kind: 'money', from: pid, to, amount });
   } else {
     s.debts.push({ from: pid, to, amount, reason });
+    fx(s, { kind: 'owes', pid, to, amount });
     log(s, `${p.name} owes ${fmt(theme, amount)}${to ? ` to ${player(s, to).name}` : ''} and must raise money.`, 'warn');
   }
 }
@@ -203,9 +221,15 @@ function nextTurn(s, theme) {
   if (s.phase === 'over') return;
   const n = s.players.length;
   let i = s.turn;
-  for (let k = 0; k < n; k++) {
+  // Twice round at most: a resting player is passed over once, and if everyone is resting nobody waits forever.
+  for (let k = 0; k < 2 * n; k++) {
     i = (i + 1) % n;
-    if (!s.players[i].bankrupt) break;
+    const q = s.players[i];
+    if (q.bankrupt) continue;
+    if (!q.skipNext) break;
+    q.skipNext = false;
+    fx(s, { kind: 'miss', pid: q.id });
+    log(s, `${q.name} is resting at the ${theme.squares[20].name} and misses a turn.`, 'info');
   }
   s.turn = i;
   s.turnNo = (s.turnNo || 0) + 1;
@@ -213,16 +237,17 @@ function nextTurn(s, theme) {
   s.doubles = 0;
   s.rollAgain = false;
   s.pendingBuy = null;
+  fx(s, { kind: 'turn', pid: s.players[i].id });
   log(s, `${s.players[i].name}'s turn.`, 'turn');
 }
 
-function sendToJail(s, theme, p) {
+function sendToJail(s, theme, p, why) {
   p.pos = 10;
   p.inJail = true;
   p.jailTries = 0;
   s.doubles = 0;
   s.rollAgain = false;
-  fx(s, { kind: 'jail', pid: p.id });
+  fx(s, { kind: 'jail', pid: p.id, why });
   log(s, `${p.name} goes to the ${theme.squares[10].name}.`, 'bad');
 }
 
@@ -235,11 +260,13 @@ function moveBy(s, theme, p, steps) {
   const from = p.pos;
   const to = (((from + steps) % 40) + 40) % 40;
   if (steps > 0 && from + steps >= 40) {
+    p.lapped = true;
     pay(s, p.id, theme.salary);
     log(s, `${p.name} passes ${theme.squares[0].name} and collects ${fmt(theme, theme.salary)}.`, 'good');
   }
   p.pos = to;
   fx(s, { kind: 'move', pid: p.id, from, to, steps });
+  if (steps > 0 && from + steps >= 40) fx(s, { kind: 'pass', pid: p.id, amount: theme.salary, landed: to === 0 });
 }
 function moveTo(s, theme, p, to) {
   const steps = (to - p.pos + 40) % 40;
@@ -261,6 +288,7 @@ function startAuction(s, theme, idx, resumePhase) {
   };
   s.resume = resumePhase;
   s.phase = 'auction';
+  fx(s, { kind: 'auction', square: idx });
   log(s, `${theme.squares[idx].name} goes to auction.`, 'info');
 }
 
@@ -272,8 +300,10 @@ function finishAuction(s, theme) {
     p.cash -= a.high;
     s.props[a.square].owner = p.id;
     fx(s, { kind: 'money', from: p.id, to: null, amount: a.high });
+    fx(s, { kind: 'won', pid: p.id, square: a.square, amount: a.high });
     log(s, `${p.name} wins ${sq.name} at auction for ${fmt(theme, a.high)}.`, 'good');
   } else {
+    fx(s, { kind: 'nobids', square: a.square });
     log(s, `No bids. ${sq.name} stays with the bank.`, 'info');
   }
   s.auction = null;
@@ -294,15 +324,20 @@ function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
     case 'station':
     case 'utility': {
       const pr = s.props[idx];
+      if (pr.owner === null && s.settings.firstLap && !p.lapped) {
+        fx(s, { kind: 'locked', pid: p.id, square: idx });
+        log(s, `${p.name} cannot buy ${sq.name} yet: pass ${theme.squares[0].name} once first.`);
+        break;
+      }
       if (pr.owner === null) {
         s.pendingBuy = idx;
         s.phase = 'buy';
         return;
       }
-      if (pr.owner === p.id) { log(s, `${p.name} lands on their own ${sq.name}.`); break; }
-      if (pr.mortgaged) { log(s, `${sq.name} is mortgaged, so no rent.`); break; }
+      if (pr.owner === p.id) { fx(s, { kind: 'own', pid: p.id, square: idx }); log(s, `${p.name} lands on their own ${sq.name}.`); break; }
+      if (pr.mortgaged) { fx(s, { kind: 'norent', pid: p.id, to: pr.owner, square: idx }); log(s, `${sq.name} is mortgaged, so no rent.`); break; }
       let total = diceTotal;
-      if (sq.type === 'utility' && opts.tenX) {
+      if (sq.type === 'utility' && opts.nearest) {
         const d = rollDice(rng);
         total = d[0] + d[1];
         s.dice = d;
@@ -310,11 +345,13 @@ function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
       }
       const rent = rentFor(s, theme, idx, total, opts);
       const owner = player(s, pr.owner);
+      fx(s, { kind: 'rent', pid: p.id, to: owner.id, square: idx, amount: rent });
       log(s, `${p.name} pays ${fmt(theme, rent)} rent to ${owner.name} for ${sq.name}.`, 'bad');
       charge(s, theme, p.id, rent, owner.id, 'rent');
       break;
     }
     case 'tax':
+      fx(s, { kind: 'tax', pid: p.id, square: idx, amount: sq.amount });
       log(s, `${p.name} pays ${fmt(theme, sq.amount)} for ${sq.name}.`, 'bad');
       charge(s, theme, p.id, sq.amount, null, 'tax');
       break;
@@ -322,15 +359,24 @@ function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
       drawCard(s, theme, p, sq.deck, rng);
       return;
     case 'gotojail':
-      sendToJail(s, theme, p);
+      fx(s, { kind: 'outage', pid: p.id });
+      sendToJail(s, theme, p, 'outage');
       s.phase = 'end';
       return;
     case 'rest':
+      fx(s, { kind: 'rest', pid: p.id, skip: !!s.settings.restSkip, pot: s.settings.jackpot ? s.jackpot : 0 });
       if (s.settings.jackpot && s.jackpot > 0) {
         log(s, `${p.name} takes the ${fmt(theme, s.jackpot)} pot at ${sq.name}.`, 'good');
         pay(s, p.id, s.jackpot);
         s.jackpot = 0;
       }
+      if (s.settings.restSkip) {
+        p.skipNext = true;
+        log(s, `${p.name} rests at the ${sq.name} and will miss the next turn.`, 'bad');
+      }
+      break;
+    case 'jail':
+      fx(s, { kind: 'visit', pid: p.id });
       break;
     default:
       break;
@@ -353,7 +399,7 @@ function drawCard(s, theme, p, deckId, rng) {
       let i = p.pos;
       do { i = (i + 1) % 40; } while (theme.squares[i].type !== card.target);
       moveTo(s, theme, p, i);
-      landOn(s, theme, p, 0, card.target === 'station' ? { double: true } : { tenX: true }, rng);
+      landOn(s, theme, p, 0, card.target === 'station' ? { double: true } : { nearest: true }, rng);
       return;
     }
     case 'collect': pay(s, p.id, card.amount); break;
@@ -371,11 +417,12 @@ function drawCard(s, theme, p, deckId, rng) {
         if (pr.houses === HOTEL) cost += card.hotel; else cost += pr.houses * card.house;
       });
       if (cost) charge(s, theme, p.id, cost, null, 'card');
-      else log(s, `${p.name} has no buildings, so nothing to pay.`);
+      else fx(s, { kind: 'nobuildings', pid: p.id });
+      if (!cost) log(s, `${p.name} has no buildings, so nothing to pay.`);
       break;
     }
     case 'jailFree': p.cards.push(deckId); break;
-    case 'gotojail': sendToJail(s, theme, p); s.phase = 'end'; return;
+    case 'gotojail': sendToJail(s, theme, p, 'card'); s.phase = 'end'; return;
     default: break;
   }
   afterLanding(s);
@@ -425,6 +472,7 @@ function goBankrupt(s, theme, pid) {
   p.cash = 0;
   p.bankrupt = true;
   s.outCount = (s.outCount || 0) + 1;
+  fx(s, { kind: 'out', pid: p.id });
   p.outNo = s.outCount; // order of going out: 1 = first (used for final places)
   s.debts = s.debts.filter((d) => d.from !== pid);
   // Debts owed TO the bankrupt player are cancelled too.
@@ -480,12 +528,13 @@ export function buildProblem(s, theme, pid, idx) {
   const pr = s.props[idx];
   if (!sq || sq.type !== 'property') return 'Only company squares can have buildings.';
   if (pr.owner !== pid) return 'You do not own this.';
-  if (!ownsSet(s, theme, pid, sq.group)) return 'You need the whole colour set first.';
-  const set = groupSquares(theme, sq.group);
-  if (set.some((i) => s.props[i].mortgaged)) return 'Unmortgage every property in the set first.';
+  const colour = theme.groups[sq.group].name;
+  if (!ownsSet(s, theme, pid, sq.group)) return `Own ${setNeed(theme, sq.group)} ${colour} companies first.`;
+  const set = ownedInGroup(s, theme, pid, sq.group);
+  if (set.some((i) => s.props[i].mortgaged)) return `Lift the mortgages on your ${colour} companies first.`;
   if (pr.houses >= HOTEL) return 'This already has a hotel.';
   const min = Math.min(...set.map((i) => s.props[i].houses));
-  if (pr.houses > min) return 'Build evenly: add to the emptier properties in this set first.';
+  if (pr.houses > min) return `Build evenly: add to your emptier ${colour} companies first.`;
   if (pr.houses === 4 && s.bank.hotels < 1) return `The bank has no HQs left (all ${BANK_HOTELS} are on the board). Wait until someone sells one.`;
   if (pr.houses < 4 && s.bank.houses < 1) return `The bank has no offices left (all ${BANK_HOUSES} are on the board). Wait until someone sells or upgrades to an HQ.`;
   if (player(s, pid).cash < sq.house) return 'Not enough cash.';
@@ -496,9 +545,9 @@ export function sellProblem(s, theme, pid, idx) {
   const pr = s.props[idx];
   if (!sq || sq.type !== 'property' || pr.owner !== pid) return 'You do not own this.';
   if (pr.houses === 0) return 'There is nothing built here.';
-  const set = groupSquares(theme, sq.group);
+  const set = ownedInGroup(s, theme, pid, sq.group);
   const max = Math.max(...set.map((i) => s.props[i].houses));
-  if (pr.houses < max) return 'Sell evenly: sell from the fuller properties in this set first.';
+  if (pr.houses < max) return `Sell evenly: sell from your fuller ${theme.groups[sq.group].name} companies first.`;
   return null;
 }
 export function mortgageProblem(s, theme, pid, idx) {
@@ -506,7 +555,7 @@ export function mortgageProblem(s, theme, pid, idx) {
   const pr = s.props[idx];
   if (!pr || pr.owner !== pid) return 'You do not own this.';
   if (pr.mortgaged) return 'Already mortgaged.';
-  if (sq.type === 'property' && groupSquares(theme, sq.group).some((i) => s.props[i].houses > 0)) return 'Sell the buildings in this set first.';
+  if (sq.type === 'property' && hasBuildings(s, theme, pid, sq.group)) return `Sell your buildings on ${theme.groups[sq.group].name} first.`;
   return null;
 }
 export function unmortgageProblem(s, theme, pid, idx) {
@@ -527,7 +576,7 @@ function sanitizeAssets(s, theme, pid, input) {
   for (const i of props) {
     const sq = theme.squares[i];
     if (!sq || !s.props[i] || s.props[i].owner !== pid) fail(`${p.name} does not own that.`);
-    if (sq.type === 'property' && groupSquares(theme, sq.group).some((j) => s.props[j].houses > 0)) fail(`Sell the buildings in the ${theme.groups[sq.group].name} set before trading it.`);
+    if (sq.type === 'property' && hasBuildings(s, theme, pid, sq.group)) fail(`Sell ${p.name}'s buildings on ${theme.groups[sq.group].name} before trading it.`);
   }
   const cards = Math.max(0, Math.floor(Number(a.cards) || 0));
   if (cards > p.cards.length) fail(`${p.name} does not hold that many get-out cards.`);
@@ -577,6 +626,7 @@ function apply(s, pid, a, theme, rng) {
       if (p.inJail) {
         if (isDouble) {
           p.inJail = false; p.jailTries = 0;
+          fx(s, { kind: 'freed', pid: p.id, how: 'double' });
           log(s, `${p.name} rolls out of the ${theme.squares[10].name}.`, 'good');
           s.rollAgain = false;
           moveBy(s, theme, p, d[0] + d[1]);
@@ -585,6 +635,7 @@ function apply(s, pid, a, theme, rng) {
         }
         p.jailTries += 1;
         if (p.jailTries >= 3) {
+          fx(s, { kind: 'freed', pid: p.id, how: 'third', amount: theme.jailFine });
           log(s, `Third try failed. ${p.name} pays the ${fmt(theme, theme.jailFine)} fine and moves.`, 'bad');
           charge(s, theme, p.id, theme.jailFine, null, 'fine');
           p.inJail = false; p.jailTries = 0;
@@ -593,6 +644,8 @@ function apply(s, pid, a, theme, rng) {
           landOn(s, theme, p, d[0] + d[1], {}, rng);
           return;
         }
+        fx(s, { kind: 'stuck', pid: p.id, tries: p.jailTries });
+        log(s, `${p.name} misses the double and stays locked in (try ${p.jailTries} of 3).`, 'bad');
         s.phase = 'end';
         return;
       }
@@ -600,7 +653,8 @@ function apply(s, pid, a, theme, rng) {
         s.doubles += 1;
         if (s.doubles >= 3) {
           log(s, `Three doubles in a row. ${p.name} is sent to the ${theme.squares[10].name}.`, 'bad');
-          sendToJail(s, theme, p);
+          fx(s, { kind: 'triples', pid: p.id });
+          sendToJail(s, theme, p, 'triples');
           s.phase = 'end';
           return;
         }
@@ -620,6 +674,7 @@ function apply(s, pid, a, theme, rng) {
       if (s.settings.jackpot) s.jackpot += theme.jailFine;
       p.inJail = false; p.jailTries = 0;
       fx(s, { kind: 'money', from: p.id, to: null, amount: theme.jailFine });
+      fx(s, { kind: 'freed', pid: p.id, how: 'fine', amount: theme.jailFine });
       log(s, `${p.name} pays ${fmt(theme, theme.jailFine)} and leaves the ${theme.squares[10].name}.`);
       return;
     }
@@ -629,6 +684,7 @@ function apply(s, pid, a, theme, rng) {
       const deckId = p.cards.shift();
       s.decks[deckId].push(theme.cards[deckId].findIndex((c) => c.kind === 'jailFree'));
       p.inJail = false; p.jailTries = 0;
+      fx(s, { kind: 'freed', pid: p.id, how: 'card' });
       log(s, `${p.name} uses a get-out card.`);
       return;
     }
@@ -642,6 +698,7 @@ function apply(s, pid, a, theme, rng) {
       s.props[idx].owner = p.id;
       s.pendingBuy = null;
       fx(s, { kind: 'money', from: p.id, to: null, amount: sq.price });
+      fx(s, { kind: 'buy', pid: p.id, square: idx, amount: sq.price });
       log(s, `${p.name} buys ${sq.name} for ${fmt(theme, sq.price)}.`, 'good');
       s.phase = 'landed';
       afterLanding(s);
@@ -666,6 +723,7 @@ function apply(s, pid, a, theme, rng) {
       s.auction.high = amt;
       s.auction.bidder = p.id;
       s.auction.bidSeq = (s.auction.bidSeq || 0) + 1;
+      fx(s, { kind: 'bid', pid: p.id, amount: amt });
       log(s, `${p.name} bids ${fmt(theme, amt)}.`, 'bid');
       return;
     }
@@ -748,6 +806,7 @@ function apply(s, pid, a, theme, rng) {
       }
       const got = Math.floor((sq.house * levels) / 2);
       p.cash += got;
+      fx(s, { kind: 'sellb', pid: p.id, square: sqI, amount: got });
       log(s, `${p.name} sells ${levels > 1 ? `a hotel (${levels} levels)` : 'a building'} on ${sq.name} for ${fmt(theme, got)}.`);
       return;
     }
@@ -758,6 +817,7 @@ function apply(s, pid, a, theme, rng) {
       const sq = theme.squares[sqI];
       s.props[sqI].mortgaged = true;
       p.cash += mortgageValue(sq);
+      fx(s, { kind: 'mortgage', pid: p.id, square: sqI, amount: mortgageValue(sq) });
       log(s, `${p.name} mortgages ${sq.name} for ${fmt(theme, mortgageValue(sq))}.`);
       return;
     }
@@ -768,6 +828,7 @@ function apply(s, pid, a, theme, rng) {
       const sq = theme.squares[sqI];
       s.props[sqI].mortgaged = false;
       p.cash -= unmortgageCost(sq);
+      fx(s, { kind: 'unmortgage', pid: p.id, square: sqI, amount: unmortgageCost(sq) });
       log(s, `${p.name} pays ${fmt(theme, unmortgageCost(sq))} to lift the mortgage on ${sq.name}.`);
       return;
     }
@@ -821,6 +882,7 @@ function apply(s, pid, a, theme, rng) {
       if (!give.cash && !give.props.length && !give.cards && !get.cash && !get.props.length && !get.cards) fail('The offer is empty.');
       s.tradeSeq = (s.tradeSeq || 0) + 1;
       s.trades.push({ id: s.tradeSeq, from: p.id, to: other.id, give, get });
+      fx(s, { kind: 'offer', pid: p.id, to: other.id });
       log(s, `${p.name} sends ${other.name} a trade offer.`, 'trade');
       return;
     }
@@ -836,6 +898,7 @@ function apply(s, pid, a, theme, rng) {
         if (a.type === 'declineTrade') {
           s.declined = (s.declined || []).concat({ from: t.from, to: t.to, key: tradeKey(t), turnNo: s.turnNo || 0 }).slice(-30);
         }
+        if (a.type === 'declineTrade') fx(s, { kind: 'tradeNo', pid: t.from, to: t.to });
         log(s, `${player(s, t.to).name} ${a.type === 'cancelTrade' ? 'sees the offer withdrawn' : 'declines the offer'}.`, 'trade');
         return;
       }
@@ -861,7 +924,7 @@ function apply(s, pid, a, theme, rng) {
       s.trades = s.trades.filter((x) => {
         try { sanitizeAssets(s, theme, x.from, x.give); sanitizeAssets(s, theme, x.to, x.get); return true; } catch { return false; }
       });
-      fx(s, { kind: 'trade', a: A.id, b: B.id });
+      fx(s, { kind: 'trade', pid: B.id, a: A.id, b: B.id });
       log(s, `${B.name} accepts ${A.name}'s trade.`, 'trade');
       return;
     }

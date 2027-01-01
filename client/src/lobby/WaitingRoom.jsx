@@ -1,6 +1,10 @@
 // WaitingRoom: shareable code, players (humans + computers), house rules, Start. Sends protocol messages via `send`.
 import { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from './icons.jsx';
+import { BuddyPicker } from '../ui/Buddy.jsx';
+import { pickAvatar } from '../net.js';
+import { play } from '../sound.js';
+import { ModeButton } from '../bits.jsx';
 import { Avatar, Logo, Spinner, PLAYER_COLORS, makeMoney } from './parts.jsx';
 import {
   msg, isComputer, seatedPlayers, MAX_PLAYERS, DEFAULT_SETTINGS, CASH_OPTIONS, TIMER_OPTIONS,
@@ -71,7 +75,7 @@ function PlayerRow({ m, color, isHost, isYou, canManage, onRemove }) {
   const status = comp ? 'Plays its own turns' : m.online === false ? 'Offline, can rejoin' : 'Ready';
   return (
     <li className="fo-lb-player" data-you={isYou || undefined} style={{ '--pc': color }}>
-      <Avatar name={m.name} color={color} computer={comp} online={m.online !== false} />
+      <Avatar name={m.name} color={color} avatar={m.avatar} computer={comp} online={m.online !== false} />
       <div className="fo-lb-player-id">
         <p className="fo-lb-player-name">
           <span className="fo-lb-truncate">{m.name}</span>
@@ -178,9 +182,12 @@ export default function WaitingRoom({
     <main className="fo-lb fo-lb-room">
       <header className="fo-lb-topbar fo-lb-enter">
         <Logo size="sm" />
-        <button type="button" className="fo-lb-btn fo-lb-btn-ghost fo-lb-btn-sm" onClick={leave}>
-          <Icon name="leave" size={17} /> Leave
-        </button>
+        <div className="fo-lb-top-tools">
+          <ModeButton />
+          <button type="button" className="fo-lb-btn fo-lb-btn-ghost fo-lb-btn-sm" onClick={leave}>
+            <Icon name="leave" size={17} /> Leave
+          </button>
+        </div>
       </header>
 
       {error ? (
@@ -250,6 +257,13 @@ export default function WaitingRoom({
                 </li>
               ) : null}
             </ul>
+            {me?.role === 'player' ? (
+              <div className="fo-lb-char">
+                <p className="fo-lb-kicker">Pick your character</p>
+                <BuddyPicker value={me.avatar} color={colors[players.indexOf(me) % colors.length]} disabled={!connected}
+                  taken={players.filter((p) => p.id !== you).map((p) => p.avatar)} onPick={(id) => { pickAvatar(id); play('click'); }} />
+              </div>
+            ) : null}
             {isHost && canAddComputers ? (
               <div className="fo-lb-addrow">
                 <button
@@ -291,21 +305,34 @@ export default function WaitingRoom({
                 onChange={(v) => setSetting('turnTimer', v)} disabled={!isHost || !connected}
                 render={timerText} spoken={timerSpoken}
               />
-              <Switch
-                id={`${uid}-autoend`} icon="clock" label="Auto end turn"
-                desc="Your turn ends by itself 3 seconds after your move is settled. Tap Wait for more time."
-                checked={s.autoEndTurn !== false} onChange={(v) => setSetting('autoEndTurn', v)} disabled={!isHost || !connected}
-              />
-              <Switch
-                id={`${uid}-auctions`} icon="auction" label="Auctions"
-                desc="If a player passes on a company, everyone bids for it."
-                checked={!!s.auctions} onChange={(v) => setSetting('auctions', v)} disabled={!isHost || !connected}
-              />
-              <Switch
-                id={`${uid}-jackpot`} icon="cup" label={`${restName} jackpot`}
-                desc={`Taxes and fees build a pot. Land on ${restName} to collect it.`}
-                checked={!!s.jackpot} onChange={(v) => setSetting('jackpot', v)} disabled={!isHost || !connected}
-              />
+              <details className="more">
+                <summary>More rules</summary>
+                <Switch
+                  id={`${uid}-auctions`} icon="auction" label="Auctions"
+                  desc="If a player passes on a ticket, everyone bids for it."
+                  checked={!!s.auctions} onChange={(v) => setSetting('auctions', v)} disabled={!isHost || !connected}
+                />
+                <Switch
+                  id={`${uid}-rest`} icon="cup" label={`${restName} rest`}
+                  desc={`Land on ${restName} and you miss your next turn.`}
+                  checked={!!s.restSkip} onChange={(v) => setSetting('restSkip', v)} disabled={!isHost || !connected}
+                />
+                <Switch
+                  id={`${uid}-lap`} icon="lock" label="First lap: no buying"
+                  desc="Everyone goes round the board once before they can buy."
+                  checked={!!s.firstLap} onChange={(v) => setSetting('firstLap', v)} disabled={!isHost || !connected}
+                />
+                <Switch
+                  id={`${uid}-jackpot`} icon="coins" label={`${restName} jackpot`}
+                  desc={`Taxes and fees build a pot. Land on ${restName} to collect it.`}
+                  checked={!!s.jackpot} onChange={(v) => setSetting('jackpot', v)} disabled={!isHost || !connected}
+                />
+                <Switch
+                  id={`${uid}-autoend`} icon="clock" label="Auto end turn"
+                  desc="Your turn ends by itself as soon as your move is done. Off: you press End turn."
+                  checked={!!s.autoEndTurn} onChange={(v) => setSetting('autoEndTurn', v)} disabled={!isHost || !connected}
+                />
+              </details>
             </div>
           </section>
 

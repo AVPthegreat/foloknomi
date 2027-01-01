@@ -1,6 +1,6 @@
-// BuildDialog: build and sell houses (houses) and hotels (hotels) on your full colour sets, evenly, with the
+// BuildDialog: build and sell offices and HQs on the colours you own three or more of, evenly, with the
 // cost of each step, the rent it brings, and how many houses and hotels the bank has left.
-// The rules match the engine: build evenly, the whole set unmortgaged, 4 houses become a hotel (the 4 go
+// The rules match the engine: build evenly across your own companies of a colour, none of them mortgaged, 4 houses become a hotel (the 4 go
 // back to the bank), selling returns half the cost, a hotel can be broken up only if the bank has 4 houses.
 //
 // Show it when: the player opens Build (allowed on any turn, not during an auction).
@@ -10,7 +10,7 @@
 //   onAct(action)      sends {t:'act', action}. This dialog sends exactly:
 //                        { type: 'build', square }   one house (or the hotel) on that square
 //                        { type: 'sell', square }    sell one level back for half its cost
-//                      "Whole set" buttons send one build/sell per square, emptiest (or fullest) first, which
+//                      "On all" buttons send one build/sell per square, emptiest (or fullest) first, which
 //                      the server accepts in order because each one keeps the set even.
 //   error              latest server error text
 //   onClose()          close
@@ -18,7 +18,7 @@ import Dialog, { ErrorNote, Levels } from './Dialog.jsx';
 import { Icon } from './icons.jsx';
 import { words } from '../words.js';
 import {
-  HOTEL, buildProblem, dryRun, groupSquares, money, ownsSet, playerOf, sellGain, sellProblem, sellValue,
+  HOTEL, buildProblem, dryRun, groupSquares, money, ownedInGroup, ownsSet, setNeed, playerOf, sellGain, sellProblem,
 } from './rules.js';
 
 // Whole-set step. Up: bring every square to the next even level (to the top level if the set is uneven,
@@ -27,12 +27,12 @@ import {
 // exactly what the server will charge or pay. Returns { order, target, total } or { why }.
 export function planSet(game, theme, pid, group, dir) {
   let g = game;
-  const squares = groupSquares(theme, group);
+  const squares = ownedInGroup(game, theme, pid, group);
   const levels = squares.map((i) => g.props[i].houses);
   const even = levels.every((h) => h === levels[0]);
   const target = dir > 0 ? (even ? levels[0] + 1 : Math.max(...levels)) : (even ? levels[0] - 1 : Math.min(...levels));
-  if (target > HOTEL) return { why: 'Every company in this set already has an HQ.' };
-  if (target < 0) return { why: 'There is nothing built in this set.' };
+  if (target > HOTEL) return { why: 'All of these already have an HQ.' };
+  if (target < 0) return { why: 'Nothing is built here.' };
   const order = [];
   let total = 0;
   const steps = squares.reduce((n, i) => n + Math.abs(target - g.props[i].houses), 0);
@@ -41,7 +41,7 @@ export function planSet(game, theme, pid, group, dir) {
     if (!left.length) break; // an HQ the bank bought back as several levels can finish the step early
     const i = left.sort((a, b) => (dir > 0 ? g.props[a].houses - g.props[b].houses : g.props[b].houses - g.props[a].houses))[0];
     const why = dir > 0 ? buildProblem(g, theme, pid, i) : sellProblem(g, theme, pid, i);
-    if (why) return { why: why === 'Not enough cash.' ? 'Not enough cash for the whole set.' : why };
+    if (why) return { why: why === 'Not enough cash.' ? 'Not enough cash to build on all of them.' : why };
     const r = dryRun(g, theme, pid, { type: dir > 0 ? 'build' : 'sell', square: i });
     if (r.error) return { why: words(r.error) };
     total += Math.abs(r.cash);
@@ -61,7 +61,7 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
   const auction = game.phase === 'auction';
 
   return (
-    <Dialog title="Build offices" eyebrow="Your colour sets" icon="build" onClose={onClose} size="md">
+    <Dialog title="Build offices" eyebrow="Your colours" icon="build" onClose={onClose} size="md">
       <div className="fo-build-bank" aria-label="Bank supply">
         <div><span className="fo-dlg-k">Your cash</span><span className="fo-dlg-v fo-num">{m(me ? me.cash : 0)}</span></div>
         <div><span className="fo-dlg-k">Offices in the bank</span><span className="fo-dlg-v fo-num" data-low={game.bank.houses <= 4 ? '' : undefined}>{game.bank.houses}</span></div>
@@ -72,15 +72,16 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
       {full.length === 0 && (
         <div className="fo-dlg-empty">
           <Icon name="build" size={28} />
-          <p><b>No full colour set yet.</b></p>
-          <p>Own every company in a colour set to build on it. Trading is the fastest way to finish a set.</p>
+          <p><b>Nothing to build on yet.</b></p>
+          <p>Own 3 companies of one colour to build there. Trading is the fastest way to get the third.</p>
         </div>
       )}
 
       {full.map((group) => {
         const g = theme.groups[group];
-        const squares = groupSquares(theme, group);
-        const cost = theme.squares[squares[0]].house;
+        const squares = ownedInGroup(game, theme, you, group);
+        const costs = squares.map((i) => theme.squares[i].house);
+        const [lo, hi] = [Math.min(...costs), Math.max(...costs)];
         const up = planSet(game, theme, you, group, 1);
         const down = planSet(game, theme, you, group, -1);
         return (
@@ -88,7 +89,7 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
             <div className="fo-build-sethead">
               <span className="fo-build-swatch" style={{ background: g.color }} aria-hidden="true" />
               <h3 id={`fo-bs-${group}`} className="fo-build-setname">{g.name}</h3>
-              <span className="fo-build-cost">{m(cost)} per office · sells for {m(sellValue(theme.squares[squares[0]]))}</span>
+              <span className="fo-build-cost">{lo === hi ? m(lo) : `${m(lo)} to ${m(hi)}`} per office · sells for half</span>
             </div>
             <ul className="fo-build-rows">
               {squares.map((i) => {
@@ -144,7 +145,7 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
                 </button>
               )}
               <button type="button" className="fo-btn fo-btn-soft fo-btn-sm" disabled={!!up.why} aria-describedby={up.why ? `fo-bs-${group}-why` : undefined} onClick={() => up.order.forEach((i) => onAct({ type: 'build', square: i }))}>
-                <Icon name="plus" size={16} />{up.why ? 'Build the whole set' : `Build to ${levelName(up.target)} (${m(up.total)})`}
+                <Icon name="plus" size={16} />{up.why ? 'Build on all' : `Build to ${levelName(up.target)} (${m(up.total)})`}
               </button>
               {up.why && <p id={`fo-bs-${group}-why`} className="fo-build-setwhy">{up.why}</p>}
             </div>
@@ -154,19 +155,19 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
 
       {partial.length > 0 && (
         <section className="fo-build-partial" aria-labelledby="fo-bs-partial">
-          <h3 id="fo-bs-partial" className="fo-dlg-subhead">Not complete yet</h3>
+          <h3 id="fo-bs-partial" className="fo-dlg-subhead">On the way to 3</h3>
           <ul className="fo-build-partial-list">
             {partial.map((group) => {
-              const squares = groupSquares(theme, group);
-              const mine = squares.filter((i) => game.props[i].owner === you).length;
+              const need = setNeed(theme, group);
+              const mine = ownedInGroup(game, theme, you, group).length;
               const color = theme.groups[group].color;
               return (
                 <li key={group}>
                   <span className="fo-build-pips" aria-hidden="true">
-                    {squares.map((i) => <span key={i} style={game.props[i].owner === you ? { background: color, borderColor: color } : { borderColor: color }} />)}
+                    {Array.from({ length: need }, (_, k) => <span key={k} style={k < mine ? { background: color, borderColor: color } : { borderColor: color }} />)}
                   </span>
                   <span className="fo-truncate">{theme.groups[group].name}</span>
-                  <span className="fo-build-partial-n fo-num">{mine} of {squares.length}</span>
+                  <span className="fo-build-partial-n fo-num">{mine} of {need}</span>
                 </li>
               );
             })}

@@ -66,14 +66,14 @@ export function clusterOffset(slot, count, isCorner, side) {
   if (!isCorner && side && side !== 'corner') {
     // along the inner edge, three to a row; further rows step into the open centre
     const perRow = Math.min(3, count);
-    const along = ((slot % 3) - (perRow - 1) / 2) * (count === 2 ? 0.36 : 0.32) / TRACK;
+    const along = ((slot % 3) - (perRow - 1) / 2) * (count === 2 ? 0.5 : 0.42) / TRACK;
     const depth = Math.floor(slot / 3) * 0.46 / TRACK;
     if (side === 'bottom') return { ox: along, oy: -depth };
     if (side === 'top') return { ox: along, oy: depth };
     if (side === 'left') return { ox: depth, oy: along };
     return { ox: -depth, oy: along };
   }
-  const unit = (isCorner ? 0.24 : 0.2) / TRACK;
+  const unit = (isCorner ? 0.3 : 0.24) / TRACK;
   const pattern = [
     [-1, -1], [1, -1], [-1, 1], [1, 1],
     [0, -1.6], [0, 1.6], [-1.6, 0], [1.6, 0],

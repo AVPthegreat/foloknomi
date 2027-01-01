@@ -35,8 +35,8 @@ describe('computer decisions', () => {
     expect(botAction(s, THEME, 'a')).toEqual({ type: 'decline' });
   });
   it('stretches to complete a set', () => {
-    let s = give(setup(), 'a', 1);
-    s = ok(s, 'a', { type: 'roll' }, dice(1, 2)); // 3 completes the seed set
+    let s = give(setup(), 'a', 11, 18);
+    s = ok(s, 'a', { type: 'roll' }, dice(1, 2)); // 3 is the third blue
     P(s, 'a').cash = 120;
     expect(botAction(s, THEME, 'a')).toEqual({ type: 'buy' });
   });
@@ -48,13 +48,13 @@ describe('computer decisions', () => {
     expect(a1.type).toBe('bid');
     s.auction.high = 60; s.auction.bidder = 'c';
     expect(botAction(s, THEME, 'b')).toEqual({ type: 'auctionPass' });
-    give(s, 'b', 1); // now square 3 completes b's set: worth more
+    give(s, 'b', 11, 18); // now square 3 is b's third blue: worth more
     expect(botAction(s, THEME, 'b').type).toBe('bid');
     expect(botAction(s, THEME, 'c')).toBe(null); // the leader waits
   });
   it('pays a debt when it can; otherwise mortgages loose property before selling buildings', () => {
-    let s = give(setup(), 'a', ...[1, 3], 39);
-    s.props[1].houses = 1; s.props[3].houses = 1; s.bank.houses = 30;
+    let s = give(setup(), 'a', 1, 9, 16, 39);
+    s.props[1].houses = 1; s.props[9].houses = 1; s.props[16].houses = 1; s.bank.houses = 29;
     s.debts = [{ from: 'a', to: 'b', amount: 500, reason: 'rent' }];
     P(s, 'a').cash = 100;
     expect(botAction(s, THEME, 'a')).toEqual({ type: 'mortgage', square: 39 });
@@ -76,8 +76,8 @@ describe('computer decisions', () => {
     Object.keys(s.props).forEach((i, k) => { if (k < 22) s.props[i].owner = 'b'; });
     expect(botAction(s, THEME, 'a')).toEqual({ type: 'roll' });
   });
-  it('builds evenly on a full set when cash allows, then ends the turn', () => {
-    let s = give(setup(), 'a', 1, 3);
+  it('builds evenly on three of a colour when cash allows, then ends the turn', () => {
+    let s = give(setup(), 'a', 1, 9, 16);
     s.phase = 'end';
     P(s, 'a').cash = 1000;
     const first = botAction(s, THEME, 'a');
@@ -89,8 +89,8 @@ describe('computer decisions', () => {
     P(s, 'a').cash = 100;
     expect(botAction(s, THEME, 'a')).toEqual({ type: 'endTurn' });
   });
-  it('refuses a trade that hands the other player a full set', () => {
-    let s = give(setup(), 'a', 1);
+  it('refuses a trade that hands the other player a third of a colour', () => {
+    let s = give(setup(), 'a', 11, 18);
     give(s, 'b', 3);
     s = ok(s, 'a', { type: 'proposeTrade', to: 'b', give: { cash: 1000 }, get: { props: [3] } });
     expect(judgeTrade(s, THEME, 'b', s.trades[0])).toBe(false);
@@ -104,6 +104,16 @@ describe('computer decisions', () => {
     s = ok(s, 'a', { type: 'cancelTrade', id: s.trades[0].id });
     s = ok(s, 'a', { type: 'proposeTrade', to: 'b', give: { cash: 100 }, get: { props: [39] } });
     expect(judgeTrade(s, THEME, 'b', s.trades[0])).toBe(false);
+  });
+  it('offers for a third company of a colour, but not one that breaks the holder\'s own three', () => {
+    let s = give(setup(), 'a', 1, 9);
+    give(s, 'b', 16);
+    s.phase = 'end';
+    expect(botAction(s, THEME, 'a')).toMatchObject({ type: 'proposeTrade', to: 'b', get: { props: [16] } });
+    give(s, 'b', 23, 29); // now b needs all three of theirs
+    expect(botAction(s, THEME, 'a')).toEqual({ type: 'endTurn' });
+    give(s, 'b', 37); // a fourth: one to spare
+    expect(botAction(s, THEME, 'a')).toMatchObject({ type: 'proposeTrade', get: { props: [16] } });
   });
   it('fallback always finds a move for whoever must act', () => {
     let s = setup();
@@ -143,7 +153,7 @@ function playGame(seed, n = 4, settings = {}) {
 describe('computer vs computer games', () => {
   for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     it(`seed ${seed}: plays to a winner with no refused moves`, { timeout: 60000 }, () => {
-      const { s, steps, refused } = playGame(seed, seed % 2 ? 4 : 3, seed === 5 ? { jackpot: true } : seed === 6 || seed === 8 ? { auctions: false } : {});
+      const { s, steps, refused } = playGame(seed, seed % 2 ? 4 : 3, seed === 5 ? { jackpot: true } : seed === 7 ? { firstLap: true } : seed === 6 || seed === 8 ? { auctions: false } : {});
       expect(refused).toBe(0);
       expect(s.phase).toBe('over');
       expect(steps).toBeLessThan(30000);

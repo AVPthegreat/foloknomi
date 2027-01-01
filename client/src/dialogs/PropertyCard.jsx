@@ -10,7 +10,7 @@
 import { Icon } from './icons.jsx';
 import BrandLogo from '../logos/BrandLogo.jsx';
 import { brandOf } from '../theme.js';
-import { bandOf, groupSquares, money, mortgageValue, readableOn, setNameOf } from './rules.js';
+import { bandOf, groupSquares, money, mortgageValue, readableOn, setNameOf, setNeed } from './rules.js';
 
 const LEVELS = ['Rent', 'With 1 office', 'With 2 offices', 'With 3 offices', 'With 4 offices', 'With an HQ'];
 
@@ -24,9 +24,9 @@ export default function PropertyCard({ theme, index, game, viewer, compact = fal
   if (game && viewer) {
     const same = sq.group ? groupSquares(theme, sq.group) : theme.squares.map((s, i) => (s.type === sq.type ? i : -1)).filter((i) => i >= 0);
     const mine = same.filter((i) => game.props[i] && game.props[i].owner === viewer).length;
-    if (mine > 0) setLine = `You own ${mine} of ${same.length} in this set`;
+    if (mine > 0) setLine = sq.group ? `You own ${mine} ${setNameOf(theme, sq)}${mine < setNeed(theme, sq.group) ? `, ${setNeed(theme, sq.group)} lets you build` : ''}` : `You own ${mine} of ${same.length}`;
   }
-  const typeLabel = sq.type === 'station' ? 'Cloud' : sq.type === 'utility' ? 'Infra' : `${setNameOf(theme, sq)} set`;
+  const typeLabel = sq.type === 'station' ? 'Cloud · no colour' : sq.type === 'utility' ? 'Infra · no colour' : setNameOf(theme, sq);
 
   return (
     <article className="fo-deed" data-compact={compact ? '' : undefined} aria-label={`${sq.name} deed`}>
@@ -47,16 +47,20 @@ export default function PropertyCard({ theme, index, game, viewer, compact = fal
         <table className="fo-deed-rent">
           <caption className="fo-sr">Rent for {sq.name}</caption>
           <tbody>
-            {sq.rent.map((r, k) => (
+            <tr>
+              <th scope="row">Rent</th>
+              <td className="fo-num">{m(sq.rent[0])}</td>
+            </tr>
+            <tr>
+              <th scope="row">With {setNeed(theme, sq.group)} {setNameOf(theme, sq)}</th>
+              <td className="fo-num">{m(sq.rent[0] * 2)}</td>
+            </tr>
+            {sq.rent.map((r, k) => k > 0 && (
               <tr key={k} aria-current={pr && pr.owner && pr.houses === k && k > 0 ? 'true' : undefined}>
                 <th scope="row">{LEVELS[k]}</th>
                 <td className="fo-num">{m(r)}</td>
               </tr>
             ))}
-            <tr>
-              <th scope="row">Full set, no offices</th>
-              <td className="fo-num">{m(sq.rent[0] * 2)}</td>
-            </tr>
           </tbody>
         </table>
       )}
@@ -65,7 +69,7 @@ export default function PropertyCard({ theme, index, game, viewer, compact = fal
           <caption className="fo-sr">Rent for {sq.name}</caption>
           <tbody>
             {[1, 2, 3, 4].map((n) => (
-              <tr key={n}><th scope="row">{n === 1 ? 'Owner has 1 cloud' : `Owner has ${n} clouds`}</th><td className="fo-num">{m(25 * 2 ** (n - 1))}</td></tr>
+              <tr key={n}><th scope="row">{n === 1 ? 'Owner has 1 cloud' : `Owner has ${n} clouds`}</th><td className="fo-num">{m(theme.stationRent[n - 1])}</td></tr>
             ))}
           </tbody>
         </table>
@@ -74,8 +78,8 @@ export default function PropertyCard({ theme, index, game, viewer, compact = fal
         <table className="fo-deed-rent">
           <caption className="fo-sr">Rent for {sq.name}</caption>
           <tbody>
-            <tr><th scope="row">Owner has 1 infra square</th><td>4 × dice</td></tr>
-            <tr><th scope="row">Owner has both</th><td>10 × dice</td></tr>
+            <tr><th scope="row">Owner has 1 infra square</th><td>{theme.utilityTimes[0]} × dice</td></tr>
+            <tr><th scope="row">Owner has both</th><td>{theme.utilityTimes[1]} × dice</td></tr>
           </tbody>
         </table>
       )}

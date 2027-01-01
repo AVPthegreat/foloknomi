@@ -43,12 +43,15 @@ export function SquareSheet({ g, i, you, onClose, onGuide, children }) {
               </tbody>
             </table>
           ) : null}
+          <details className="more" open={info.table ? undefined : true}>
+          <summary>How it works</summary>
           {info.points.length ? <ul className="sq-points">{info.points.map((p) => <li key={p}>{p}</li>)}</ul> : null}
           {info.facts.length ? (
             <dl className="sq-facts">
               {info.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="fo-num">{v}</dd></div>)}
             </dl>
           ) : null}
+          </details>
           {info.here.length ? <p className="muted small">Here now: {info.here.join(', ')}</p> : null}
           {children}
           <p className="small sq-guide-link"><button type="button" className="link-btn" onClick={onGuide}>Board guide: every kind of square</button></p>

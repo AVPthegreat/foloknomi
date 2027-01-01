@@ -1,0 +1,6 @@
+{
+  "name": "folonomy",
+  "pages_build_output_dir": "../../client/dist",
+  "compatibility_date": "2026-10-01",
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub", "script_name": "folonomy-rooms" }] }
+}

@@ -1,14 +1,16 @@
 // Presentational pieces of the game screen. They render what game/logic.js computes and call send()/act().
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { Icon } from '../ui/icons.jsx';
 import { Cash } from '../ui/PlayerPanel.jsx';
 import { act, send, leaveRoom, toast } from '../net.js';
 import { THEME, money, JAIL_NAME } from '../theme.js';
-import { Avatar, Modal, useNow } from '../bits.jsx';
-import { FaurusMark } from '../logos/BrandLogo.jsx';
-import { SHORTCUTS, actionModel, auctionView, offersView, myMoney, squareActions } from './logic.js';
+import { Avatar, Modal, useNow, ModeButton } from '../bits.jsx';
+import { useMode, setMode } from '../mode.js';
+import { SHORTCUTS, actionModel, auctionView, offersView, myMoney, squareActions, ticketsOf } from './logic.js';
 import { W } from '../words.js';
+import { BuddyPicker } from '../ui/Buddy.jsx';
+import { pickAvatar } from '../net.js';
+import { play, setSound, useSound } from '../sound.js';
 import { resign, pauseGame, unpauseGame, requestPause, dismissPause, proposeEnd, pausedOf, pauseRequestOf, endVoteOf } from './protocol.js';
 
 // ---------- tabs (WAI-ARIA pattern, arrow keys) ----------
@@ -63,8 +65,20 @@ function useBusy(seq) {
   return [busy, setBusy];
 }
 
-// ---------- the header: you (cash), the turn clock, the room code, the menu ----------
-export function TurnHeader({ g, room, you, skew, onMenu, brand = false }) {
+// ---------- the header: you (cash), the turn clock, the menu (the room code lives in the menu) ----------
+// Sound on or off: always one tap away.
+export function SoundButton() {
+  const { on } = useSound();
+  return (
+    <button type="button" className="fo-iconbtn" aria-pressed={on} aria-label="Sound effects" title={on ? 'Sound is on' : 'Sound is off'} onClick={() => { setSound({ on: !on }); play('click'); }}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" />{on ? <path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11" /> : <path d="m16 9.500 5 5m0-5-5 5" />}
+      </svg>
+    </button>
+  );
+}
+
+export function TurnHeader({ g, room, you, skew, onMenu, mood }) {
   const over = g.phase === 'over';
   const me = g.players.find((p) => p.id === you) || null;
   const cur = g.players[g.turn];
@@ -72,18 +86,11 @@ export function TurnHeader({ g, room, you, skew, onMenu, brand = false }) {
   const left = room.turnDeadline ? Math.max(0, Math.ceil((room.turnDeadline - skew - now) / 1000)) : null;
   const latest = [...g.log].reverse().find((l) => l.kind !== 'turn') || null;
   const mine = me && cur.id === me.id && !over && !room.paused;
-  const self = me || { name: room.members.find((m) => m.id === you)?.name || 'Watching', color: '#6b625a' };
+  const self = me || { name: room.members.find((m) => m.id === you)?.name || 'Watching', color: '#555a53' };
   return (
     <section className="turn-head" style={{ '--pc': me ? me.color : cur.color }} data-mine={mine ? 'true' : undefined} aria-label="You">
-      {brand ? (
-        <div className="desk-brand">
-          <Link to="/" className="brand brand-sm" aria-label="Folonomy by Faurus, home" target="_blank" rel="noopener">
-            <span className="brand-mark"><FaurusMark size={16} /></span><span className="brand-word">Folonomy</span><span className="brand-by">by Faurus</span>
-          </Link>
-        </div>
-      ) : null}
       <div className="turn-row">
-        <Avatar name={self.name} color={self.color} size={34} />
+        {me && <Avatar name={self.name} color={self.color} avatar={self.avatar} mood={mood} size={36} />}
         <div className="turn-id">
           {me ? (
             <>
@@ -98,20 +105,19 @@ export function TurnHeader({ g, room, you, skew, onMenu, brand = false }) {
           )}
         </div>
         <div className="turn-tools">
-          {left != null && !over ? <span className="timer" data-low={left <= 10 ? 'true' : undefined} role="timer" aria-label={`${left} seconds left in this turn`}>{left}s</span> : null}
-          <span className="room-chip" translate="no" aria-label={`Room ${room.code}`}>{room.code}</span>
+          {left != null && left <= 20 && !over ? <span className="timer" data-low={left <= 10 ? 'true' : undefined} role="timer" aria-label={`${left} seconds left in this turn`}>{left}s</span> : null}
           <button type="button" className="fo-iconbtn" onClick={onMenu} aria-label="Game menu">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
           </button>
         </div>
       </div>
-      {latest ? <p className="turn-latest" data-kind={latest.kind} key={latest.seq} aria-live="polite">{latest.text}</p> : null}
+      {latest ? <p className="fo-sr" key={latest.seq} aria-live="polite">{latest.text}</p> : null}
     </section>
   );
 }
 
 // ---------- the actions ----------
-export function ActionPanel({ g, room, you, skew, onOpen, paused = false }) {
+export function ActionPanel({ g, room, you, skew, onOpen, paused = false, playing = false }) {
   const [busy, setBusy] = useBusy(g.seq);
   const model = actionModel(g, room, you);
   const now = useNow(model.kind === 'autoend', 200);
@@ -121,8 +127,7 @@ export function ActionPanel({ g, room, you, skew, onOpen, paused = false }) {
   // laptop shortcuts for the main step; ignored while typing or with a dialog open
   const keys = useRef({});
   keys.current = {};
-  if (model.kind === 'turn') for (const a of model.main) if (SHORTCUTS[a.key] && !a.disabled && a.action) keys.current[SHORTCUTS[a.key]] = () => run(a);
-  if (model.kind === 'autoend') keys.current.e = () => act({ type: 'endTurn' });
+  if (model.kind === 'turn' && !playing) for (const a of model.main) if (SHORTCUTS[a.key] && !a.disabled && a.action) keys.current[SHORTCUTS[a.key]] = () => run(a);
   useEffect(() => {
     const onKey = (e) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
@@ -138,7 +143,7 @@ export function ActionPanel({ g, room, you, skew, onOpen, paused = false }) {
   if (model.kind === 'over') return null;
   if (paused) return <div className="actions-panel"><h2 className="actions-title">The game is paused</h2><p className="note">Nothing moves until the host resumes it. Your seat, cash and companies are saved.</p></div>;
   if (model.kind === 'watch' || model.kind === 'out') return <div className="actions-panel"><p className="note">{model.note}</p></div>;
-  if (model.kind === 'auction') {
+  if (model.kind === 'auction' && !playing) {
     return (
       <div className="actions-panel">
         <AuctionPanel g={g} room={room} you={you} skew={skew} busy={busy} setBusy={setBusy} />
@@ -146,27 +151,33 @@ export function ActionPanel({ g, room, you, skew, onOpen, paused = false }) {
       </div>
     );
   }
-  const extras = <div className="acts-extra">{model.extra.map((a) => <Act key={a.key} a={a} busy={false} onRun={run} />)}</div>;
+  // only what you can do right now; rolling is done on the dice, buying in the middle of the board
+  const usable = (model.extra || []).filter((a) => !a.disabled);
+  const main = model.centre ? [] : model.main ? model.main.filter((a) => a.key !== 'roll') : [];
+  const extras = usable.length ? <div className="acts-extra">{usable.map((a) => <Act key={a.key} a={a} busy={false} onRun={run} />)}</div> : null;
+  // while the last move is still being shown, there is nothing to decide yet
+  if (playing) return extras && <div className="actions-panel">{extras}</div>;
   if (model.kind === 'autoend') {
     const ms = Math.max(0, model.autoAt - skew - now);
     const secs = Math.ceil(ms / 1000);
     return (
       <div className="actions-panel">
         <div className="autoend" role="timer" aria-live="off" aria-label={`Your turn ends in ${secs} seconds`}>
-          <p className="autoend-title">{secs > 0 ? <>Turn ends in <span className="fo-num">{secs}</span>…</> : 'Ending your turn…'}</p>
-          <p className="autoend-sub">{model.next ? `Then ${model.next} rolls.` : ''} You can still build, mortgage or trade.</p>
-          <span className="autoend-bar" key={model.autoAt} style={{ animationDuration: `${ms}ms` }} aria-hidden="true" />
-          <button type="button" className="btn autoend-wait" onClick={() => send({ t: 'holdTurn' })}><Icon name="clock" size={18} /> Wait 10 seconds</button>
+          <p className="autoend-title">{secs > 0 ? <>Turn ends in <span className="fo-num">{secs}</span></> : 'Ending your turn…'}</p>
+          <button type="button" className="link-btn autoend-wait" onClick={() => send({ t: 'holdTurn' })}>Wait 10 seconds</button>
         </div>
         {extras}
       </div>
     );
   }
+  const title = model.centre ? null : model.title;
+  const note = model.centre || model.note?.startsWith(`${g.players[g.turn].name} is `) ? null : model.note; // the board says it already
+  if (!title && !note && !main.length && !extras) return null;
   return (
     <div className="actions-panel">
-      {model.title ? <h2 className="actions-title">{model.title}</h2> : null}
-      {model.note ? <p className="note">{model.note}</p> : null}
-      {model.main.length > 0 && <div className="acts-main">{model.main.map((a) => <Act key={a.key} a={a} busy={busy === a.key} onRun={run} />)}</div>}
+      {title ? <h2 className="actions-title">{title}</h2> : null}
+      {note ? <p className="note">{note}</p> : null}
+      {main.length > 0 && <div className="acts-main">{main.map((a) => <Act key={a.key} a={a} busy={busy === a.key} onRun={run} />)}</div>}
       {extras}
     </div>
   );
@@ -237,6 +248,37 @@ export function Offers({ g, you, onOpen }) {
   );
 }
 
+// ---------- my tickets: laid out by colour, like cards on a table ----------
+export function MyTickets({ g, you, onOpen }) {
+  const rows = ticketsOf(g, you);
+  if (!rows.length) return <p className="note">No tickets yet.</p>;
+  return (
+    <div className="hand">
+      {rows.map((r) => (
+        <div key={r.id} className="hand-row" style={{ '--band': r.color }}>
+          <p className="hand-name">
+            <b>{r.name}</b>
+            <span className="hand-state" data-ready={r.ready ? 'true' : undefined}>
+              {!r.need ? '' : r.ready ? 'Ready to build' : `${r.have} of ${r.need}`}
+            </span>
+          </p>
+          <ul className="hand-cards">
+            {r.tickets.map((t) => (
+              <li key={t.i}>
+                <button type="button" className="ticket" data-mortgaged={t.mortgaged ? 'true' : undefined} onClick={() => onOpen(t.i)}>
+                  <span className="ticket-band">{t.houses ? (t.houses >= 5 ? W.hq : `${t.houses} ${t.houses === 1 ? W.office : W.offices}`) : ''}</span>
+                  <span className="ticket-name">{t.name}</span>
+                  <span className="ticket-rent">{t.mortgaged ? t.rent : `Rent ${t.rent}`}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ---------- my money ----------
 export function MoneyLog({ g, you }) {
   const me = g.players.find((p) => p.id === you);
@@ -304,6 +346,8 @@ export function VoteLine({ vote, onOpen }) {
 export function MenuDialog({ open, onClose, room, you, onGuide }) {
   const [ask, setAsk] = useState(null); // null | 'resign' | 'pause'
   const isHost = room.hostId === you;
+  const sound = useSound();
+  const mode = useMode();
   const g = room.game;
   const me = g ? g.players.find((p) => p.id === you) : null;
   const live = g && g.phase !== 'over';
@@ -351,16 +395,32 @@ export function MenuDialog({ open, onClose, room, you, onGuide }) {
           <p><b>Room {room.code}</b></p>
           <p className="muted small">Friends can watch or come back at {location.host}/r/{room.code}.</p>
         </div>
-        <div className="menu-item">
-          <p><b>Quick rules</b></p>
+        <fieldset className="menu-mode">
+          <legend>Appearance</legend>
+          <div className="seg">
+            {[['light', 'Light'], ['dark', 'Dark'], ['device', 'Same as device']].map(([v, l]) => <button key={v} type="button" className="seg-btn" aria-pressed={mode === v} onClick={() => setMode(v)}>{l}</button>)}
+          </div>
+        </fieldset>
+        <div className="menu-item menu-sound">
+          <label className="menu-row"><input type="checkbox" checked={sound.on} onChange={(e) => { setSound({ on: e.target.checked }); play('click'); }} /> Sound effects</label>
+          <input type="range" min="0.1" max="1" step="0.1" value={sound.vol} disabled={!sound.on} aria-label="Volume" onChange={(e) => { setSound({ vol: Number(e.target.value) }); play('click'); }} />
+        </div>
+        {seated ? (
+          <details className="more">
+            <summary>Change your character</summary>
+            <BuddyPicker value={me.avatar} color={me.color} taken={g.players.filter((p) => p.id !== you).map((p) => p.avatar)} onPick={pickAvatar} />
+          </details>
+        ) : null}
+        <details className="more">
+          <summary>Quick rules</summary>
           <ul className="rules-list">
             <li>Roll, move, and buy what you land on. Others pay you rent there.</li>
-            <li>Own a full colour set to double its rent and build {W.offices} (evenly), then an {W.hq}.</li>
+            <li>Own any {THEME.buildNeed} companies of one colour to double their rent and build {W.offices} (evenly), then an {W.hq}.</li>
             <li>Passing {THEME.squares[0].name} pays {money(THEME.salary)}. Doubles roll again; three doubles send you to {JAIL_NAME}.</li>
             <li>Short of cash? Sell {W.offices} or mortgage. If you still cannot pay, you are out.</li>
           </ul>
           <p className="small"><button type="button" className="link-btn" onClick={() => { close(); onGuide(); }}>Board guide</button> · <a className="link" href="/rules" target="_blank" rel="noopener">The full rules</a></p>
-        </div>
+        </details>
         {isHost && live ? (
           paused
             ? <button type="button" className="btn btn-primary" onClick={() => { unpauseGame(); close(); }}>Resume the game</button>
@@ -371,6 +431,10 @@ export function MenuDialog({ open, onClose, room, you, onGuide }) {
             {pauseRequestOf(room) ? 'Pause asked for: waiting for the host' : 'Ask the host to pause'}
           </button>
         ) : null}
+        {seated || (isHost && live) ? (
+          <details className="more">
+            <summary>End or resign</summary>
+            <div className="menu-end">
         {seated && !voting && !paused ? (
           <button type="button" className="btn" onClick={() => { proposeEnd(); close(); }}>Ask everyone to end the game</button>
         ) : null}
@@ -378,6 +442,9 @@ export function MenuDialog({ open, onClose, room, you, onGuide }) {
           <button type="button" className="btn" onClick={() => { if (confirm('End the game now for everyone? The highest net worth wins.')) { send({ t: 'endGame' }); close(); } }}>End the game now (host)</button>
         ) : null}
         {seated ? <button type="button" className="btn btn-danger-quiet" onClick={() => setAsk('resign')}>Resign</button> : null}
+            </div>
+          </details>
+        ) : null}
         <button type="button" className="btn btn-quiet" onClick={() => { if (confirm('Leave this screen? Your seat stays in the game and is saved on this device: pick it up again from Your saved games on the home page.')) leaveRoom(); }}>Leave the game</button>
       </div>
     </Modal>

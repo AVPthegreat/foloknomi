@@ -5,28 +5,46 @@
 //   rollId      change it to animate a roll (e.g. a counter or the server's roll id)
 //   onRollEnd() called once both dice have settled
 //   size        px per die (default 56; scales down on small screens via CSS)
-//   duration    ms for the slower die (default 640, kept within 300-700)
 //   showTotal   default true: "7" plus "Doubles" when a === b
 //   label       accessible name prefix (default "Dice")
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { prefersReducedMotion } from './boardGeometry.js';
-
-// cube rotation that brings each face to the front
-const ORIENT = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
-// pip cells in a 3x3 grid (1..9, row-major)
-const PIPS = { 1: [5], 2: [3, 7], 3: [3, 5, 7], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
-const FACES = [
-  { v: 1, t: 'rotateY(0deg)' }, { v: 6, t: 'rotateY(180deg)' },
-  { v: 3, t: 'rotateY(90deg)' }, { v: 4, t: 'rotateY(-90deg)' },
-  { v: 2, t: 'rotateX(90deg)' }, { v: 5, t: 'rotateX(-90deg)' },
-];
+import { DICE } from '../../../shared/beats.js';
+import { ORIENT, FACES, PIPS } from './diceFaces.js';
 
 const clampFace = (v) => Math.min(6, Math.max(1, Math.round(Number(v) || 1)));
-const rot = ([x, y], z = 0) => `rotateX(${x}deg) rotateY(${y}deg) rotateZ(${z}deg)`;
+const rot = ([x, y], z = 0) => `rotateZ(${z}deg) rotateX(${x}deg) rotateY(${y}deg)`;
+const RISE = 'cubic-bezier(0.333, 0.667, 0.667, 1)'; // a thrown thing slows on the way up...
+const FALL = 'cubic-bezier(0.333, 0, 0.667, 0.333)'; // ...and speeds up on the way down
+// share of the turning and of the travel done at each strike: every bounce takes some speed away
+const DONE = [0.4, 0.74, 0.9, 0.975, 1];
 
-function Die({ value, rollId, duration, spin, onDone }) {
+// Keyframes of one throw: `hits` are the ms at which the die strikes the table.
+function throwFrames({ hits, from, to, tilt, travel }) {
+  const total = hits[hits.length - 1];
+  const at = (ms) => ms / total;
+  const mix = (k) => [from[0] + (to[0] - from[0]) * DONE[k], from[1] + (to[1] - from[1]) * DONE[k]];
+  const cube = [{ transform: rot(from, tilt - 70), offset: 0 }, ...hits.map((t, k) => ({ transform: rot(mix(k), tilt - 70 * (1 - DONE[k])), offset: at(t) }))];
+  const slide = [{ transform: `translate(${travel[0]}%, ${travel[1]}%)`, offset: 0 }, ...hits.map((t, k) => ({ transform: `translate(${travel[0] * (1 - DONE[k])}%, ${travel[1] * (1 - DONE[k])}%)`, offset: at(t) }))];
+  const up = (h) => ({ transform: `translateY(${-h * 100}%) scale(${1 + h * 0.22})` });
+  const dark = (h) => ({ transform: `scale(${1 - h * 0.35})`, opacity: 1 - h * 0.6 });
+  const path = (pose) => {
+    const f = [{ ...pose(0.95), offset: 0, easing: FALL }];
+    hits.forEach((t, k) => {
+      f.push({ ...pose(0), offset: at(t), easing: RISE });
+      // height goes with the square of the time in the air
+      if (hits[k + 1]) f.push({ ...pose(0.8 * ((hits[k + 1] - t) / 330) ** 2), offset: at((t + hits[k + 1]) / 2), easing: FALL });
+    });
+    return f;
+  };
+  return { cube, slide, hop: path(up), shadow: path(dark), total };
+}
+
+function Die({ value, rollId, hits, spin, tilt, travel, onDone }) {
+  const dieRef = useRef(null);
   const cubeRef = useRef(null);
   const hopRef = useRef(null);
+  const shadowRef = useRef(null);
   const last = useRef(ORIENT[value]);
   const lastRoll = useRef(rollId);
   const anims = useRef([]);
@@ -39,65 +57,51 @@ function Die({ value, rollId, duration, spin, onDone }) {
     lastRoll.current = rollId;
     const from = last.current;
     last.current = target;
-    cube.style.transform = rot(target);
+    cube.style.transform = rot(target, tilt); // where it rests, whatever happens to the animation
     if (!isRoll) return;
     anims.current.forEach((a) => a.cancel());
     anims.current = [];
     if (typeof cube.animate !== 'function') { onDone?.(); return; }
-
     if (prefersReducedMotion()) {
       const a = cube.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
       anims.current = [a];
       a.onfinish = () => onDone?.();
       return;
     }
-    const [sx, sy] = spin;
-    const end = [target[0] + 360 * sx, target[1] + 360 * sy];
-    const midway = [from[0] + (end[0] - from[0]) * 0.55, from[1] + (end[1] - from[1]) * 0.55];
-    const a = cube.animate(
-      [
-        { transform: rot(from, 0) },
-        { transform: rot(midway, 24), offset: 0.45 },
-        { transform: rot(end, 0) },
-      ],
-      { duration, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' },
-    );
-    const hop = hopRef.current?.animate(
-      [
-        { transform: 'translateY(0) scale(1)' },
-        { transform: 'translateY(-26%) scale(1.06)', offset: 0.3 },
-        { transform: 'translateY(0) scale(1)', offset: 0.62 },
-        { transform: 'translateY(-5%) scale(1.01)', offset: 0.78 },
-        { transform: 'translateY(0) scale(1)' },
-      ],
-      { duration, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' },
-    );
-    anims.current = hop ? [a, hop] : [a];
+    // whole extra turns, so it always comes to rest on the number that was rolled
+    const f = throwFrames({ hits, from, to: [target[0] + 360 * spin[0], target[1] + 360 * spin[1]], tilt, travel });
+    const o = { duration: f.total };
+    const a = cube.animate(f.cube, o);
+    anims.current = [a, dieRef.current.animate(f.slide, o), hopRef.current.animate(f.hop, o), shadowRef.current.animate(f.shadow, o)];
     a.onfinish = () => onDone?.();
-  }, [value, rollId, duration, spin, onDone]);
+  }, [value, rollId, hits, spin, tilt, travel, onDone]);
 
   useEffect(() => () => anims.current.forEach((a) => a.cancel()), []);
 
   return (
-    <div className="fo-die" ref={hopRef}>
-      <div className="fo-die-cube" ref={cubeRef}>
-        {FACES.map((f) => (
-          <div key={f.v} className="fo-die-face" style={{ transform: `${f.t} translateZ(calc(var(--die) / 2))` }}>
-            {PIPS[f.v].map((p) => (
-              <span key={p} className="fo-pip" style={{ gridArea: `${Math.ceil(p / 3)} / ${((p - 1) % 3) + 1}` }} />
-            ))}
-          </div>
-        ))}
+    <div className="fo-die" ref={dieRef}>
+      <div className="fo-die-shadow" ref={shadowRef} aria-hidden="true" />
+      <div className="fo-die-hop" ref={hopRef}>
+        <div className="fo-die-cube" ref={cubeRef}>
+          {FACES.map((f) => (
+            <div key={f.v} className="fo-die-face" data-face={f.v} style={{ transform: `rotateX(${f.x}deg) rotateY(${f.y}deg) translateZ(calc(var(--die) / 2))` }}>
+              {PIPS[f.v].map((p) => (
+                <span key={p} className="fo-pip" style={{ gridArea: `${Math.ceil(p / 3)} / ${((p - 1) % 3) + 1}` }} />
+              ))}
+            </div>
+          ))}
+        </div>
       </div>
-      <div className="fo-die-shadow" aria-hidden="true" />
     </div>
   );
 }
 
-const SPIN_A = [2, 1];
-const SPIN_B = [1, 2];
+const THROW = [
+  { ...DICE[0], spin: [3, 1], tilt: -7, travel: [-240, 60] },
+  { ...DICE[1], spin: [2, -2], tilt: 9, travel: [-165, 110] },
+];
 
-export default function Dice({ values = [1, 1], rollId, onRollEnd, size = 56, duration = 640, showTotal = true, label = 'Dice', className = '' }) {
+export default function Dice({ values = [1, 1], rollId, onRollEnd, size = 56, showTotal = true, label = 'Dice', className = '' }) {
   const a = clampFace(values[0]);
   const b = clampFace(values[1]);
   const settled = useRef(0);
@@ -106,7 +110,6 @@ export default function Dice({ values = [1, 1], rollId, onRollEnd, size = 56, du
   const [shownRoll, setShownRoll] = useState(rollId);
   useEffect(() => { endRef.current = onRollEnd; }, [onRollEnd]);
   useEffect(() => { rollRef.current = rollId; }, [rollId]);
-  const dur = Math.min(700, Math.max(300, duration));
   const doneRef = useRef(null);
   if (!doneRef.current) {
     doneRef.current = () => {
@@ -121,8 +124,8 @@ export default function Dice({ values = [1, 1], rollId, onRollEnd, size = 56, du
   return (
     <div className={`fo-dice ${className}`.trim()} style={{ '--die-size': `${size}px` }} role="group" aria-label={label} data-rolling={rolling ? 'true' : undefined}>
       <div className="fo-dice-pair" aria-hidden="true">
-        <Die value={a} rollId={rollId} duration={dur} spin={SPIN_A} onDone={doneRef.current} />
-        <Die value={b} rollId={rollId} duration={Math.round(dur * 0.86)} spin={SPIN_B} onDone={doneRef.current} />
+        <Die value={a} rollId={rollId} {...THROW[0]} onDone={doneRef.current} />
+        <Die value={b} rollId={rollId} {...THROW[1]} onDone={doneRef.current} />
       </div>
       <p className="fo-dice-result" aria-live="polite" aria-atomic="true">
         <span className="fo-sr">{rolling ? 'Rolling…' : `Rolled ${a} and ${b}, total ${a + b}${doubles ? ', doubles' : ''}.`}</span>
