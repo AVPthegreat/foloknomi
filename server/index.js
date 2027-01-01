@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { createGame, act, cleanSettings, DEFAULT_SETTINGS, MAX_PLAYERS, whoMustAct, finalStandings } from '../shared/engine.js';
+import { createGame, act, cleanSettings, defaultSettings, MAX_PLAYERS, whoMustAct, finalStandings } from '../shared/engine.js';
 import THEME from '../shared/theme.js';
 import { botAction, botFallback, BOT_NAMES } from '../shared/bot.js';
 // node:sqlite prints an "experimental" warning when it loads; drop only that one line, keep every other warning.
@@ -205,7 +205,7 @@ function makeRoom(ip) {
     lastOnline: Date.now(),
     hostId: null,
     members: [], // {id, name, token, role: 'player'|'spectator', sockets:Set}
-    settings: { ...DEFAULT_SETTINGS },
+    settings: defaultSettings(THEME),
     game: null,
     chat: [],
     chatSeq: 0,
@@ -268,6 +268,7 @@ function restoreRooms() {
       for (const m of room.members) m.offlineSince = Date.now();
       rooms.set(room.code, room);
       if (room.game && room.game.phase === 'over' && !room.recorded) recordFinished(room); // ended just before a restart
+      if (room.game && (room.game.themeVersion || 0) !== (THEME.version || 0)) closeOldBoardGame(room);
       if (room.game) { schedule(room); scheduleBots(room); }
     }
     return rooms.size;
@@ -275,6 +276,20 @@ function restoreRooms() {
     console.error('could not restore rooms:', e.message);
     return 0;
   }
+}
+
+// A saved game made on another board version (square places, prices) cannot go on under this one: the room goes
+// back to its lobby, with the same members, and says why. Finished games were already recorded above.
+function closeOldBoardGame(room) {
+  const wasOver = room.game.phase === 'over';
+  room.game = null;
+  room.gameId = null; room.startedAt = null; room.recorded = false;
+  room.paused = null; room.pauseRequest = null; room.endVote = null;
+  room.lastFx = [];
+  room.settings = cleanSettings({}, { ...defaultSettings(THEME), ...(room.settings || {}), startingCash: THEME.startingCash });
+  for (const m of room.members) if (m.standIn) m.standIn = false;
+  addChat(room, null, wasOver ? 'The board has changed since this game. Back in the lobby for a new game.' : 'This game was on the old board, so it has been closed. Start a new game.', 'system');
+  console.log(`room ${room.code}: closed a game saved on an older board version`);
 }
 
 function publicMember(m) {

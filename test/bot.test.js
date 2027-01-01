@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import THEME from '../shared/theme.js';
+// Decision tests use the frozen classic board; the whole-game tests below play the real v0.4 board.
+import THEME from './fixtures/classic-theme.js';
+import REAL from '../shared/theme.js';
 import { createGame, act, whoMustAct } from '../shared/engine.js';
 import { botAction, judgeTrade, reserve, botFallback } from '../shared/bot.js';
 
@@ -114,7 +116,7 @@ describe('computer decisions', () => {
 });
 
 // Whole games between computers: every action they pick must be legal, and games must end.
-function playGame(seed, n = 4, settings = {}) {
+function playGame(seed, n = 4, settings = {}, THEME = REAL) {
   const rng = seeded(seed);
   let s = createGame({ players: IDS.slice(0, n).map((id) => ({ id, name: id })), settings, theme: THEME, rng });
   let steps = 0;

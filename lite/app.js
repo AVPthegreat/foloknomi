@@ -4,6 +4,12 @@ import { buildProblem, sellProblem, mortgageProblem, unmortgageProblem, rentFor,
 
 const $app = document.getElementById('app');
 const money = (n) => `${THEME.currency}${Number(n).toLocaleString('en-IN')}`;
+// Starting cash choices come from the theme (v0.4: about 22% of the board's value); a saved odd value still shows.
+const cashOptions = (current) => {
+  const opts = (THEME.startingCashOptions || [1000, 1500, 2000, 2500, 3000].map((value) => ({ value }))).slice();
+  if (Number.isFinite(current) && !opts.some((o) => o.value === current)) opts.push({ value: current });
+  return opts.sort((a, b) => a.value - b.value);
+};
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let ws = null;
@@ -153,7 +159,7 @@ function lobby() {
     <div class="card">
       <h2>House rules</h2>
       <label>Starting cash
-        <select data-set="startingCash" ${isHost ? '' : 'disabled'}>${[1000, 1500, 2000, 2500, 3000].map((v) => `<option value="${v}" ${s.startingCash === v ? 'selected' : ''}>${money(v)}</option>`).join('')}</select></label>
+        <select data-set="startingCash" ${isHost ? '' : 'disabled'}>${cashOptions(s.startingCash).map((o) => `<option value="${o.value}" ${s.startingCash === o.value ? 'selected' : ''}>${money(o.value)}${o.label ? ` (${esc(o.label)})` : ''}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" data-set="auctions" ${s.auctions ? 'checked' : ''} ${isHost ? '' : 'disabled'}> Auctions when a buyer passes</label>
       <label class="check"><input type="checkbox" data-set="jackpot" ${s.jackpot ? 'checked' : ''} ${isHost ? '' : 'disabled'}> ${esc(THEME.squares[20].name)} jackpot (taxes and fees go to the pot)</label>
       <label class="check"><input type="checkbox" data-set="autoEndTurn" ${s.autoEndTurn !== false ? 'checked' : ''} ${isHost ? '' : 'disabled'}> End turns automatically (3 seconds after the move is done)</label>

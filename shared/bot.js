@@ -2,7 +2,7 @@
 // or null if it has nothing to do. The server calls it again after every change, so a turn is a chain of
 // small steps (raise money, pay, roll, buy, build, end turn) and a computer never stalls.
 import {
-  whoMustAct, groupSquares, ownsSet, buildProblem, sellProblem, mortgageProblem, unmortgageProblem,
+  whoMustAct, groupSquares, ownsSet, setNeed, ownedInGroup, buildProblem, sellProblem, mortgageProblem, unmortgageProblem,
   mortgageValue, mortgageInterest, unmortgageCost, HOTEL, tradeKey,
 } from './engine.js';
 
@@ -12,27 +12,32 @@ const me = (s, pid) => s.players.find((p) => p.id === pid);
 const owned = (s, pid) => Object.keys(s.props).map(Number).filter((i) => s.props[i].owner === pid);
 const unownedCount = (s) => Object.values(s.props).filter((p) => p.owner === null).length;
 
+// Money scale of the theme: 1 for the classic 200-salary board, 10 for the tech board's 2,000 salary.
+const unit = (theme) => (theme.salary || 200) / 200;
+
 // How much cash to keep in hand. Early on property is cheap insurance; later, rents with houses can hurt.
 export function reserve(s, theme) {
   const left = unownedCount(s);
   const built = Object.values(s.props).some((p) => p.houses > 0);
-  if (built) return 300;
-  if (left > 14) return 150;
-  return 220;
+  if (built) return 300 * unit(theme);
+  if (left > 14) return 150 * unit(theme);
+  return 220 * unit(theme);
 }
 
-// Would owning idx complete a set for pid?
+// How many of idx's colour pid owns, not counting idx itself.
+const othersOwned = (s, theme, pid, idx) => ownedInGroup(s, theme, pid, theme.squares[idx].group).filter((i) => i !== idx).length;
+// Would owning idx give pid a set (setNeed companies of its colour) they do not have yet?
 function completesSet(s, theme, pid, idx) {
   const sq = theme.squares[idx];
   if (sq.type !== 'property') return false;
-  return groupSquares(theme, sq.group).every((i) => i === idx || s.props[i].owner === pid);
+  return othersOwned(s, theme, pid, idx) === setNeed(theme, sq.group) - 1;
 }
-// Does idx block someone else from a set (they own all the others)?
+// Does idx stop someone else from reaching a set (they are one company short and idx is one they could get)?
 function blocksOther(s, theme, pid, idx) {
   const sq = theme.squares[idx];
   if (sq.type !== 'property') return false;
-  const others = groupSquares(theme, sq.group).filter((i) => i !== idx).map((i) => s.props[i].owner);
-  return others.length > 0 && others[0] && others[0] !== pid && others.every((o) => o === others[0]);
+  const need = setNeed(theme, sq.group);
+  return s.players.some((o) => o.id !== pid && !o.bankrupt && othersOwned(s, theme, o.id, idx) === need - 1);
 }
 
 function maxBid(s, theme, pid, idx) {
@@ -49,7 +54,7 @@ function maxBid(s, theme, pid, idx) {
 // Value of a bundle to whoever receives it (for trades).
 function bundleValue(s, theme, receiver, side) {
   let v = side.cash || 0;
-  v += (side.cards || 0) * 50;
+  v += (side.cards || 0) * 50 * unit(theme);
   for (const i of side.props || []) {
     const sq = theme.squares[i];
     let val = s.props[i].mortgaged ? mortgageValue(sq) - mortgageInterest(sq) : sq.price;
@@ -65,17 +70,21 @@ export function judgeTrade(s, theme, pid, t, proposerIsHuman = true) {
   const getV = bundleValue(s, theme, pid, t.give);
   // what we give away, valued from the proposer's side
   const giveV = bundleValue(s, theme, proposer, t.get);
-  for (const i of t.get.props || []) {
+  const gets = t.get.props || [];
+  const gives = t.give.props || [];
+  for (const i of gets) {
     const sq = theme.squares[i];
     if (sq.type !== 'property') continue;
-    // hands the proposer a full set?
-    const set = groupSquares(theme, sq.group);
-    if (proposerIsHuman && set.every((j) => j === i || s.props[j].owner === proposer || (t.get.props || []).includes(j))) return false;
-    // breaks one of our own full sets?
-    if (ownsSet(s, theme, pid, sq.group)) return false;
+    const need = setNeed(theme, sq.group);
+    const count = (who, plus, minus) => ownedInGroup(s, theme, who, sq.group).filter((j) => !minus.includes(j)).length
+      + plus.filter((j) => theme.squares[j].group === sq.group).length;
+    // hands the proposer a set they did not have?
+    if (proposerIsHuman && !ownsSet(s, theme, proposer, sq.group) && count(proposer, gets, gives) >= need) return false;
+    // breaks one of our own sets?
+    if (ownsSet(s, theme, pid, sq.group) && count(pid, gives, gets) < need) return false;
   }
   const p = me(s, pid);
-  if ((t.get.cash || 0) > p.cash - 50) return false;
+  if ((t.get.cash || 0) > p.cash - 50 * unit(theme)) return false;
   // a deal that completes one of OUR sets is worth taking at a slightly lower price
   const completesOurs = (t.give.props || []).some((i) => completesSet(s, theme, pid, i));
   return getV > 0 && getV >= giveV * (completesOurs ? 0.9 : 1.1);
@@ -107,7 +116,7 @@ function buildStep(s, theme, pid) {
     // prefer the dearer sets and the emptier squares
     .sort((a, b) => s.props[a].houses - s.props[b].houses || theme.squares[b].price - theme.squares[a].price);
   // stop at 3 houses unless rich (the third house is the big jump in rent)
-  const pick = options.find((i) => s.props[i].houses < 3 || p.cash > keep + 500);
+  const pick = options.find((i) => s.props[i].houses < 3 || p.cash > keep + 500 * unit(theme));
   return pick === undefined ? null : { type: 'build', square: pick };
 }
 
@@ -124,7 +133,8 @@ function unmortgageStep(s, theme, pid) {
   return m.length ? { type: 'unmortgage', square: m[0] } : null;
 }
 
-// Offer a trade that completes one of our sets: a swap if it completes one of theirs too, else cash.
+// Offer a trade that gets us a set (setNeed companies of a colour): a swap if it gets them one too, else cash.
+// Only asks a player who has enough of the colour to sell, has no buildings on it and would not lose a set.
 // Never repeats an offer the same player declined in the last few rounds.
 export function tradeIdea(s, theme, pid) {
   if (s.trades.some((t) => t.from === pid)) return null;
@@ -132,37 +142,38 @@ export function tradeIdea(s, theme, pid) {
   const keep = reserve(s, theme);
   const groups = Object.keys(theme.groups).filter((g) => groupSquares(theme, g).length && theme.squares[groupSquares(theme, g)[0]].type === 'property');
   const recentNo = (to, key) => (s.declined || []).some((d) => d.from === pid && d.to === to && d.key === key && (s.turnNo || 0) - d.turnNo < 6 * s.players.length);
+  const byPrice = (a, b) => theme.squares[a].price - theme.squares[b].price;
+  const canGive = (who, g) => !ownsSet(s, theme, who, g) && !ownedInGroup(s, theme, who, g).some((i) => s.props[i].houses > 0);
   const ideas = [];
   for (const g of groups) {
-    const set = groupSquares(theme, g);
-    const mine = set.filter((i) => s.props[i].owner === pid);
-    const missing = set.filter((i) => s.props[i].owner !== pid);
-    if (!mine.length || !missing.length || missing.length > 2) continue;
-    const holder = s.props[missing[0]].owner;
-    if (!holder || !missing.every((i) => s.props[i].owner === holder)) continue;
-    if (me(s, holder).bankrupt) continue;
-    const price = missing.reduce((n, i) => n + theme.squares[i].price, 0);
-    // a swap that completes a set for them too
-    let swap = null;
-    for (const h of groups) {
-      if (h === g) continue;
-      const hs = groupSquares(theme, h);
-      const theirMissing = hs.filter((i) => s.props[i].owner !== holder);
-      if (theirMissing.length && theirMissing.every((i) => s.props[i].owner === pid && s.props[i].houses === 0)
-        && !hs.some((i) => s.props[i].houses > 0) && !ownsSet(s, theme, pid, h)) {
-        swap = theirMissing;
-        break;
+    if (ownsSet(s, theme, pid, g)) continue;
+    const mine = ownedInGroup(s, theme, pid, g);
+    const short = setNeed(theme, g) - mine.length;
+    if (!mine.length || short > 2) continue;
+    for (const o of s.players) {
+      if (o.id === pid || o.bankrupt || !canGive(o.id, g)) continue;
+      const theirs = ownedInGroup(s, theme, o.id, g).sort(byPrice);
+      if (theirs.length < short) continue;
+      const missing = theirs.slice(0, short);
+      const price = missing.reduce((n, i) => n + theme.squares[i].price, 0);
+      // a swap that gets them a set too
+      let swap = null;
+      for (const h of groups) {
+        if (h === g || ownsSet(s, theme, o.id, h) || !canGive(pid, h)) continue;
+        const theyShort = setNeed(theme, h) - ownedInGroup(s, theme, o.id, h).length;
+        const mineH = ownedInGroup(s, theme, pid, h).sort(byPrice);
+        if (ownedInGroup(s, theme, o.id, h).length && theyShort <= 2 && mineH.length >= theyShort) { swap = mineH.slice(0, theyShort); break; }
       }
+      if (swap) {
+        const giveV = swap.reduce((n, i) => n + theme.squares[i].price, 0);
+        const cash = Math.max(0, Math.min(p.cash - keep, Math.round(((price - giveV) * 1.8) / 10) * 10));
+        ideas.push({ to: o.id, give: { cash, props: swap, cards: 0 }, get: { cash: 0, props: missing, cards: 0 }, score: 2 });
+        continue;
+      }
+      const mult = short === 1 ? 2.1 : 1.5;
+      const cash = Math.round((price * mult) / 10) * 10;
+      if (p.cash - cash >= keep) ideas.push({ to: o.id, give: { cash, props: [], cards: 0 }, get: { cash: 0, props: missing, cards: 0 }, score: 1 });
     }
-    if (swap) {
-      const giveV = swap.reduce((n, i) => n + theme.squares[i].price, 0);
-      const cash = Math.max(0, Math.min(p.cash - keep, Math.round(((price - giveV) * 1.8) / 10) * 10));
-      ideas.push({ to: holder, give: { cash, props: swap, cards: 0 }, get: { cash: 0, props: missing, cards: 0 }, score: 2 });
-      continue;
-    }
-    const mult = missing.length === 1 ? 2.1 : 1.5;
-    const cash = Math.round((price * mult) / 10) * 10;
-    if (p.cash - cash >= keep) ideas.push({ to: holder, give: { cash, props: [], cards: 0 }, get: { cash: 0, props: missing, cards: 0 }, score: 1 });
   }
   const fresh = ideas.filter((t) => !recentNo(t.to, tradeKey(t))).sort((a, b) => b.score - a.score);
   if (!fresh.length) return null;

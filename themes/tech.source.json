@@ -1,111 +1,190 @@
 {
   "name": "Folonomy: Tech Edition",
   "theme": "tech",
-  "version": 1,
+  "version": 4,
   "tagline": "From garage startup to trillion-dollar club.",
   "currency": "₹",
-  "amount_unit": "K",
-  "amount_note": "Every amount is a plain integer in thousands of rupees; show 1500 as ₹1500K.",
+  "amount_note": "Every amount is a plain integer in rupees. In any text, {key} is filled in by scripts/import-theme.mjs.",
   "disclaimer": "An original game. Company names and logos belong to their owners and are used only as square labels, for fun; no affiliation or endorsement.",
   "economy": {
-    "starting_cash": 1500,
-    "salary": 200,
+    "salary": 2000,
+    "lockup_fine": 500,
+    "lockup_fee_name": "hotfix fee",
     "houses": 32,
     "hotels": 12,
-    "lockup_fine": 50,
     "lockup_max_tries": 3,
     "mortgage_lift_interest_pct": 10,
     "building_sell_back_pct": 50,
     "lockup_square": 10,
     "go_to_lockup_square": 30,
-    "start_square": 0
+    "start_square": 0,
+    "set_threshold": 3,
+    "station_rent": [
+      250,
+      500,
+      1000,
+      2000
+    ],
+    "utility_multiplier": [
+      40,
+      100
+    ],
+    "cafe_pot_default": true,
+    "starting_cash_pct_of_board": 22,
+    "starting_cash_round": 500,
+    "starting_cash_options": [
+      {
+        "offset": -2500,
+        "label": "Short game"
+      },
+      {
+        "offset": 0,
+        "label": "Recommended",
+        "recommended": true
+      },
+      {
+        "value": 15000,
+        "label": "Business classic"
+      },
+      {
+        "offset": 5000,
+        "label": "Long game"
+      }
+    ]
+  },
+  "layout": {
+    "seed": 20270101,
+    "note": "scripts/import-theme.mjs uses this seed to give every company a colour (group sizes below, colour totals within 15% of each other), to spread the companies over the street squares (no 3 rising prices in a row, no 3 of one colour in a row) and to pick each base rent. Same seed, same board.",
+    "group_sizes": {
+      "red": 6,
+      "blue": 6,
+      "green": 5,
+      "yellow": 5
+    },
+    "rent_pct": [
+      8,
+      14
+    ],
+    "office_ladder": [
+      5,
+      15,
+      35,
+      45,
+      55
+    ],
+    "office_cost_pct": 50,
+    "office_cost_round": 100
   },
   "sets": [
     {
-      "id": "seed",
-      "name": "Seed Stage",
-      "colour": "#8B4A2B",
-      "house_cost": 50,
-      "squares": [
-        1,
-        3
-      ]
+      "id": "red",
+      "name": "Red",
+      "colour": "#FF5A36"
     },
     {
-      "id": "series_a",
-      "name": "Series A",
-      "colour": "#7FCCEC",
-      "house_cost": 50,
-      "squares": [
-        6,
-        8,
-        9
-      ]
+      "id": "blue",
+      "name": "Blue",
+      "colour": "#3D5AFE"
     },
     {
-      "id": "series_b",
-      "name": "Series B",
-      "colour": "#D6408F",
-      "house_cost": 100,
-      "squares": [
-        11,
-        13,
-        14
-      ]
+      "id": "green",
+      "name": "Green",
+      "colour": "#00D98B"
     },
     {
-      "id": "unicorns",
-      "name": "Unicorn Alley",
-      "colour": "#F28A1E",
-      "house_cost": 100,
-      "squares": [
-        16,
-        18,
-        19
-      ]
+      "id": "yellow",
+      "name": "Yellow",
+      "colour": "#FFE600"
+    }
+  ],
+  "companies": [
+    {
+      "name": "Dunzo",
+      "price": 600
     },
     {
-      "id": "decacorns",
-      "name": "Decacorn Row",
-      "colour": "#E0262B",
-      "house_cost": 150,
-      "squares": [
-        21,
-        23,
-        24
-      ]
+      "name": "Rapido",
+      "price": 650
     },
     {
-      "id": "it_majors",
-      "name": "IT Majors",
-      "colour": "#F5D21F",
-      "house_cost": 150,
-      "squares": [
-        26,
-        27,
-        29
-      ]
+      "name": "Meesho",
+      "price": 950
     },
     {
-      "id": "global_tech",
-      "name": "Global Tech",
-      "colour": "#22A55B",
-      "house_cost": 200,
-      "squares": [
-        31,
-        32,
-        34
-      ]
+      "name": "Groww",
+      "price": 1050
     },
     {
-      "id": "trillion_club",
-      "name": "Trillion Club",
-      "colour": "#1F5FB8",
-      "house_cost": 200,
-      "squares": [
-        37,
-        39
-      ]
+      "name": "Zepto",
+      "price": 1200
+    },
+    {
+      "name": "Urban Company",
+      "price": 1350
+    },
+    {
+      "name": "CRED",
+      "price": 1450
+    },
+    {
+      "name": "Nykaa",
+      "price": 1600
+    },
+    {
+      "name": "Swiggy",
+      "price": 1750
+    },
+    {
+      "name": "Zomato",
+      "price": 1850
+    },
+    {
+      "name": "Ola",
+      "price": 1900
+    },
+    {
+      "name": "Razorpay",
+      "price": 2150
+    },
+    {
+      "name": "PhonePe",
+      "price": 2250
+    },
+    {
+      "name": "Flipkart",
+      "price": 2450
+    },
+    {
+      "name": "Wipro",
+      "price": 2550
+    },
+    {
+      "name": "Infosys",
+      "price": 2700
+    },
+    {
+      "name": "TCS",
+      "price": 2850
+    },
+    {
+      "name": "Google",
+      "price": 3050
+    },
+    {
+      "name": "Amazon",
+      "price": 3150
+    },
+    {
+      "name": "Microsoft",
+      "price": 3300
+    },
+    {
+      "name": "Apple",
+      "price": 3600
+    },
+    {
+      "name": "Faurus",
+      "price": 4000
     }
   ],
   "squares": [
@@ -113,25 +192,11 @@
       "index": 0,
       "type": "start",
       "name": "Launch Day",
-      "description": "Start here. Collect 200 salary every time you pass or land here."
+      "description": "Start here. Collect {salary} salary every time you pass or land here."
     },
     {
       "index": 1,
-      "type": "street",
-      "name": "Dunzo",
-      "set": "seed",
-      "colour": "#8B4A2B",
-      "price": 60,
-      "house_cost": 50,
-      "rent": [
-        2,
-        10,
-        30,
-        90,
-        160,
-        250
-      ],
-      "mortgage": 30
+      "type": "street"
     },
     {
       "index": 2,
@@ -141,60 +206,25 @@
     },
     {
       "index": 3,
-      "type": "street",
-      "name": "Rapido",
-      "set": "seed",
-      "colour": "#8B4A2B",
-      "price": 60,
-      "house_cost": 50,
-      "rent": [
-        4,
-        20,
-        60,
-        180,
-        320,
-        450
-      ],
-      "mortgage": 30
+      "type": "street"
     },
     {
       "index": 4,
       "type": "tax",
       "name": "GST Filing",
-      "amount": 200,
-      "description": "Quarter-end paperwork caught up with you. Pay 200 to the bank."
+      "amount": 2000,
+      "description": "Quarter-end paperwork caught up with you. Pay {amount} to the bank (into the café pot when it is on)."
     },
     {
       "index": 5,
       "type": "station",
       "name": "AWS Cloud Region",
-      "price": 200,
-      "rent": [
-        25,
-        50,
-        100,
-        200
-      ],
-      "mortgage": 100,
-      "rent_note": "Rent by number of cloud stations the owner holds: 1, 2, 3 or 4."
+      "price": 2000,
+      "rent_note": "Rent by how many clouds the owner holds: {st1}, {st2}, {st3} or {st4}."
     },
     {
       "index": 6,
-      "type": "street",
-      "name": "Meesho",
-      "set": "series_a",
-      "colour": "#7FCCEC",
-      "price": 100,
-      "house_cost": 50,
-      "rent": [
-        6,
-        30,
-        90,
-        270,
-        400,
-        550
-      ],
-      "mortgage": 50
+      "type": "street"
     },
     {
       "index": 7,
@@ -204,143 +234,47 @@
     },
     {
       "index": 8,
-      "type": "street",
-      "name": "Groww",
-      "set": "series_a",
-      "colour": "#7FCCEC",
-      "price": 100,
-      "house_cost": 50,
-      "rent": [
-        6,
-        30,
-        90,
-        270,
-        400,
-        550
-      ],
-      "mortgage": 50
+      "type": "street"
     },
     {
       "index": 9,
-      "type": "street",
-      "name": "Zepto",
-      "set": "series_a",
-      "colour": "#7FCCEC",
-      "price": 120,
-      "house_cost": 50,
-      "rent": [
-        8,
-        40,
-        100,
-        300,
-        450,
-        600
-      ],
-      "mortgage": 60
+      "type": "street"
     },
     {
       "index": 10,
       "type": "lockup",
       "name": "Server Room",
-      "description": "Locked in the Server Room, or just visiting if you got here by a normal roll."
+      "description": "On call. Sent here by an Outage, a card or three doubles in one turn: your companies keep earning. Leave by paying the {fine} hotfix fee, rolling a double or playing a Hotfix card. A normal roll here is just a visit."
     },
     {
       "index": 11,
-      "type": "street",
-      "name": "Urban Company",
-      "set": "series_b",
-      "colour": "#D6408F",
-      "price": 140,
-      "house_cost": 100,
-      "rent": [
-        10,
-        50,
-        150,
-        450,
-        625,
-        750
-      ],
-      "mortgage": 70
+      "type": "street"
     },
     {
       "index": 12,
       "type": "utility",
       "name": "Power Grid",
-      "price": 150,
-      "dice_multiplier": [
-        4,
-        10
-      ],
-      "mortgage": 75,
-      "rent_note": "Rent is the dice roll times 4 if the owner holds one utility, times 10 if both."
+      "price": 1500,
+      "rent_note": "Rent is the dice roll times {u1} if the owner holds one utility, times {u2} if both."
     },
     {
       "index": 13,
-      "type": "street",
-      "name": "CRED",
-      "set": "series_b",
-      "colour": "#D6408F",
-      "price": 140,
-      "house_cost": 100,
-      "rent": [
-        10,
-        50,
-        150,
-        450,
-        625,
-        750
-      ],
-      "mortgage": 70
+      "type": "street"
     },
     {
       "index": 14,
-      "type": "street",
-      "name": "Nykaa",
-      "set": "series_b",
-      "colour": "#D6408F",
-      "price": 160,
-      "house_cost": 100,
-      "rent": [
-        12,
-        60,
-        180,
-        500,
-        700,
-        900
-      ],
-      "mortgage": 80
+      "type": "street"
     },
     {
       "index": 15,
       "type": "station",
       "name": "Azure Data Centre",
-      "price": 200,
-      "rent": [
-        25,
-        50,
-        100,
-        200
-      ],
-      "mortgage": 100,
-      "rent_note": "Rent by number of cloud stations the owner holds: 1, 2, 3 or 4."
+      "price": 2000,
+      "rent_note": "Rent by how many clouds the owner holds: {st1}, {st2}, {st3} or {st4}."
     },
     {
       "index": 16,
-      "type": "street",
-      "name": "Swiggy",
-      "set": "unicorns",
-      "colour": "#F28A1E",
-      "price": 180,
-      "house_cost": 100,
-      "rent": [
-        14,
-        70,
-        200,
-        550,
-        750,
-        950
-      ],
-      "mortgage": 90
+      "type": "street"
     },
     {
       "index": 17,
@@ -350,63 +284,21 @@
     },
     {
       "index": 18,
-      "type": "street",
-      "name": "Zomato",
-      "set": "unicorns",
-      "colour": "#F28A1E",
-      "price": 180,
-      "house_cost": 100,
-      "rent": [
-        14,
-        70,
-        200,
-        550,
-        750,
-        950
-      ],
-      "mortgage": 90
+      "type": "street"
     },
     {
       "index": 19,
-      "type": "street",
-      "name": "Ola",
-      "set": "unicorns",
-      "colour": "#F28A1E",
-      "price": 200,
-      "house_cost": 100,
-      "rent": [
-        16,
-        80,
-        220,
-        600,
-        800,
-        1000
-      ],
-      "mortgage": 100
+      "type": "street"
     },
     {
       "index": 20,
       "type": "rest",
       "name": "Coworking Café",
-      "description": "Free Wi-Fi, free coffee. Nothing happens here."
+      "description": "The café pot: taxes, hotfix fees and card bills paid to the bank collect here. Land here to take the whole pot."
     },
     {
       "index": 21,
-      "type": "street",
-      "name": "Razorpay",
-      "set": "decacorns",
-      "colour": "#E0262B",
-      "price": 220,
-      "house_cost": 150,
-      "rent": [
-        18,
-        90,
-        250,
-        700,
-        875,
-        1050
-      ],
-      "mortgage": 110
+      "type": "street"
     },
     {
       "index": 22,
@@ -416,161 +308,51 @@
     },
     {
       "index": 23,
-      "type": "street",
-      "name": "PhonePe",
-      "set": "decacorns",
-      "colour": "#E0262B",
-      "price": 220,
-      "house_cost": 150,
-      "rent": [
-        18,
-        90,
-        250,
-        700,
-        875,
-        1050
-      ],
-      "mortgage": 110
+      "type": "street"
     },
     {
       "index": 24,
-      "type": "street",
-      "name": "Flipkart",
-      "set": "decacorns",
-      "colour": "#E0262B",
-      "price": 240,
-      "house_cost": 150,
-      "rent": [
-        20,
-        100,
-        300,
-        750,
-        925,
-        1100
-      ],
-      "mortgage": 120
+      "type": "street"
     },
     {
       "index": 25,
       "type": "station",
       "name": "Google Cloud Zone",
-      "price": 200,
-      "rent": [
-        25,
-        50,
-        100,
-        200
-      ],
-      "mortgage": 100,
-      "rent_note": "Rent by number of cloud stations the owner holds: 1, 2, 3 or 4."
+      "price": 2000,
+      "rent_note": "Rent by how many clouds the owner holds: {st1}, {st2}, {st3} or {st4}."
     },
     {
       "index": 26,
-      "type": "street",
-      "name": "Wipro",
-      "set": "it_majors",
-      "colour": "#F5D21F",
-      "price": 260,
-      "house_cost": 150,
-      "rent": [
-        22,
-        110,
-        330,
-        800,
-        975,
-        1150
-      ],
-      "mortgage": 130
+      "type": "street"
     },
     {
       "index": 27,
-      "type": "street",
-      "name": "Infosys",
-      "set": "it_majors",
-      "colour": "#F5D21F",
-      "price": 260,
-      "house_cost": 150,
-      "rent": [
-        22,
-        110,
-        330,
-        800,
-        975,
-        1150
-      ],
-      "mortgage": 130
+      "type": "street"
     },
     {
       "index": 28,
       "type": "utility",
       "name": "Fiber Net",
-      "price": 150,
-      "dice_multiplier": [
-        4,
-        10
-      ],
-      "mortgage": 75,
-      "rent_note": "Rent is the dice roll times 4 if the owner holds one utility, times 10 if both."
+      "price": 1500,
+      "rent_note": "Rent is the dice roll times {u1} if the owner holds one utility, times {u2} if both."
     },
     {
       "index": 29,
-      "type": "street",
-      "name": "TCS",
-      "set": "it_majors",
-      "colour": "#F5D21F",
-      "price": 280,
-      "house_cost": 150,
-      "rent": [
-        24,
-        120,
-        360,
-        850,
-        1025,
-        1200
-      ],
-      "mortgage": 140
+      "type": "street"
     },
     {
       "index": 30,
       "type": "go_to_lockup",
-      "name": "Outage! Go to the Server Room",
-      "description": "Production is down. Straight to the Server Room, no salary on the way."
+      "name": "Outage",
+      "description": "Production is down. Go straight to the Server Room to fix it: no salary on the way."
     },
     {
       "index": 31,
-      "type": "street",
-      "name": "Google",
-      "set": "global_tech",
-      "colour": "#22A55B",
-      "price": 300,
-      "house_cost": 200,
-      "rent": [
-        26,
-        130,
-        390,
-        900,
-        1100,
-        1275
-      ],
-      "mortgage": 150
+      "type": "street"
     },
     {
       "index": 32,
-      "type": "street",
-      "name": "Amazon",
-      "set": "global_tech",
-      "colour": "#22A55B",
-      "price": 300,
-      "house_cost": 200,
-      "rent": [
-        26,
-        130,
-        390,
-        900,
-        1100,
-        1275
-      ],
-      "mortgage": 150
+      "type": "street"
     },
     {
       "index": 33,
@@ -580,35 +362,14 @@
     },
     {
       "index": 34,
-      "type": "street",
-      "name": "Microsoft",
-      "set": "global_tech",
-      "colour": "#22A55B",
-      "price": 320,
-      "house_cost": 200,
-      "rent": [
-        28,
-        150,
-        450,
-        1000,
-        1200,
-        1400
-      ],
-      "mortgage": 160
+      "type": "street"
     },
     {
       "index": 35,
       "type": "station",
       "name": "Cloudflare Edge",
-      "price": 200,
-      "rent": [
-        25,
-        50,
-        100,
-        200
-      ],
-      "mortgage": 100,
-      "rent_note": "Rent by number of cloud stations the owner holds: 1, 2, 3 or 4."
+      "price": 2000,
+      "rent_note": "Rent by how many clouds the owner holds: {st1}, {st2}, {st3} or {st4}."
     },
     {
       "index": 36,
@@ -618,77 +379,45 @@
     },
     {
       "index": 37,
-      "type": "street",
-      "name": "Apple",
-      "set": "trillion_club",
-      "colour": "#1F5FB8",
-      "price": 350,
-      "house_cost": 200,
-      "rent": [
-        35,
-        175,
-        500,
-        1100,
-        1300,
-        1500
-      ],
-      "mortgage": 175
+      "type": "street"
     },
     {
       "index": 38,
       "type": "tax",
       "name": "Cloud Bill Overage",
-      "amount": 100,
-      "description": "Someone left a test cluster running all weekend. Pay 100 to the bank."
+      "amount": 1000,
+      "description": "Someone left a test cluster running all weekend. Pay {amount} to the bank (into the café pot when it is on)."
     },
     {
       "index": 39,
-      "type": "street",
-      "name": "Faurus",
-      "set": "trillion_club",
-      "colour": "#1F5FB8",
-      "price": 400,
-      "house_cost": 200,
-      "rent": [
-        50,
-        200,
-        600,
-        1400,
-        1700,
-        2000
-      ],
-      "mortgage": 200
+      "type": "street"
     }
   ],
   "action_schema": {
-    "move_to": "value = square index; collect salary if passing Start",
+    "move_to": "square = square name (or value = square index); collect salary if passing Start",
     "move_back": "value = squares to move back; no salary",
-    "move_nearest_station": "value = rent multiplier if owned (2); may buy if unowned; collect salary if passing Start",
-    "move_nearest_utility": "value = dice multiplier if owned (10); may buy if unowned; collect salary if passing Start",
+    "move_nearest_station": "double rent if owned; may buy if unowned; collect salary if passing Start",
+    "move_nearest_utility": "roll and pay the two-utility multiplier if owned; may buy if unowned; collect salary if passing Start",
     "collect": "value = amount from the bank",
     "pay": "value = amount to the bank",
+    "pay_percent_of_cash": "value = percent of the cash in hand, paid to the bank (rounded to the nearest 10)",
     "collect_from_each": "value = amount from each other player",
     "pay_each": "value = amount to each other player",
-    "repairs": "per_house and per_hotel amounts paid to the bank; value is null",
-    "go_to_lockup": "go directly to the lock-up square; no salary; value is null",
-    "get_out_card": "keep the card (keep=true); returns to the bottom of its deck once used; value is null"
+    "repairs": "per_house and per_hotel amounts paid to the bank",
+    "go_to_lockup": "go directly to the Server Room; no salary",
+    "get_out_card": "keep the card (keep=true); returns to the bottom of its deck once used"
   },
   "decks": {
     "A": {
       "name": "Pivot",
-      "squares": [
-        2,
-        17,
-        33
-      ],
       "cards": [
         {
           "id": "A01",
           "title": "Viral Demo",
-          "text": "Your two-minute demo blows up overnight. Relaunch: advance to Launch Day and collect 200.",
+          "text": "Your two-minute demo blows up overnight. Relaunch: advance to Launch Day and collect {salary}.",
           "action": {
             "type": "move_to",
-            "value": 0
+            "square": "Launch Day"
           }
         },
         {
@@ -697,61 +426,58 @@
           "text": "A big e-commerce player wants to meet your team. Head to Flipkart; salary still counts if you loop past Launch Day.",
           "action": {
             "type": "move_to",
-            "value": 24
+            "square": "Flipkart"
           }
         },
         {
           "id": "A03",
-          "title": "Pivot to Services",
-          "text": "Your app now books plumbers instead of playlists. Head to Urban Company; salary still counts if you loop past Launch Day.",
+          "title": "Crypto Airdrop",
+          "text": "A wallet you forgot about in 2021 turns out to hold tokens, and they are worth something. Collect {amount}.",
           "action": {
-            "type": "move_to",
-            "value": 11
+            "type": "collect",
+            "value": 4000
           }
         },
         {
           "id": "A04",
           "title": "GPU Hungry",
-          "text": "Your model training needs more juice. Jump ahead to the next utility. Unclaimed? It is yours to buy. Claimed? Roll again and hand the owner ten times what you roll.",
+          "text": "Your model training needs more juice. Jump ahead to the next utility. Unclaimed? It is yours to buy. Claimed? Roll again and hand the owner {mult} times what you roll.",
           "action": {
-            "type": "move_nearest_utility",
-            "value": 10
+            "type": "move_nearest_utility"
           }
         },
         {
           "id": "A05",
-          "title": "Lift and Shift",
-          "text": "Time to move your servers. Jump ahead to the next cloud square. Unclaimed? It is yours to buy. Claimed? The owner charges you double rent.",
+          "title": "Multi-Cloud Strategy",
+          "text": "Your CTO read a blog post. Jump ahead to the next cloud. Unclaimed? It is yours to buy. Claimed? The owner charges you double rent.",
           "action": {
-            "type": "move_nearest_station",
-            "value": 2
+            "type": "move_nearest_station"
           }
         },
         {
           "id": "A06",
-          "title": "Multi-Cloud Strategy",
-          "text": "Your CTO read a blog post. Jump ahead to the next cloud square. Unclaimed? It is yours to buy. Claimed? The owner charges you double rent.",
+          "title": "Data Centre Fire",
+          "text": "The cooling failed and the racks went up in smoke. Pay {amount} for new hardware.",
           "action": {
-            "type": "move_nearest_station",
-            "value": 2
+            "type": "pay",
+            "value": 3000
           }
         },
         {
           "id": "A07",
-          "title": "First Paying Customer",
-          "text": "Your side project's API just earned its first real invoice. Collect 50.",
+          "title": "Advance Tax Due",
+          "text": "Your accountant forgot the advance tax instalment. Pay {percent}% of the cash in your hand.",
           "action": {
-            "type": "collect",
-            "value": 50
+            "type": "pay_percent_of_cash",
+            "value": 10
           }
         },
         {
           "id": "A08",
-          "title": "Root Access",
-          "text": "You know the admin password. Hold on to this: it walks you out of the Server Room once. You can also trade it.",
+          "title": "Hotfix: Root Access",
+          "text": "You know the admin password. Keep this Hotfix card: it walks you out of the Server Room once. You can also trade it.",
           "action": {
-            "type": "get_out_card",
-            "value": null
+            "type": "get_out_card"
           },
           "keep": true
         },
@@ -769,28 +495,26 @@
           "title": "Friday Deploy",
           "text": "You pushed straight to production on a Friday evening. Straight to the Server Room, no salary on the way.",
           "action": {
-            "type": "go_to_lockup",
-            "value": null
+            "type": "go_to_lockup"
           }
         },
         {
           "id": "A11",
-          "title": "Tech Debt Audit",
-          "text": "The auditors found years of quick fixes. Pay 25 for each house and 100 for each hotel you own.",
+          "title": "Fire Safety Audit",
+          "text": "The inspector wants sprinklers everywhere. Pay {house} for each office and {hotel} for each tower you own.",
           "action": {
             "type": "repairs",
-            "value": null,
-            "per_house": 25,
-            "per_hotel": 100
+            "per_house": 400,
+            "per_hotel": 1500
           }
         },
         {
           "id": "A12",
-          "title": "Forgotten Free Trial",
-          "text": "That design tool you tried once just renewed for a year. Pay 15.",
+          "title": "Pivot Pays Off",
+          "text": "You dropped the social app and sold the analytics tool inside it. Collect {amount}.",
           "action": {
-            "type": "pay",
-            "value": 15
+            "type": "collect",
+            "value": 2500
           }
         },
         {
@@ -799,7 +523,7 @@
           "text": "Use them before they vanish. Ride over to AWS Cloud Region; salary still counts if you loop past Launch Day.",
           "action": {
             "type": "move_to",
-            "value": 5
+            "square": "AWS Cloud Region"
           }
         },
         {
@@ -808,80 +532,74 @@
           "text": "Faurus invited you to demo your side project to its engineers. Advance to Faurus.",
           "action": {
             "type": "move_to",
-            "value": 39
+            "square": "Faurus"
           }
         },
         {
           "id": "A15",
           "title": "Founders' Council Chair",
-          "text": "You were voted chair of the founders' council and the team dinner is on you. Pay each player 50.",
+          "text": "You were voted chair of the founders' council and the team dinner is on you. Pay each player {amount}.",
           "action": {
             "type": "pay_each",
-            "value": 50
+            "value": 500
           }
         },
         {
           "id": "A16",
-          "title": "Venture Debt Pays Off",
-          "text": "Your loan converted on friendly terms. Collect 150.",
+          "title": "Old Servers Sold",
+          "text": "A collector paid good money for your first rack of servers. Collect {amount}.",
           "action": {
             "type": "collect",
-            "value": 150
+            "value": 1500
           }
         }
       ]
     },
     "B": {
       "name": "Funding Round",
-      "squares": [
-        7,
-        22,
-        36
-      ],
       "cards": [
         {
           "id": "B01",
           "title": "Term Sheet Signed",
-          "text": "The ink is dry. Advance to Launch Day and collect 200.",
+          "text": "The ink is dry. Advance to Launch Day and collect {salary}.",
           "action": {
             "type": "move_to",
-            "value": 0
+            "square": "Launch Day"
           }
         },
         {
           "id": "B02",
-          "title": "Double Credit",
-          "text": "The payment gateway credited your account twice and says keep it. Collect 200.",
+          "title": "Viral Launch",
+          "text": "Your launch video crossed ten million views overnight. Collect {amount}.",
           "action": {
             "type": "collect",
-            "value": 200
+            "value": 3000
           }
         },
         {
           "id": "B03",
-          "title": "Burnout Break",
-          "text": "You finally saw a doctor about those 3 a.m. stand-ups. Pay 50.",
+          "title": "Series A Closes",
+          "text": "Three funds fought over your round. Collect {amount}.",
           "action": {
-            "type": "pay",
-            "value": 50
+            "type": "collect",
+            "value": 4000
           }
         },
         {
           "id": "B04",
-          "title": "ESOP Buyback",
-          "text": "Your company bought back some of your stock options. Collect 50.",
+          "title": "GST Refund",
+          "text": "The refund you gave up on last year finally lands. Collect {amount}.",
           "action": {
             "type": "collect",
-            "value": 50
+            "value": 1500
           }
         },
         {
           "id": "B05",
-          "title": "Incident Pardon",
-          "text": "The post-mortem says it was not your fault. Hold on to this: it walks you out of the Server Room once. You can also trade it.",
+          "title": "Hotfix: Incident Pardon",
+          "text": "The post-mortem says it was not your fault. Keep this Hotfix card: it walks you out of the Server Room once. You can also trade it.",
           "action": {
-            "type": "get_out_card",
-            "value": null
+            "type": "get_out_card"
           },
           "keep": true
         },
@@ -890,109 +608,148 @@
           "title": "Leaked API Key",
           "text": "You committed a secret key to a public repository. Straight to the Server Room, no salary on the way.",
           "action": {
-            "type": "go_to_lockup",
-            "value": null
+            "type": "go_to_lockup"
           }
         },
         {
           "id": "B07",
-          "title": "Angel Cheque Clears",
-          "text": "An early believer's cheque finally cleared. Collect 100.",
+          "title": "Income Tax Refund",
+          "text": "You over-paid TDS all year. Collect {amount}.",
           "action": {
             "type": "collect",
-            "value": 100
+            "value": 1000
           }
         },
         {
           "id": "B08",
-          "title": "GST Refund",
-          "text": "A small refund from last quarter arrives. Collect 20.",
+          "title": "Seed Grant",
+          "text": "A government innovation grant approved your proposal. Collect {amount}.",
           "action": {
             "type": "collect",
-            "value": 20
+            "value": 2500
           }
         },
         {
           "id": "B09",
-          "title": "Company Anniversary",
-          "text": "Your startup turns one. Each player chips in 10 for the cake.",
+          "title": "Strategic Partnership",
+          "text": "Every other founder signs up for your API. Collect {amount} from each player.",
           "action": {
             "type": "collect_from_each",
-            "value": 10
+            "value": 400
           }
         },
         {
           "id": "B10",
-          "title": "Founder Cover Pays Out",
-          "text": "The insurance you bought on a whim in year one finally pays. Collect 100.",
+          "title": "Hackathon Champions",
+          "text": "Your team won the national hackathon. Collect {amount}.",
           "action": {
             "type": "collect",
-            "value": 100
+            "value": 2000
           }
         },
         {
           "id": "B11",
-          "title": "Surprise Cloud Bill",
-          "text": "Autoscaling scaled a little too well. Pay 100.",
+          "title": "Bank Processing Fee",
+          "text": "The bank found a new fee for your current account. Pay {amount}.",
           "action": {
             "type": "pay",
-            "value": 100
+            "value": 1500
           }
         },
         {
           "id": "B12",
-          "title": "Team Offsite",
-          "text": "The offsite in the hills ran over budget. Pay 50.",
+          "title": "Due Diligence Bill",
+          "text": "The investors' lawyers read every contract you ever signed, and you pay for it. Pay {amount}.",
           "action": {
             "type": "pay",
-            "value": 50
+            "value": 1000
           }
         },
         {
           "id": "B13",
-          "title": "Mentor Fee",
-          "text": "A younger founder paid you for an hour of advice. Collect 25.",
+          "title": "ESOP Buyback",
+          "text": "Your company bought back some of your stock options. Collect {amount}.",
           "action": {
             "type": "collect",
-            "value": 25
+            "value": 1200
           }
         },
         {
           "id": "B14",
-          "title": "Office Fit-Out",
-          "text": "Standing desks and soundproof phone booths for everyone. Pay 40 for each house and 115 for each hotel you own.",
+          "title": "Domain Flip",
+          "text": "You sold a short domain name you bought years ago. Collect {amount}.",
           "action": {
-            "type": "repairs",
-            "value": null,
-            "per_house": 40,
-            "per_hotel": 115
+            "type": "collect",
+            "value": 800
           }
         },
         {
           "id": "B15",
-          "title": "Hackathon Runner-Up",
-          "text": "Second place at the weekend hackathon. Collect 10.",
+          "title": "Partner Meeting",
+          "text": "Google wants to talk about a partnership. Head to Google; salary still counts if you loop past Launch Day.",
           "action": {
-            "type": "collect",
-            "value": 10
+            "type": "move_to",
+            "square": "Google"
           }
         },
         {
           "id": "B16",
-          "title": "Domain Flip",
-          "text": "You sold a short domain name you bought years ago. Collect 100.",
+          "title": "Angel Cheque Clears",
+          "text": "An early believer finally wired the money. Collect {amount}.",
           "action": {
             "type": "collect",
-            "value": 100
+            "value": 2000
           }
         }
       ]
     }
   },
-  "rules_text": "FOLONOMY: TECH EDITION. THE RULES\n\nGOAL\nBuild the biggest tech empire on the board. Buy companies, collect rent, build offices, and be the last founder still solvent.\n\nSETUP\n2 to 8 players, one phone each. Each player picks a token and takes 1500 from the bank (the starting_cash house rule can change this). The bank holds all other money, the 32 houses and the 12 hotels, and every unsold property. Shuffle the Pivot deck and the Funding Round deck and place them face down. Play goes in the order players joined the room.\n\nYOUR TURN\nRoll two dice and move your token clockwise that many squares. Then do what the square you land on asks: buy it, pay rent, pay a tax, draw a card, or just rest. Each time you pass or land on Launch Day you collect 200 salary from the bank. You never collect salary when a square or card sends you to the Server Room.\n\nDOUBLES\nIf you roll a double, finish your move, then roll again. If you roll a third double in the same turn, do not move: go straight to the Server Room and your turn ends.\n\nBUYING\nWhen you land on a company, cloud station or utility that nobody owns, you may buy it for the printed price. If you decline, it goes to auction.\n\nAUCTIONS\nIn an auction every player may bid, including the one who declined. Bids start at any amount; each bid must beat the last. If nobody raises for a few seconds, the top bid wins. The highest bidder pays the bank and takes the property. If nobody bids, it stays with the bank. (Switch off with the auctions house rule; then a declined property simply stays unsold.)\n\nRENT\nWhen you land on a property someone else owns, you pay them the rent shown. A company's rent depends on its houses or hotel. Cloud stations charge 25, 50, 100 or 200 depending on how many stations the owner holds. Utilities charge the dice roll times 4 if the owner holds one utility, or times 10 if they hold both. No rent is due on a mortgaged property. At a table, the owner must ask for rent before the next player rolls; the app collects it automatically.\n\nFULL SETS\nOwning every company in a colour set doubles the base rent on that set's companies that have no buildings. A mortgaged company in the set still earns nothing, but the others keep the double rent.\n\nBUILDING\nOnce you own a full set and none of it is mortgaged, you may buy houses for those companies at the set's house cost, on your turn or between other players' turns. Build evenly: a company may not get another house while any other company in the set has fewer. After four houses on every company in the set, you may swap a company's four houses for a hotel by paying the house cost once more; the four houses go back to the bank. Selling buildings back to the bank returns half their cost, and selling must also be even.\n\nBUILDING SUPPLY\nThere are only 32 houses and 12 hotels. If the bank runs out, nobody can build until buildings are returned.\n\nMORTGAGES\nYou may mortgage a property with no buildings to the bank for its mortgage value, which is half its price. Sell every building in that colour set first. To lift a mortgage, pay the mortgage value plus 10%, rounded up. A player who receives a mortgaged property in a trade or bankruptcy pays the bank 10% of its mortgage value straight away, and may lift the mortgage then or later.\n\nTHE SERVER ROOM (LOCK-UP)\nYou are sent to the Server Room by landing on \"Outage! Go to the Server Room\", by a card, or by rolling three doubles in one turn. If you reach the Server Room by an ordinary roll, you are just visiting and nothing happens. While locked up you may still collect rent, build, trade and mortgage. To get out, on your turn either pay a 50 fine before rolling, use a get-out card, or roll a double (you move by that roll but do not roll again). If you fail to roll a double on your third try, you must pay the 50 fine and then move by that roll.\n\nCARDS\nLanding on a Pivot or Funding Round square means taking the top card of that deck, doing what it says, and putting it at the bottom. A card that moves you forward past Launch Day pays your 200 salary. A \"nearest cloud station\" card charges twice the usual rent if the station is owned; a \"nearest utility\" card makes you roll and pay 10 times the roll if it is owned. Server Room passes are held until used or traded, then slipped under their deck.\n\nTAXES AND THE CAFÉ\nTax squares are paid to the bank. The Coworking Café is a free rest stop: nothing happens there unless the rest_square_jackpot house rule is on, in which case all taxes and card fines go into the middle and the next player to land on the Café takes the pot.\n\nTRADING\nAt any time between moves, players may trade properties, cash and get-out cards on any terms they agree. A company can only be traded once every building in its colour set has been sold back to the bank.\n\nDEBTS AND BANKRUPTCY\nIf you owe more than the cash you hold, raise money by selling buildings and mortgaging property. If you still cannot pay, you are bankrupt and out of the game. If you owe another player, they take all your cash, property and get-out cards (with the 10% rule for mortgaged property). If you owe the bank, your buildings return to the bank, your properties are auctioned without mortgages, and your get-out cards go back under their decks.\n\nWINNING\nThe last player left in the game wins. For a shorter game, the host can end it early: the founder with the highest net worth (cash, plus property and buildings at what the bank would pay for them) wins.",
+  "rules_panel": [
+    {
+      "id": "launch",
+      "title": "Launch Day",
+      "text": "Everyone starts here. Each time you pass or land on Launch Day you collect {salary} salary."
+    },
+    {
+      "id": "cafe",
+      "title": "Coworking Café",
+      "text": "The café pot is on by default: taxes, hotfix fees and card bills paid to the bank go into the pot. The next player to land on the café takes the whole pot. The host can switch the pot off in the lobby."
+    },
+    {
+      "id": "server_room",
+      "title": "Server Room",
+      "text": "On call: an Outage, a card or three doubles in one turn sends you here, and your companies keep earning rent while you fix things. Leave by paying the {fine} hotfix fee before you roll, rolling a double, or playing a Hotfix card; after three missed tries you pay the fee and move. Reaching it by a normal roll is just a visit."
+    },
+    {
+      "id": "outage",
+      "title": "Outage",
+      "text": "Production is down. Go straight to the Server Room: no salary on the way, and your turn ends."
+    },
+    {
+      "id": "pivot",
+      "title": "Pivot",
+      "text": "Take the top Pivot card and do what it says. Pivots swing both ways: a {pivotTop} windfall, a {pivotFire} fire, a tax on your cash, a move, or a Hotfix card to keep."
+    },
+    {
+      "id": "funding",
+      "title": "Funding Round",
+      "text": "Take the top Funding Round card. Mostly good news: refunds, grants and cheques up to {fundTop}, with the odd bank fee or leaked key."
+    },
+    {
+      "id": "tax",
+      "title": "Tax",
+      "text": "GST Filing costs {tax4} and Cloud Bill Overage costs {tax38}. Both go to the bank, or into the café pot when it is on."
+    },
+    {
+      "id": "colours",
+      "title": "Colours",
+      "text": "Own {threshold} companies of one colour: their base rent doubles and you can build offices and then a tower on them, evenly."
+    }
+  ],
+  "rules_text": "FOLONOMY: TECH EDITION. THE RULES\n\nGOAL\nBuild the biggest tech empire on the board. Buy companies, collect rent, build offices, and be the last founder still solvent.\n\nSETUP\n2 to 8 players, one phone each. Each player takes {start} from the bank (the host can pick another starting amount in the lobby; the recommended one is about 22% of the whole board's price). The bank holds all other money, the {houses} offices and the {hotels} towers, and every unsold property. The Pivot and Funding Round decks are shuffled face down.\n\nTURN ORDER\nAt the start every player rolls both dice. The highest roll goes first, then the next highest, and so on; players who tie roll again among themselves.\n\nYOUR TURN\nRoll two dice and move clockwise that many squares. Then do what the square asks: buy it, pay rent, pay a tax, draw a card, or rest. Each time you pass or land on Launch Day you collect {salary} salary. You never collect salary on the way to the Server Room.\n\nDOUBLES\nIf you roll a double, finish your move, then roll again. A third double in the same turn sends you straight to the Server Room and your turn ends.\n\nBUYING AND AUCTIONS\nWhen you land on a company, cloud or utility that nobody owns, you may buy it for its price. If you decline, it goes to auction: every player may bid, including you, and the top bid wins when nobody raises for a few seconds. If nobody bids, it stays with the bank. (The host can switch auctions off.)\n\nTHE BOARD\nCompanies come in four colours: red, blue, green and yellow. Prices and places are mixed on purpose: a dear company can sit next to a cheap one.\n\nRENT\nA company's base rent is 8% to 14% of its price, shown on its card. Clouds charge {st1}, {st2}, {st3} or {st4} by how many clouds the owner holds. Utilities charge the dice roll times {u1} if the owner holds one utility, or times {u2} if they hold both. No rent is due on a mortgaged property.\n\nCOLOURS (THE {threshold} RULE)\nYou do not need every company of a colour. Own {threshold} or more companies of one colour and the base rent on your companies of that colour doubles, and you may build on them. Two players can both reach {threshold} in a big colour.\n\nBUILDING\nWith {threshold} or more companies of a colour and none of them mortgaged, you may buy offices for them at the office cost on the card (about half the price), on your turn or between turns. Build evenly across your own companies of that colour. After four offices, the fifth upgrade is a tower; the four offices go back to the bank. Rent climbs with each level: 5, 15, 35 and 45 times the base rent for 1 to 4 offices, 55 times for a tower. Selling back returns half the cost, and must also be even. There are only {houses} offices and {hotels} towers.\n\nMORTGAGES\nYou may mortgage a property with no buildings for half its price. Sell the buildings on your companies of that colour first. To lift a mortgage, pay the mortgage value plus 10%, rounded up. A player who receives a mortgaged property pays that 10% straight away.\n\nTHE SERVER ROOM AND OUTAGE\nLanding on Outage, a card, or three doubles in one turn puts you on call in the Server Room. While on call your companies keep earning rent, and you can still build, trade and mortgage. To leave, on your turn pay the {fine} hotfix fee before rolling, play a Hotfix card, or roll a double (you move by that roll but do not roll again). After a third missed try you pay the fee and move by that roll. Reaching the Server Room by a normal roll is just a visit.\n\nCARDS\nLanding on Pivot or Funding Round means taking the top card of that deck and doing what it says; it then goes to the bottom. Pivot swings both ways; Funding Round is mostly good news. A card that moves you forward past Launch Day pays your salary. \"Next cloud\" cards charge double rent if the cloud is owned; \"next utility\" cards make you roll and pay {u2} times the roll if it is owned. Hotfix cards are kept until used or traded.\n\nTAXES AND THE CAFÉ POT\nTax squares are paid to the bank. With the café pot on (the default), taxes, hotfix fees and card bills paid to the bank go into the pot instead, and the next player to land on the Coworking Café takes it all.\n\nTRADING\nAt any time between moves, players may trade properties, cash and Hotfix cards on any terms they agree. A company can only be traded once its owner has sold every building on their companies of that colour.\n\nDEBTS AND BANKRUPTCY\nIf you owe more than your cash, raise money by selling buildings and mortgaging. If you still cannot pay, you are bankrupt and out. If you owe another player, they take everything you have (with the 10% rule for mortgaged property). If you owe the bank, your buildings return to the bank and your properties are auctioned.\n\nWINNING\nThe last player left wins. For a shorter game, the host can end it early (or everyone can vote to end): the founder with the highest net worth wins.",
   "house_rules": {
-    "rest_square_jackpot": false,
+    "rest_square_jackpot": true,
     "auctions": true,
-    "starting_cash": 1500
+    "starting_cash": "recommended"
   }
 }
