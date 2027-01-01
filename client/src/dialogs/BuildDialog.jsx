@@ -72,8 +72,8 @@ export default function BuildDialog({ game, theme, you, onAct, error, onClose })
       {full.length === 0 && (
         <div className="fo-dlg-empty">
           <Icon name="build" size={28} />
-          <p><b>No full colour set yet.</b></p>
-          <p>Own every company in a colour set to build on it. Trading is the fastest way to finish a set.</p>
+          <p><b>{theme.setThreshold ? 'No colour set to build on yet.' : 'No full colour set yet.'}</b></p>
+          <p>{theme.setThreshold ? `Own ${theme.setThreshold} companies of one colour to build on them. Trading is the fastest way to get there.` : 'Own every company in a colour set to build on it. Trading is the fastest way to finish a set.'}</p>
         </div>
       )}
 

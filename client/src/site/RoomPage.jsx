@@ -6,6 +6,14 @@ import { useAccount } from '../api.js';
 import { THEME } from '../theme.js';
 import GameScreen from '../game/GameScreen.jsx';
 import { WaitingRoom, Reconnecting } from '../lobby/index.js';
+import { CASH_OPTIONS } from '../lobby/protocol.js';
+
+// Starting cash choices from the theme (v0.4: derived from the board's value, one marked recommended); else the old list.
+const cashMetaOf = (t) => (Array.isArray(t.startingCashOptions) ? t.startingCashOptions.filter((o) => Number.isFinite(Number(o?.value)) && Number(o.value) > 0) : []);
+const cashOptionsOf = (t) => {
+  const list = cashMetaOf(t).map((o) => Number(o.value));
+  return list.length ? [...new Set(list)].sort((a, b) => a - b) : CASH_OPTIONS;
+};
 import { Page, UserAvatar } from './bits.jsx';
 import GoogleButton from '../GoogleButton.jsx';
 
@@ -32,6 +40,7 @@ export default function RoomPage() {
     return (
       <div className="site site-room">
         <WaitingRoom room={room} you={net.you} send={send} onLeave={forgetRoom} colors={THEME.playerColors} currency={THEME.currency}
+          cashOptions={cashOptionsOf(THEME)} cashMeta={cashMetaOf(THEME)}
           restName={THEME.squares[20]?.name} connected={connected} shareUrl={`${location.origin}/r/${code}`}
           error={net.lastError && Date.now() - net.lastError.at < 8000 ? net.lastError.message : null} onDismissError={clearProblem} />
       </div>

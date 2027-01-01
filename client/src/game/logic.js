@@ -154,8 +154,8 @@ export function actionModel(g, room, you) {
   const shortage = g.bank.houses < 1 ? words('The bank has no houses left.') : words('The bank has no hotels left.');
   const build = {
     key: 'build', icon: 'build', label: 'Build',
-    hint: canBuild ? `Add ${W.offices} to a full set` : stockOut ? (g.bank.houses < 1 ? `Bank is out of ${W.offices}` : `Bank is out of ${W.hqs}`) : hasBuildings ? `Sell ${W.offices} for cash` : 'Needs a full colour set',
-    disabled: (!canBuild && !hasBuildings) || auction, reason: auction ? 'Wait for the auction' : stockOut ? shortage : 'Own a full colour set first', open: 'build',
+    hint: canBuild ? `Add ${W.offices} to a colour set` : stockOut ? (g.bank.houses < 1 ? `Bank is out of ${W.offices}` : `Bank is out of ${W.hqs}`) : hasBuildings ? `Sell ${W.offices} for cash` : (THEME.setThreshold ? `Needs ${THEME.setThreshold} of one colour` : 'Needs a full colour set'),
+    disabled: (!canBuild && !hasBuildings) || auction, reason: auction ? 'Wait for the auction' : stockOut ? shortage : (THEME.setThreshold ? `Own ${THEME.setThreshold} companies of one colour first` : 'Own a full colour set first'), open: 'build',
   };
   const manage = { key: 'mortgage', icon: 'mortgage', label: 'Mortgage', hint: 'Borrow half the price', disabled: !owns || auction, reason: auction ? 'Wait for the auction' : 'You own nothing yet', open: 'mortgage' };
   const trade = { key: 'trade', icon: 'trade', label: 'Trade', hint: 'Swap with a player', disabled: !others.length || auction, reason: auction ? 'Wait for the auction' : 'Nobody to trade with', open: 'trade' };

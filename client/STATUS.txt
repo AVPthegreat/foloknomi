@@ -39,3 +39,12 @@ CLIENT READY v6 20:51 UTC: serve client/dist (needs server v0.3.2: resign act, p
 
 v6.1 21:06 UTC: the client no longer re-implements any rule. Rent, mortgage value/interest/lift cost, build/sell/mortgage checks and net worth come from the server's own /shared/engine.js (loaded at start; html[data-rules]="server"), with an integer-maths fallback (200 -> 220, not 221). Sell amounts and whole-set build/sell plans are dry runs through the engine (an HQ sold while the bank is short of offices pays for several levels). Checks: scripts/rules.selftest.mjs 191364 checks vs next shared/engine.js and 191327 vs main (incl. Faurus 200 -> 220 through the engine); browser check-rules-live.mjs: rules=server, Faurus sheet "Lift the mortgage ₹220"; play3 and shots-v6 pass, axe clean, errors none.
 CLIENT READY v6.1 21:06 UTC: serve client/dist
+
+v0.4 UI (1 Jan 2027, branch jan1-ui): group colours only from the theme (4 neon groups; dark text on yellow/green/red via readableOn);
+company squares show the logo only (name in aria-label + tooltip), price kept; drawn SVG marks added for the 14 brands simple-icons lacks
+(rapido meesho groww zepto urbancompany cred nykaa ola flipkart amazon microsoft aws azure oracle); squares may name a `logo` key.
+Players: coloured chips replaced by logo tiles in the group colour. Events + chat as round pills (your chat lines on the right).
+Square rules panel from theme.rulesPanel (fallback: the board guide): desk left column, phone folded under Actions.
+Lobby starting cash from theme.startingCashOptions with labels + "Recommended"; opening "Turn order by roll" shown as numbered pills
+(log + board centre during the first round; tie re-rolls "10 -> 11"). Check: scripts/shots-v04.mjs (axe clean, no console errors).
+CLIENT READY v0.4 UI: serve client/dist (needs the engine lane's v0.4 theme for the new colours and panels; falls back cleanly without it)

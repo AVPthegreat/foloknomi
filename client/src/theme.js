@@ -29,12 +29,13 @@ function kitType(sq) {
 
 // Company marks (logos/brands.js): every company or cloud square gets a brand key; null means a monogram fallback.
 const isCompany = (sq) => sq && (sq.type === 'property' || sq.type === 'station');
-export const brandOf = (sq) => (isCompany(sq) ? brandKey(sq.name) || `name:${sq.name}` : null);
+// A square may name its mark with `logo` (theme v0.4) when the key differs from its name.
+export const brandOf = (sq) => (isCompany(sq) ? (sq.logo && brandKey(sq.logo)) || brandKey(sq.name) || `name:${sq.name}` : null);
 
 const mapSquares = () => THEME.squares.map((sq) => ({
   name: sq.name,
   brand: brandOf(sq),
-  home: brandKey(sq.name) === 'faurus' || undefined,
+  home: (sq.logo ? brandKey(sq.logo) : brandKey(sq.name)) === 'faurus' || undefined,
   type: kitType(sq),
   color: sq.type === 'property' ? THEME.groups[sq.group].color : undefined,
   groupName: sq.group ? THEME.groups[sq.group].name : undefined,

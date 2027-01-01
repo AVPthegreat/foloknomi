@@ -4,7 +4,7 @@ import Dice from '../ui/Dice.jsx';
 import { Icon, iconForType } from '../ui/icons.jsx';
 import BrandLogo from '../logos/BrandLogo.jsx';
 import { THEME, SQUARES, money } from '../theme.js';
-import { useNow } from '../bits.jsx';
+import { useNow, isOrderLine, TurnOrder } from '../bits.jsx';
 import { squareSummary, playerById } from './logic.js';
 import { W } from '../words.js';
 
@@ -25,8 +25,19 @@ export default function Centre({ g, room, you, roll, dieSize, shownPos, skew, he
   const now = useNow(!!room.auctionDeadline && g.phase === 'auction', 250);
   const left = room.auctionDeadline ? Math.max(0, Math.ceil((room.auctionDeadline - skew - now) / 1000)) : null;
 
+  // First round: before each player's roll, the order decided by the opening roll ("Turn order by roll: ...").
+  const orderLine = !over && !head && g.phase === 'roll' && (g.turnNo || 0) < g.players.filter((p) => !p.bankrupt).length ? g.log.find(isOrderLine) : null;
+
   let body = null;
   if (head && head.kind === 'buy' && head.square >= 0) body = <BuyMoment head={head} you={you} g={g} />;
+  else if (orderLine) {
+    body = (
+      <div className="landed order-banner" key={`order-${orderLine.seq}`}>
+        <p className="landed-eyebrow">Turn order by roll</p>
+        <TurnOrder text={orderLine.text} players={g.players} current={cur.name} />
+      </div>
+    );
+  }
   else if (head) {
     body = (
       <div className="landed headline" data-kind={head.kind} data-band="true" style={{ '--band': head.color || 'var(--fo-line-strong)' }} key={head.id}>

@@ -1,24 +1,25 @@
 // Landing: name, Create room, Join with code, Watch. Sends protocol messages through `send`; owns no socket.
 import { useId, useRef, useState } from 'react';
 import { Icon } from './icons.jsx';
-import { Logo, Spinner, PLAYER_COLORS, makeMoney } from './parts.jsx';
+import { Logo, Spinner, PLAYER_COLORS, makeMoney, inkOn } from './parts.jsx';
 import { msg, cleanCode, lobbyErrorKind, CODE_LENGTH, MAX_PLAYERS } from './protocol.js';
 
 const NAME_MAX = 18; // server cleanName() keeps 18 characters
 
-const SET_STRIP = ['#b88a5a', '#7cc6d6', '#d46fa3', '#ee9a3a', '#df4b45', '#e7c93c', '#3e9b5f', '#3a55b4'];
+// the board's four colour groups (theme v0.4): red, blue, green, yellow
+const SET_STRIP = ['#FF5A36', '#3D5AFE', '#00D98B', '#FFE600'];
 // Decorative deed cards (laptop only). Made-up companies, not board squares.
 const DEEDS = [
-  { set: 'Seed', name: 'Ramen Labs', price: 60, rent: 4, color: '#b88a5a' },
-  { set: 'Series B', name: 'Orbit Pay', price: 220, rent: 18, color: '#ee9a3a' },
-  { set: 'Trillion Club', name: 'Quanta Cloud', price: 400, rent: 50, color: '#3a55b4' },
+  { set: 'Red', name: 'Ramen Labs', price: 60, rent: 4, color: '#FF5A36' },
+  { set: 'Yellow', name: 'Orbit Pay', price: 220, rent: 18, color: '#FFE600' },
+  { set: 'Blue', name: 'Quanta Cloud', price: 400, rent: 50, color: '#3D5AFE' },
 ];
 
 function DeedFan({ money }) {
   return (
     <div className="fo-lb-deck" aria-hidden="true">
       {DEEDS.map((d, i) => (
-        <div key={d.name} className="fo-lb-deed" style={{ '--c': d.color, '--i': i }}>
+        <div key={d.name} className="fo-lb-deed" style={{ '--c': d.color, '--i': i, '--ink': inkOn(d.color) }}>
           <div className="fo-lb-deed-band"><span>{d.set}</span></div>
           <p className="fo-lb-deed-name">{d.name}</p>
           <dl className="fo-lb-deed-rows">

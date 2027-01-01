@@ -1,7 +1,7 @@
 // Presentational pieces of the game screen. They render what game/logic.js computes and call send()/act().
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Icon } from '../ui/icons.jsx';
+import { Icon, iconForType } from '../ui/icons.jsx';
 import { Cash } from '../ui/PlayerPanel.jsx';
 import { act, send, leaveRoom, toast } from '../net.js';
 import { THEME, money, JAIL_NAME } from '../theme.js';
@@ -9,6 +9,7 @@ import { Avatar, Modal, useNow } from '../bits.jsx';
 import { FaurusMark } from '../logos/BrandLogo.jsx';
 import { SHORTCUTS, actionModel, auctionView, offersView, myMoney, squareActions } from './logic.js';
 import { W } from '../words.js';
+import { boardGuide } from './squareInfo.js';
 import { resign, pauseGame, unpauseGame, requestPause, dismissPause, proposeEnd, pausedOf, pauseRequestOf, endVoteOf } from './protocol.js';
 
 // ---------- tabs (WAI-ARIA pattern, arrow keys) ----------
@@ -355,7 +356,7 @@ export function MenuDialog({ open, onClose, room, you, onGuide }) {
           <p><b>Quick rules</b></p>
           <ul className="rules-list">
             <li>Roll, move, and buy what you land on. Others pay you rent there.</li>
-            <li>Own a full colour set to double its rent and build {W.offices} (evenly), then an {W.hq}.</li>
+            <li>{THEME.setThreshold ? `Own ${THEME.setThreshold} companies of one colour to double their base rent and build ${W.offices} (evenly), then an ${W.hq}.` : `Own a full colour set to double its rent and build ${W.offices} (evenly), then an ${W.hq}.`}</li>
             <li>Passing {THEME.squares[0].name} pays {money(THEME.salary)}. Doubles roll again; three doubles send you to {JAIL_NAME}.</li>
             <li>Short of cash? Sell {W.offices} or mortgage. If you still cannot pay, you are out.</li>
           </ul>
@@ -381,5 +382,35 @@ export function MenuDialog({ open, onClose, room, you, onGuide }) {
         <button type="button" className="btn btn-quiet" onClick={() => { if (confirm('Leave this screen? Your seat stays in the game and is saved on this device: pick it up again from Your saved games on the home page.')) leaveRoom(); }}>Leave the game</button>
       </div>
     </Modal>
+  );
+}
+
+// ---------- the rules of the special squares (theme.rulesPanel), like a rules card beside the board ----------
+const RULE_ICON = { launch: 'go', start: 'go', cafe: 'parking', rest: 'parking', server_room: 'jail', jail: 'jail', outage: 'gotojail', gotojail: 'gotojail',
+  pivot: 'chance', funding: 'chest', tax: 'tax', colours: 'buy', colors: 'buy', cloud: 'station', station: 'station', infra: 'utility', utility: 'utility' };
+export function rulesRows(g) {
+  const list = Array.isArray(THEME.rulesPanel) ? THEME.rulesPanel.filter((r) => r && r.title && r.text) : [];
+  if (list.length) return list.map((r) => ({ id: String(r.id || r.title), title: r.title, text: r.text, icon: RULE_ICON[r.id] || iconForType(r.id) || 'info' }));
+  return boardGuide(g).filter((r) => r.title).map((r) => ({ id: r.title, title: r.title, text: r.text, icon: r.icon }));
+}
+export function RulesPanel({ g, defaultOpen = false, className = '' }) {
+  const rows = rulesRows(g);
+  if (!rows.length) return null;
+  return (
+    <details className={`rules-panel ${className}`.trim()} open={defaultOpen || undefined}>
+      <summary className="rules-panel-head">
+        <Icon name="info" size={16} />
+        <span>Square rules</span>
+        <span className="rules-panel-chev" aria-hidden="true" />
+      </summary>
+      <ul className="rules-panel-list">
+        {rows.map((r) => (
+          <li key={r.id}>
+            <span className="rules-panel-icon" aria-hidden="true"><Icon name={r.icon} size={16} /></span>
+            <span className="rules-panel-text"><b>{r.title}</b> {r.text}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

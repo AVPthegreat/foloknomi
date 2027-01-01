@@ -24,15 +24,18 @@ async function copyText(text) {
   } catch { return false; }
 }
 
-function Segmented({ legend, icon, name, options, value, onChange, disabled, render, spoken }) {
+function Segmented({ legend, icon, name, options, value, onChange, disabled, render, spoken, note }) {
   return (
     <fieldset className="fo-lb-set" disabled={disabled}>
       <legend className="fo-lb-set-legend"><Icon name={icon} size={17} /> {legend}</legend>
       <div className="fo-lb-seg" style={{ '--n': options.length }}>
         {options.map((o) => (
-          <label key={o} className="fo-lb-seg-opt">
+          <label key={o} className="fo-lb-seg-opt" data-note={note && note(o) ? 'true' : undefined}>
             <input type="radio" name={name} value={o} checked={value === o} onChange={() => onChange(o)} />
-            <span aria-hidden={spoken ? 'true' : undefined}>{render(o)}</span>
+            <span aria-hidden={spoken ? 'true' : undefined}>
+              {render(o)}
+              {note && note(o) ? <small className="fo-lb-seg-note">{note(o)}</small> : null}
+            </span>
             {spoken ? <span className="fo-lb-sr">{spoken(o)}</span> : null}
           </label>
         ))}
@@ -112,14 +115,24 @@ function PlayerRow({ m, color, isHost, isYou, canManage, onRemove }) {
  * @param {boolean} [p.canAddComputers=true] false hides 'Add computer' (a v0.1 server has no addBot)
  * @param {string|{message:string}} [p.error] the last server error while in this room (e.g. "The room is full (8 players).")
  * @param {()=>void} [p.onDismissError]
+ * @param {number[]} [p.cashOptions]        starting cash choices (theme.startingCashOptions values)
+ * @param {{value:number,label?:string,recommended?:boolean}[]} [p.cashMeta] the theme's options: label and the recommended mark
  */
 export default function WaitingRoom({
   room, you, send, onLeave, colors = PLAYER_COLORS, currency = '₹', locale = 'en-IN', restName = 'Chai Break',
   shareUrl, maxPlayers = MAX_PLAYERS, connected = true, canAddComputers = true, error = null, onDismissError,
-  cashOptions = CASH_OPTIONS, timerOptions = TIMER_OPTIONS,
+  cashOptions = CASH_OPTIONS, timerOptions = TIMER_OPTIONS, cashMeta = null,
 }) {
   const uid = useId();
   const money = makeMoney(currency, locale);
+  // the theme's label under the amount ("Quick game"), or "Recommended" on the recommended start
+  const cashNote = (v) => {
+    const o = (cashMeta || []).find((x) => Number(x.value) === v);
+    if (!o) return null;
+    if (o.recommended) return 'Recommended';
+    const label = String(o.label || '').trim();
+    return label && label !== money(v) && !/^[^A-Za-z]*$/.test(label) ? label : null;
+  };
   const code = String(room.code || '');
   const members = room.members || [];
   const players = seatedPlayers(members);
@@ -283,7 +296,7 @@ export default function WaitingRoom({
                 legend="Starting cash" icon="coins" name={`${uid}-cash`}
                 options={withValue(cashOptions, s.startingCash)} value={s.startingCash}
                 onChange={(v) => setSetting('startingCash', v)} disabled={!isHost || !connected}
-                render={(v) => money(v)}
+                render={(v) => money(v)} note={cashNote} spoken={cashMeta ? (v) => `${money(v)}${cashNote(v) ? `, ${cashNote(v)}` : ''}` : undefined}
               />
               <Segmented
                 legend="Turn timer" icon="clock" name={`${uid}-timer`}

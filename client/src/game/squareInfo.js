@@ -110,13 +110,13 @@ export function boardGuide(g) {
   const sqName = (type) => THEME.squares.find((s) => s.type === type)?.name;
   return [
     { icon: 'go', title: sqName('start'), text: `Start. Collect ${money(THEME.salary)} each time you pass or land here.` },
-    { icon: 'buy', title: 'Companies', text: `Buy them, collect rent. A full colour set doubles the rent and lets you build ${W.offices}, then an ${W.hq}.` },
+    { icon: 'buy', title: 'Companies', text: THEME.setThreshold ? `Buy them, collect rent. Own ${THEME.setThreshold} of one colour to double their base rent and build ${W.offices}, then an ${W.hq}.` : `Buy them, collect rent. A full colour set doubles the rent and lets you build ${W.offices}, then an ${W.hq}.` },
     { icon: 'station', title: 'Clouds', text: 'Four of them. Rent 25, 50, 100 or 200 by how many the owner holds.' },
     { icon: 'utility', title: 'Infra', text: 'Two of them. Rent is the dice times 4, or times 10 with both.' },
     { icon: 'chance', title: `${THEME.decks.pivot.name} and ${THEME.decks.funding.name}`, text: 'Draw a card and do what it says: moves, payouts, bills, get-out cards.' },
     { icon: 'tax', title: 'Bills', text: `${THEME.squares.filter((s) => s.type === 'tax').map((s) => `${s.name} ${money(s.amount)}`).join(', ')}: paid to the bank.` },
     { icon: 'jail', title: sqName('jail'), text: `Just visiting, or locked in. Out by paying ${money(THEME.jailFine)}, a get-out card, or a double.` },
     { icon: 'parking', title: sqName('rest'), text: g?.settings?.jackpot ? 'Rest stop with a jackpot: taxes and fines pile up for whoever lands here.' : 'A free rest stop. Nothing happens.' },
-    { icon: 'gotojail', title: 'Outage', text: `Go straight to the ${JAIL_NAME}. No salary.` },
+    { icon: 'gotojail', title: sqName('gotojail') || 'Outage', text: `Go straight to the ${JAIL_NAME}. No salary.` },
   ];
 }

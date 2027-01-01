@@ -13,7 +13,7 @@ import { ChatBox, EventLog } from '../bits.jsx';
 import { TradeDialog, BuildDialog, MortgageDialog, DebtDialog, AuctionDialog, WinnerScreen } from '../dialogs/index.js';
 import useGameFx, { buzz } from './useGameFx.js';
 import Centre from './Centre.jsx';
-import { Tabs, TurnHeader, ActionPanel, Offers, MoneyLog, SquareActions, MenuDialog, VoteLine, PauseRequestLine } from './Panels.jsx';
+import { Tabs, TurnHeader, ActionPanel, Offers, MoneyLog, SquareActions, MenuDialog, VoteLine, PauseRequestLine, RulesPanel } from './Panels.jsx';
 import { SquareSheet, BoardGuide, EndVoteSheet, PausedBanner } from './Sheets.jsx';
 import { pausedOf, pauseRequestOf, whoIsBack, endVoteOf } from './protocol.js';
 import { toast } from '../net.js';
@@ -118,6 +118,7 @@ export default function GameScreen({ room, you, skew }) {
       <Offers g={g} you={you} onOpen={onOpen} />
       <ActionPanel g={g} room={room} you={you} skew={skew} onOpen={onOpen} paused={!!paused} />
       <GuideLink onOpen={() => setDialog('guide')} />
+      {desk ? null : <RulesPanel g={g} className="rules-panel-phone" />}
     </>
   );
   const playerList = (
@@ -129,7 +130,7 @@ export default function GameScreen({ room, you, skew }) {
     <>
       <Tabs label="All events and chat" value={logTab} onChange={setLogTab} items={items} idPrefix={prefix} sub={prefix === 's'} />
       <div className={prefix === 'd' ? 'desk-scroll' : undefined} role="tabpanel" tabIndex={0} id={`${prefix}-pane-${logTab}`} aria-labelledby={`${prefix}-tab-${logTab}`}>
-        {logTab === 'log' ? <EventLog game={g} /> : <ChatBox room={room} compact />}
+        {logTab === 'log' ? <EventLog game={g} /> : <ChatBox room={room} you={you} compact />}
       </div>
     </>
   );
@@ -148,9 +149,10 @@ export default function GameScreen({ room, you, skew }) {
   if (desk) {
     body = (
       <>
-        <aside className="desk-col desk-left" aria-label="Players and all events">
+        <aside className="desk-col desk-left" aria-label="Players, all events and the square rules">
           <section className="desk-card desk-players">{playerList}</section>
           <section className="desk-card desk-events" aria-label="All events">{events('d', [['log', 'All events', badge], ['chat', 'Chat', null]])}</section>
+          <section className="desk-card desk-rules" aria-label="Square rules"><RulesPanel g={g} defaultOpen /></section>
         </aside>
         {board}
         <aside className="desk-col desk-right" aria-label="You, your actions and your money">

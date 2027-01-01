@@ -1,16 +1,18 @@
-// Players, cash (animated count up/down with a +/- tag), owned property chips grouped by colour, whose turn.
+// Players, cash (animated count up/down with a +/- tag), one small tile per owned company (the group colour with
+// the company's logo inside, grouped by colour), whose turn.
 //
 // Props
 //   players          [{ id, name, color, cash, properties: number[], inJail?, bankrupt?, offline?, isYou? }]
-//   squares          the board squares (names, colours, types for the chips)
+//   squares          the board squares (names, colours, brands, types for the tiles)
 //   currentPlayerId  whose turn it is
-//   mortgaged        Set<number> | number[] (chips show hatched)
-//   buildings        { [index]: 0..5 } (chips show a pip count)
-//   onPropertyClick(index)  chip tap (e.g. open the Board square detail)
+//   mortgaged        Set<number> | number[] (tiles show hatched)
+//   buildings        { [index]: 0..5 } (tiles show a pip count)
+//   onPropertyClick(index)  tile tap (e.g. open the Board square detail)
 //   formatMoney(n)   default "$1,500"
 //   title            heading text (default "Players")
 import { useEffect, useRef, useState } from 'react';
 import { Icon, iconForType } from './icons.jsx';
+import BrandLogo from '../logos/BrandLogo.jsx';
 import { defaultMoney, readableOn, toSet } from './Board.jsx';
 import { prefersReducedMotion } from './boardGeometry.js';
 
@@ -127,31 +129,32 @@ export default function PlayerPanel({
                   </div>
                 </div>
                 {groups.length > 0 && (
-                  <ul className="fo-chip-groups" aria-label={`${p.name}'s properties`}>
-                    {groups.map((g) => (
-                      <li key={g.key} className="fo-chip-group" style={g.color ? { '--chip': g.color } : undefined} data-neutral={g.color ? undefined : 'true'}>
-                        {g.items.map((i) => {
-                          const sq = squares[i] || {};
-                          const level = Number(buildings?.[i] || 0);
-                          const m = mortSet.has(i);
-                          const name = `${sq.name || `Square ${i + 1}`}${level ? `, ${level >= 5 ? 'HQ' : `${level} ${level === 1 ? 'office' : 'offices'}`}` : ''}${m ? ', mortgaged' : ''}`;
-                          return (
-                            <button
-                              key={i}
-                              type="button"
-                              className="fo-chip"
-                              data-mortgaged={m ? 'true' : undefined}
-                              aria-label={name}
-                              title={name}
-                              onClick={() => onPropertyClick?.(i)}
-                            >
-                              {g.icon ? <Icon name={g.icon} size={12} strokeWidth={2} /> : null}
-                              {level > 0 && <span className="fo-chip-level" aria-hidden="true">{level >= 5 ? 'H' : level}</span>}
-                            </button>
-                          );
-                        })}
-                      </li>
-                    ))}
+                  <ul className="fo-tiles" aria-label={`${p.name}'s companies`}>
+                    {groups.flatMap((g) => g.items.map((i) => {
+                      const sq = squares[i] || {};
+                      const level = Number(buildings?.[i] || 0);
+                      const m = mortSet.has(i);
+                      const name = `${sq.name || `Square ${i + 1}`}${sq.groupName ? `, ${sq.groupName}` : ''}${level ? `, ${level >= 5 ? 'HQ' : `${level} ${level === 1 ? 'office' : 'offices'}`}` : ''}${m ? ', mortgaged' : ''}`;
+                      const brand = sq.brand ? (sq.brand.startsWith('name:') ? null : sq.brand) : undefined;
+                      return (
+                        <li key={i}>
+                          <button
+                            type="button"
+                            className="fo-tile"
+                            data-neutral={g.color ? undefined : 'true'}
+                            data-mortgaged={m ? 'true' : undefined}
+                            style={g.color ? { '--tile': g.color, '--logo-cut': g.color, color: readableOn(g.color) } : undefined}
+                            aria-label={name}
+                            title={name}
+                            onClick={() => onPropertyClick?.(i)}
+                          >
+                            {brand !== undefined ? <BrandLogo brand={brand} name={sq.name} mono={!!g.color} className="fo-tile-logo" />
+                              : g.icon ? <Icon name={g.icon} size={14} strokeWidth={2} /> : null}
+                            {level > 0 && <span className="fo-tile-level" aria-hidden="true">{level >= 5 ? 'H' : level}</span>}
+                          </button>
+                        </li>
+                      );
+                    }))}
                   </ul>
                 )}
               </li>

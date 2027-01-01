@@ -365,6 +365,7 @@ export default function Board({
               data-side={side}
               data-kind={kind}
               data-home={sq.home ? "" : undefined}
+              data-brand={sq.brand ? 'true' : undefined}
               data-owned={owner ? 'true' : undefined}
               data-mortgaged={isMortgaged ? 'true' : undefined}
               data-current={i === currentPos ? 'true' : undefined}
@@ -372,6 +373,7 @@ export default function Board({
               tabIndex={i === focusIdx ? 0 : -1}
               style={{ gridRow: row, gridColumn: col, '--band': sq.color || 'transparent', '--own': owner?.color || 'transparent' }}
               aria-label={squareLabel(i, sq, ctx)}
+              title={sq.brand ? sq.name : undefined}
               aria-haspopup={showDetail ? 'dialog' : undefined}
               onClick={() => open(i)}
               onKeyDown={(e) => onKey(e, i)}
@@ -385,7 +387,8 @@ export default function Board({
                   {sq.brand ? (
                     <BrandLogo brand={sq.brand.startsWith('name:') ? null : sq.brand} name={sq.name} className="fo-sq-logo" />
                   ) : icon && <Icon name={icon} className="fo-sq-icon" />}
-                  <span className="fo-sq-name">{sq.name}</span>
+                  {/* companies show their mark only; the name is in the label and the tooltip */}
+                  {sq.brand ? null : <span className="fo-sq-name">{sq.name}</span>}
                   {sq.price != null && side !== 'corner' && !owner && <span className="fo-sq-price">{formatMoney(sq.price)}</span>}
                   {owner && side !== 'corner' && (
                     <span className="fo-sq-ownertag" style={{ '--own': owner.color, color: readableOn(owner.color) }}>
