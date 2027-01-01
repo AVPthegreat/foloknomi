@@ -2,6 +2,7 @@
 // Components render what these return; the server stays the judge of every move.
 import { words, W } from '../words.js';
 import { sellGain } from '../dialogs/rules.js';
+import { LOAN, LOAN_REPAY, takeoverPrice } from '../../../shared/engine.js';
 import {
   THEME, SQUARES, ownedInGroup, ownsSet, setNeed, money, netWorth, rentFor, JAIL_NAME, squareSummary, buildProblem, sellProblem, mortgageProblem, unmortgageProblem, mortgageValue, unmortgageCost,
 } from '../theme.js';
@@ -149,7 +150,21 @@ export function actionModel(g, room, you) {
   };
   const manage = { key: 'mortgage', icon: 'mortgage', label: 'Mortgage', hint: 'Borrow half the price', disabled: !owns || auction, reason: auction ? 'Wait for the auction' : 'You own nothing yet', open: 'mortgage' };
   const trade = { key: 'trade', icon: 'trade', label: 'Trade', hint: 'Swap with a player', disabled: !others.length || auction, reason: auction ? 'Wait for the auction' : 'Nobody to trade with', open: 'trade' };
-  const extra = [build, manage, trade];
+  const rulesOn = (k) => !g.settings || g.settings[k] !== false;
+  // v0.4.2: VC loan (any time, one at a time) and an open hostile takeover (yours, this turn)
+  const loan = rulesOn('vcLoan') && me && !me.bankrupt ? {
+    key: 'loan', icon: 'wallet', label: `VC loan ${money(LOAN)}`, hint: me.loan ? `Pay back ${money(me.loan.repay || LOAN_REPAY)} at ${THEME.squares[0].name}` : `Pay back ${money(LOAN_REPAY)} at the next ${THEME.squares[0].name}`,
+    disabled: !!me.loan || auction, reason: me.loan ? 'You already have a VC loan' : 'Wait for the auction', action: { type: 'takeLoan' },
+  } : null;
+  const tk = g.takeover && g.takeover.pid === you && g.takeover.turnNo === (g.turnNo || 0) && !debt && (g.phase === 'end' || g.phase === 'roll') ? g.takeover : null;
+  const takeover = tk ? (() => {
+    const sq = THEME.squares[tk.square];
+    const price = takeoverPrice(sq);
+    const owner = playerById(g, g.props[tk.square]?.owner);
+    return { key: 'takeover', icon: 'trade', label: `Take over ${sq.name} · ${money(price)}`, hint: `Hostile takeover: ${owner ? owner.name : 'the owner'} gets the money and cannot refuse`, primary: true,
+      disabled: me.cash < price, reason: `You need ${money(price - me.cash)} more in cash`, action: { type: 'takeover' } };
+  })() : null;
+  const extra = [takeover, build, manage, trade, loan].filter(Boolean);
 
   if (debt && debt.from === you) {
     const to = debt.to ? playerById(g, debt.to)?.name : 'the bank';
@@ -161,7 +176,7 @@ export function actionModel(g, room, you) {
         { key: 'payDebt', icon: 'buy', label: `Pay ${money(debt.amount)}`, hint: `Settle up with ${to} and play on`, primary: true, disabled: short > 0, reason: `You need ${money(short)} more first`, action: { type: 'payDebt' } },
         { key: 'debt', icon: 'mortgage', label: 'Raise money', hint: 'Sell offices, mortgage, or declare bankruptcy', primary: short > 0, open: 'debt' },
       ],
-      extra: [trade],
+      extra: [trade, loan].filter(Boolean),
     };
   }
   if (debt) {

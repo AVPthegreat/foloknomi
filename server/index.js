@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { createGame, act, cleanSettings, defaultSettings, MAX_PLAYERS, whoMustAct, finalStandings } from '../shared/engine.js';
+import { createGame, act, cleanSettings, defaultSettings, MAX_PLAYERS, whoMustAct, finalStandings, migrateGame } from '../shared/engine.js';
 import THEME from '../shared/theme.js';
 import { botAction, botFallback, BOT_NAMES } from '../shared/bot.js';
 import { freeAvatar, isAvatar } from '../shared/avatars.js';
@@ -55,7 +55,8 @@ const END_VOTE_MS = Number(process.env.END_VOTE_MS || 60000);
 const END_VOTE_COOLDOWN_MS = Number(process.env.END_VOTE_COOLDOWN_MS || 30000);
 const PAUSE_REQUEST_MS = Number(process.env.PAUSE_REQUEST_MS || 120000);
 const PAUSED_MSG = 'The game is paused. The host can resume it.';
-const MANAGE_ACTIONS = new Set(['build', 'sell', 'mortgage', 'unmortgage', 'proposeTrade', 'cancelTrade', 'acceptTrade', 'declineTrade']);
+const MANAGE_ACTIONS = new Set(['build', 'sell', 'mortgage', 'unmortgage', 'proposeTrade', 'cancelTrade', 'acceptTrade', 'declineTrade', 'takeover', 'takeLoan']);
+const TAKEOVER_GRACE_MS = Math.max(AUTO_END_MS, Number(process.env.TAKEOVER_GRACE_MS || 12000)); // time to decide on a hostile takeover
 
 // A timer callback must never take the process down (F19).
 const safe = (label, fn) => (...args) => {
@@ -271,6 +272,9 @@ function restoreRooms() {
       rooms.set(room.code, room);
       if (room.game && room.game.phase === 'over' && !room.recorded) recordFinished(room); // ended just before a restart
       if (room.game && (room.game.themeVersion || 0) !== (THEME.version || 0)) closeOldBoardGame(room);
+      // v0.4.2 on a v0.4.0/v0.4.1 save (same board): new house rules default ON, new fields filled in
+      if (room.game) migrateGame(room.game, THEME);
+      room.settings = cleanSettings({}, { ...defaultSettings(THEME), ...(room.settings || {}) });
       if (room.game) { schedule(room); scheduleBots(room); }
     }
     return rooms.size;
@@ -435,7 +439,8 @@ function schedule(room) {
     const cur = room.members.find((x) => x.id === g.players[g.turn].id);
     if (cur && !cur.bot) {
       room.autoEnd = { resets: 0, holds: 0 };
-      armAutoEnd(room, AUTO_END_MS);
+      const offer = g.takeover && g.takeover.pid === cur.id && g.takeover.turnNo === (g.turnNo || 0);
+      armAutoEnd(room, offer ? TAKEOVER_GRACE_MS : AUTO_END_MS);
     }
   }
 }

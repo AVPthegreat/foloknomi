@@ -69,6 +69,8 @@ export const rentFor = (game, theme, idx, diceTotal = 7) => L.rentFor(game, them
 export const mortgageValue = (sq) => L.mortgageValue(sq);
 export const unmortgageCost = (sq) => L.unmortgageCost(sq);
 export const mortgageInterest = (sq) => L.mortgageInterest(sq);
+// Both numbers before a player mortgages (v0.4.2): what they get now and exactly what lifting will cost, from the engine.
+export const mortgageTerms = (theme, sq) => `You get ${money(theme, mortgageValue(sq))} now · to lift the mortgage later you pay ${money(theme, unmortgageCost(sq))}`;
 export const sellValue = (sq) => Math.floor(sq.house / 2); // one office level back to the bank
 // What selling one step on this square pays right now, as the engine would pay it (an HQ sold while the bank is
 // short of offices is bought back as several levels). Falls back to one level when the sale is not allowed.

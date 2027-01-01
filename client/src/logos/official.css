@@ -1,0 +1,20 @@
+/* Official logo files (BrandLogo -> OfficialLogo). The box keeps the size faurus.css gives each place (.fo-sq-logo,
+   .fo-tile-logo, .fo-detail-logo, ...); the file is fitted inside it without cropping or stretching.
+   data-plate: a white rounded backplate behind the file, so dark, black or thin marks read on the dark board and on any
+   player-tile colour. On the white light-mode board it blends in; a hairline keeps its edge on tinted (owned) squares.
+   --ol-px / --ol-py: the padding (horizontal share of the width, vertical share of the height); --ol-rx: the corner
+   radius as a share of the width, so the corners stay round on a wide box. Set inline by BrandLogo. */
+.brand-logo[data-kind="official"] { position: relative; }
+.brand-logo[data-kind="official"] > img {
+  position: absolute; left: var(--ol-px, 0%); top: var(--ol-py, 0%);
+  width: calc(100% - 2 * var(--ol-px, 0%)); height: calc(100% - 2 * var(--ol-py, 0%));
+  object-fit: contain; display: block; pointer-events: none; user-select: none; -webkit-user-drag: none;
+}
+.brand-logo[data-kind="official"][data-plate] {
+  background: #fff; border-radius: var(--ol-rx, 18%) / 18%;
+  box-shadow: 0 0 0 1px rgba(17, 18, 17, 0.1);
+}
+:root[data-mode="dark"] .brand-logo[data-kind="official"][data-plate] { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
+/* a player's tile: the plate sits on the group colour; a darker hairline keeps it apart from pale tiles (Yellow) */
+.fo-tile .brand-logo[data-kind="official"][data-plate] { box-shadow: 0 0 0 1px rgba(17, 18, 17, 0.16); }
+@media (forced-colors: active) { .brand-logo[data-kind="official"] { forced-color-adjust: none; } }

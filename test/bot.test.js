@@ -2,11 +2,12 @@ import { describe, it, expect } from 'vitest';
 // Decision tests use the frozen classic board; the whole-game tests below play the real v0.4 board.
 import THEME from './fixtures/classic-theme.js';
 import REAL from '../shared/theme.js';
-import { createGame, act, whoMustAct } from '../shared/engine.js';
+import { createGame, act, whoMustAct, RULE_KEYS } from '../shared/engine.js';
 import { botAction, judgeTrade, reserve, botFallback } from '../shared/bot.js';
 
 const IDS = ['a', 'b', 'c', 'd'];
-const setup = (n = 2, settings = {}) => createGame({ players: IDS.slice(0, n).map((id) => ({ id, name: id })), settings, theme: THEME, rng: () => 0.3 });
+const RULES_OFF = Object.fromEntries(RULE_KEYS.map((k) => [k, false])); // v0.4.2 house rules off: these tests pin the older rules
+const setup = (n = 2, settings = {}) => createGame({ players: IDS.slice(0, n).map((id) => ({ id, name: id })), settings: { ...RULES_OFF, ...settings }, theme: THEME, rng: () => 0.3 });
 const P = (s, id) => s.players.find((p) => p.id === id);
 const give = (s, pid, ...idx) => { idx.forEach((i) => { s.props[i].owner = pid; }); return s; };
 const dice = (...faces) => { let i = 0; return () => { const v = faces[i % faces.length]; i += 1; return (v - 0.5) / 6; }; };

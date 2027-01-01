@@ -1,0 +1,308 @@
+[
+  {
+    "name": "Dunzo",
+    "file": "dunzo.svg",
+    "source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/dunzo.svg",
+    "kind": "one-colour",
+    "square_ok": true,
+    "note": "simple-icons app mark, brand hex #00D290"
+  },
+  {
+    "name": "Dunzo",
+    "file": "dunzo-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/c/c4/Dunzo_Logo.svg",
+    "kind": "full-colour",
+    "square_ok": false
+  },
+  {
+    "name": "Rapido",
+    "file": "rapido.png",
+    "source_url": "https://upload.wikimedia.org/wikipedia/en/e/e7/Rapido-logo.png",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "app icon; no SVG of the icon exists on Wikimedia"
+  },
+  {
+    "name": "Rapido",
+    "file": "rapido-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/en/d/d8/Rapido_%28company%29.svg",
+    "kind": "full-colour",
+    "square_ok": true
+  },
+  {
+    "name": "Meesho",
+    "file": "meesho.png",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/3/33/Meesho_logo.png",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "no SVG on Wikimedia; 1080x1080 app icon"
+  },
+  {
+    "name": "Groww",
+    "file": "groww.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/b/bb/Groww_app_logo.png",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "symbol: SVG wrapper around the official PNG, cropped by viewBox (no re-render)"
+  },
+  {
+    "name": "Groww",
+    "file": "groww-wordmark.png",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/b/bb/Groww_app_logo.png",
+    "kind": "full-colour",
+    "square_ok": false,
+    "note": "no SVG on Wikimedia or simple-icons"
+  },
+  {
+    "name": "Zepto",
+    "file": "zepto.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/8/81/Zepto_Logo.svg",
+    "kind": "full-colour",
+    "square_ok": true
+  },
+  {
+    "name": "Urban Company",
+    "file": "urban-company.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/en/3/3b/Urban_Company.svg",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "square crop (viewBox only) of the official file; artwork unchanged"
+  },
+  {
+    "name": "Urban Company",
+    "file": "urban-company-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/en/3/3b/Urban_Company.svg",
+    "kind": "full-colour",
+    "square_ok": false
+  },
+  {
+    "name": "CRED",
+    "file": "cred.png",
+    "source_url": "https://upload.wikimedia.org/wikipedia/en/7/7c/CRED_%28FinTech_company%29_logo.png",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "no SVG on Wikimedia or simple-icons; 404x247"
+  },
+  {
+    "name": "Nykaa",
+    "file": "nykaa.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/0/00/Nykaa_New_Logo.svg",
+    "kind": "full-colour",
+    "square_ok": false,
+    "note": "wordmark only; no symbol version exists"
+  },
+  {
+    "name": "Swiggy",
+    "file": "swiggy.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/en/d/d4/Swiggy_Logo.svg",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "square crop (viewBox only) of the official file; artwork unchanged"
+  },
+  {
+    "name": "Swiggy",
+    "file": "swiggy-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/en/d/d4/Swiggy_Logo.svg",
+    "kind": "full-colour",
+    "square_ok": false
+  },
+  {
+    "name": "Zomato",
+    "file": "zomato.png",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/7/75/Zomato_logo.png",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "square app tile"
+  },
+  {
+    "name": "Zomato",
+    "file": "zomato-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/b/bd/Zomato_Logo.svg",
+    "kind": "full-colour",
+    "square_ok": false
+  },
+  {
+    "name": "Ola",
+    "file": "ola.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/en/0/0f/Ola_Cabs_logo.svg",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "square crop (viewBox only) of the official file; artwork unchanged"
+  },
+  {
+    "name": "Ola",
+    "file": "ola-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/en/0/0f/Ola_Cabs_logo.svg",
+    "kind": "full-colour",
+    "square_ok": false
+  },
+  {
+    "name": "Razorpay",
+    "file": "razorpay.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/8/89/Razorpay_logo.svg",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "symbol only: the official file with the letter shapes removed and a square viewBox; symbol artwork unchanged"
+  },
+  {
+    "name": "Razorpay",
+    "file": "razorpay-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/8/89/Razorpay_logo.svg",
+    "kind": "full-colour",
+    "square_ok": false
+  },
+  {
+    "name": "PhonePe",
+    "file": "phonepe.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/7/71/PhonePe_Logo.svg",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "square crop (viewBox only) of the official file; artwork unchanged"
+  },
+  {
+    "name": "PhonePe",
+    "file": "phonepe-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/7/71/PhonePe_Logo.svg",
+    "kind": "full-colour",
+    "square_ok": false
+  },
+  {
+    "name": "Flipkart",
+    "file": "flipkart.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/e/e5/Flipkart_logo_%282026%29.svg",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "square crop (viewBox only) of the official file; artwork unchanged (the bag icon)"
+  },
+  {
+    "name": "Flipkart",
+    "file": "flipkart-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/e/e5/Flipkart_logo_%282026%29.svg",
+    "kind": "full-colour",
+    "square_ok": false,
+    "note": "2026 logo; viewBox tightened to remove empty margin"
+  },
+  {
+    "name": "Wipro",
+    "file": "wipro.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/8/89/Wipro_new_logo.svg",
+    "kind": "full-colour",
+    "square_ok": true
+  },
+  {
+    "name": "Infosys",
+    "file": "infosys.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/9/95/Infosys_logo.svg",
+    "kind": "full-colour",
+    "square_ok": true
+  },
+  {
+    "name": "TCS",
+    "file": "tcs.svg",
+    "source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/icons/tcs.svg",
+    "kind": "one-colour",
+    "square_ok": true,
+    "note": "simple-icons 'tcs' mark; the official mark is black"
+  },
+  {
+    "name": "TCS",
+    "file": "tcs-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/2/29/Tcs-logo-1.svg",
+    "kind": "full-colour",
+    "square_ok": false
+  },
+  {
+    "name": "Google",
+    "file": "google.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/3/3c/Google_Favicon_2025.svg",
+    "kind": "full-colour",
+    "square_ok": true
+  },
+  {
+    "name": "Google",
+    "file": "google-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/e/ee/Google_2026_logo.svg",
+    "kind": "full-colour",
+    "square_ok": true
+  },
+  {
+    "name": "Amazon",
+    "file": "amazon.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/4/4a/Amazon_icon.svg",
+    "kind": "full-colour",
+    "square_ok": true
+  },
+  {
+    "name": "Amazon",
+    "file": "amazon-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/a/a9/Amazon_logo.svg",
+    "kind": "full-colour",
+    "square_ok": false
+  },
+  {
+    "name": "Microsoft",
+    "file": "microsoft.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/2/25/Microsoft_icon.svg",
+    "kind": "full-colour",
+    "square_ok": true
+  },
+  {
+    "name": "Microsoft",
+    "file": "microsoft-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/9/96/Microsoft_logo_%282012%29.svg",
+    "kind": "full-colour",
+    "square_ok": false
+  },
+  {
+    "name": "Apple",
+    "file": "apple.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/f/fa/Apple_logo_black.svg",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "official logo is single-colour black"
+  },
+  {
+    "name": "Faurus",
+    "file": "faurus.svg",
+    "source_url": "faurus-p11 repo: OnlineJudgeFE-next/public/favicon.svg (own brand)",
+    "kind": "full-colour",
+    "square_ok": true
+  },
+  {
+    "name": "AWS",
+    "file": "aws.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/f/fc/Amazon_Web_Services_2025.svg",
+    "kind": "full-colour",
+    "square_ok": true
+  },
+  {
+    "name": "Azure",
+    "file": "azure.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/f/fa/Microsoft_Azure.svg",
+    "kind": "full-colour",
+    "square_ok": true
+  },
+  {
+    "name": "Google Cloud",
+    "file": "google-cloud.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/1/14/Google_Cloud_icon_%282026%29.svg",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "gradient is an embedded PNG inside the SVG (as published)"
+  },
+  {
+    "name": "Cloudflare",
+    "file": "cloudflare.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/4/4b/Cloudflare_Logo.svg",
+    "kind": "full-colour",
+    "square_ok": true,
+    "note": "viewBox crop of the official file to the cloud only (wide, letterboxed in a square); artwork unchanged"
+  },
+  {
+    "name": "Cloudflare",
+    "file": "cloudflare-wordmark.svg",
+    "source_url": "https://upload.wikimedia.org/wikipedia/commons/4/4b/Cloudflare_Logo.svg",
+    "kind": "full-colour",
+    "square_ok": false
+  }
+]

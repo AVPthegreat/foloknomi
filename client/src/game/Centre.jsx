@@ -94,8 +94,20 @@ export default function Centre({ g, view, room, you, roll, dieSize, shownPos, sk
     );
   }
   const who = debtor || cur;
+  // v0.4.2: the market mood of this round, and the Pivot / Funding Round row that applied this turn
+  const mood = !over && g.mood && g.settings?.marketMood !== false ? g.mood : null;
+  const lastTurnSeq = [...g.log].reverse().find((l) => l.kind === 'turn')?.seq || 0;
+  const tr = !over && !playing && g.tableRoll && g.tableRoll.seq > lastTurnSeq ? g.tableRoll : null;
+  const trWho = tr ? playerById(g, tr.pid) : null;
   return (
     <div className="centre" data-deciding={deciding ? 'true' : undefined}>
+      {mood ? (
+        <div className="mood-banner" data-mood={mood.kind} role="status">
+          <span className="mood-kicker">Market mood · round {mood.round}</span>
+          <b className="mood-title">{mood.title}</b>
+          <span className="mood-text">{mood.text}</span>
+        </div>
+      ) : null}
       <div className="centre-top">
         <p className="centre-turn" style={{ '--pc': who.color }}>
           <span>{line}</span>
@@ -112,6 +124,12 @@ export default function Centre({ g, view, room, you, roll, dieSize, shownPos, sk
         )}
       </div>
       {body}
+      {tr && !beat && !deciding ? (
+        <p className="table-roll" aria-live="polite">
+          <span className="table-roll-num" aria-label={`roll ${tr.total}`}>{tr.total}</span>
+          <span><b>{THEME.decks[tr.deck]?.name} row {tr.total}</b>{tr.dice ? ` (fresh roll ${tr.dice[0]}+${tr.dice[1]})` : ''} · {trWho?.id === you ? 'you' : trWho?.name}: <b>{tr.title}</b>. {tr.text}</span>
+        </p>
+      ) : null}
       {!over && !deciding && !beat && (g.bank.houses <= 4 || g.bank.hotels <= 1) ? (
         <p className="bank-stock" data-low="true">Bank is low: <b className="fo-num">{g.bank.houses}</b> {g.bank.houses === 1 ? W.office : W.offices}, <b className="fo-num">{g.bank.hotels}</b> {g.bank.hotels === 1 ? W.hq : W.hqs} left</p>
       ) : null}

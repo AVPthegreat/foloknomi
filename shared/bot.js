@@ -3,7 +3,7 @@
 // small steps (raise money, pay, roll, buy, build, end turn) and a computer never stalls.
 import {
   whoMustAct, groupSquares, ownsSet, setNeed, ownedInGroup, buildProblem, sellProblem, mortgageProblem, unmortgageProblem,
-  mortgageValue, mortgageInterest, unmortgageCost, HOTEL, tradeKey,
+  mortgageValue, mortgageInterest, unmortgageCost, HOTEL, tradeKey, takeoverProblem, takeoverPrice, ruleOn, LOAN, LOAN_REPAY, netWorth,
 } from './engine.js';
 
 export const BOT_NAMES = ['Byte', 'Kernel', 'Cache', 'Pixel', 'Router', 'Socket', 'Lambda'];
@@ -181,6 +181,36 @@ export function tradeIdea(s, theme, pid) {
   return { type: 'proposeTrade', to: t.to, give: t.give, get: t.get };
 }
 
+function loanHelps(s, theme, pid, owed) {
+  const p = me(s, pid);
+  if (p.loan || !ruleOn(s, 'vcLoan') || p.cash + LOAN < owed) return false;
+  const loose = owned(s, pid).some((i) => !mortgageProblem(s, theme, pid, i) && !(theme.squares[i].type === 'property' && ownsSet(s, theme, pid, theme.squares[i].group)));
+  if (loose) return false;
+  // worth it only if what we keep (a set, offices) is worth more than the 1,000 interest: we hold a set
+  return owned(s, pid).some((i) => theme.squares[i].type === 'property' && ownsSet(s, theme, pid, theme.squares[i].group)) && p.cash + LOAN - owed >= LOAN_REPAY / 4;
+}
+
+// Take over the company we landed on when it is sensible: it gives us a set or adds to one, and we keep a reserve.
+function takeoverStep(s, theme, pid) {
+  const o = s.takeover;
+  if (!o || o.pid !== pid || o.turnNo !== (s.turnNo || 0) || takeoverProblem(s, theme, pid, o.square)) return null;
+  const p = me(s, pid);
+  const price = takeoverPrice(theme.squares[o.square]);
+  return p.cash - price >= reserve(s, theme) * 1.5 ? { type: 'takeover' } : null;
+}
+
+// A game that has run STALEMATE_TURNS turns is a stalemate (bank out of offices, rents that cancel out): the poorest
+// computer concedes at the end of its turn, so every game ends. Real games never get near this many turns.
+export const STALEMATE_TURNS = 1500;
+function concedes(s, theme, pid) {
+  if ((s.turnNo || 0) < STALEMATE_TURNS) return false;
+  const alive = s.players.filter((p) => !p.bankrupt);
+  if (alive.length < 2) return false;
+  const w = (id) => netWorth(s, theme, id);
+  const mine = w(pid);
+  return alive.every((p) => p.id === pid || w(p.id) >= mine);
+}
+
 export function botAction(s, theme, pid, bots = null) {
   if (!s || s.phase === 'over') return null;
   const p = me(s, pid);
@@ -191,6 +221,8 @@ export function botAction(s, theme, pid, bots = null) {
     const d = s.debts[0];
     if (d.from !== pid) return null;
     if (p.cash >= d.amount) return { type: 'payDebt' };
+    // A VC loan instead of breaking up a set: only when it covers the debt and nothing loose is left to mortgage.
+    if (loanHelps(s, theme, pid, d.amount)) return { type: 'takeLoan' };
     return raiseMoneyStep(s, theme, pid) || { type: 'bankrupt' };
   }
 
@@ -215,6 +247,8 @@ export function botAction(s, theme, pid, bots = null) {
   if (whoMustAct(s) !== pid) return null;
 
   if (s.phase === 'roll') {
+    const tk = takeoverStep(s, theme, pid);
+    if (tk) return tk;
     if (p.inJail) {
       const early = unownedCount(s) > 8;
       if (early && p.cards.length) return { type: 'useCard' };
@@ -236,7 +270,8 @@ export function botAction(s, theme, pid, bots = null) {
     return { type: 'decline' };
   }
   if (s.phase === 'end') {
-    return unmortgageStep(s, theme, pid) || buildStep(s, theme, pid) || tradeIdea(s, theme, pid) || { type: 'endTurn' };
+    if (concedes(s, theme, pid)) return { type: 'resign' };
+    return takeoverStep(s, theme, pid) || unmortgageStep(s, theme, pid) || buildStep(s, theme, pid) || tradeIdea(s, theme, pid) || { type: 'endTurn' };
   }
   return null;
 }

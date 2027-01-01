@@ -436,3 +436,4 @@
   .fo-dlg { border: 1px solid CanvasText; }
   .fo-trade-chip-band, .fo-build-swatch, .fo-dlg-avatar, .fo-deed-band { forced-color-adjust: none; }
 }
+.fo-deed-note { margin: 6px 0 0; font-size: 12.5px; line-height: 1.35; opacity: .85; }

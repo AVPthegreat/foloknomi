@@ -287,6 +287,7 @@ export default function Board({
   label = 'Folonomy board',
   className = '',
   renderDetailExtra,
+  badges = {}, // { [square index]: { text, label } }: a short live badge, e.g. the café pot
 }) {
   const sqRefs = useRef([]);
   const lastOpener = useRef(null);
@@ -371,7 +372,7 @@ export default function Board({
               data-open={i === shownIdx ? 'true' : undefined}
               tabIndex={i === focusIdx ? 0 : -1}
               style={{ gridRow: row, gridColumn: col, '--band': sq.color || sq.band || 'transparent', '--own': owner?.color || 'transparent' }}
-              aria-label={squareLabel(i, sq, ctx)}
+              aria-label={badges[i] ? `${squareLabel(i, sq, ctx)}, ${badges[i].label || badges[i].text}` : squareLabel(i, sq, ctx)}
               title={sq.brand ? sq.name : undefined}
               aria-haspopup={showDetail ? 'dialog' : undefined}
               onClick={() => open(i)}
@@ -398,6 +399,7 @@ export default function Board({
                 </span>
                 {owner && <span className="fo-sq-owner" />}
                 {isMortgaged && <span className="fo-sq-mort" />}
+                {badges[i] ? <span className="fo-sq-badge">{badges[i].text}</span> : null}
               </span>
             </button>
           );

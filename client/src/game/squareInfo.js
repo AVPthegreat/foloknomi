@@ -48,6 +48,14 @@ export function squareInfo(g, i, you) {
     case 'card': {
       const deck = THEME.decks[sq.deck]?.name || 'Card';
       const holders = g.players.filter((p) => !p.bankrupt && p.cards.includes(sq.deck));
+      const rows = THEME.rollTables?.[sq.deck];
+      if (Array.isArray(rows) && rows.length) {
+        const last = g.tableRoll && g.tableRoll.deck === sq.deck ? g.tableRoll.total : null;
+        return { ...base, typeLabel: `${deck} · roll table`, lead: `The dice total that brought you here picks the row. Moved here by a card? Roll two dice for it.`,
+          points: [`7 is the most likely row (6 in 36), 2 and 12 the rarest (1 in 36 each).`, `A move forward past ${START_NAME} pays ${salary}.`, 'A Hotfix card is kept until you use it or trade it.'],
+          rollTable: { caption: `${deck}: what each roll does`, rows: rows.map((r) => ({ roll: r.roll, title: r.title, text: r.text, on: r.roll === last })) },
+          status: holders.length ? `Holding a ${deck} Hotfix card: ${holders.map((p) => (p.id === you ? 'you' : p.name)).join(', ')}.` : null };
+      }
       return { ...base, typeLabel: `${deck} card`, lead: `Take the top ${deck} card and do what it says.`,
         points: [
           sq.deck === 'pivot' ? 'Pivot cards mostly move you: to a company, a cloud, back a few squares, or to the lock-up.' : 'Funding Round cards are mostly money: a payout, a bill, or a fee to every player.',

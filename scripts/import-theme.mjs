@@ -97,12 +97,29 @@ const startingCashOptions = eco.starting_cash_options
 // {key} fill-ins for every text, so the words always match the numbers
 const money = (n) => `${src.currency}${Number(n).toLocaleString('en-IN')}`;
 const maxOf = (cards, type) => Math.max(...cards.filter((c) => c.action.type === type).map((c) => c.action.value));
+// v0.4.2 roll tables: 11 rows (2..12) per deck, each naming a card of that deck
+const tableCards = (deck) => {
+  const rows = src.roll_tables?.[deck];
+  if (!rows) return null;
+  const rolls = rows.map((r) => r.roll).join(',');
+  if (rolls !== '2,3,4,5,6,7,8,9,10,11,12') throw new Error(`roll table ${deck} needs rows 2..12 in order, got ${rolls}`);
+  return rows.map((r) => {
+    const c = src.decks[deck].cards.find((x) => x.id === r.card);
+    if (!c) throw new Error(`roll table ${deck} row ${r.roll}: no card ${r.card}`);
+    return { roll: r.roll, card: c };
+  });
+};
+const tables = { A: tableCards('A'), B: tableCards('B') };
+const deckOrTable = (deck) => (tables[deck] ? tables[deck].map((r) => r.card) : src.decks[deck].cards);
+const rulesNum = { bounty: 500, unicorn: 1500, ipo: 1000, loan: 5000, loanRepay: 6000 }; // the engine's constants (shared/engine.js)
 const vars = {
   salary: money(eco.salary), start: money(startingCash), fine: money(eco.lockup_fine), threshold: String(eco.set_threshold),
   st1: money(eco.station_rent[0]), st2: money(eco.station_rent[1]), st3: money(eco.station_rent[2]), st4: money(eco.station_rent[3]),
   u1: String(eco.utility_multiplier[0]), u2: String(eco.utility_multiplier[1]), houses: String(eco.houses), hotels: String(eco.hotels),
   tax4: money(src.squares[4].amount), tax38: money(src.squares[38].amount),
-  pivotTop: money(maxOf(src.decks.A.cards, 'collect')), pivotFire: money(maxOf(src.decks.A.cards, 'pay')), fundTop: money(maxOf(src.decks.B.cards, 'collect')),
+  pivotTop: money(maxOf(deckOrTable('A'), 'collect')), pivotFire: money(maxOf(deckOrTable('A'), 'pay')), fundTop: money(maxOf(deckOrTable('B'), 'collect')),
+  salary2: money(eco.salary * 2), bounty: money(rulesNum.bounty), unicorn: money(rulesNum.unicorn), ipo: money(rulesNum.ipo),
+  loan: money(rulesNum.loan), loanRepay: money(rulesNum.loanRepay),
 };
 const fill = (text, extra = {}) => String(text).replace(/\{(\w+)\}/g, (m, k) => {
   const v = extra[k] ?? vars[k];
@@ -177,6 +194,7 @@ const theme = {
   groups,
   squares,
   cards: { pivot: src.decks.A.cards.map(mapCard), funding: src.decks.B.cards.map(mapCard) },
+  ...(tables.A && tables.B ? { rollTables: { pivot: tables.A.map((r) => ({ roll: r.roll, ...mapCard(r.card) })), funding: tables.B.map((r) => ({ roll: r.roll, ...mapCard(r.card) })) } } : {}),
   tokens: ['Laptop', 'Rocket', 'Mug', 'Phone', 'Robot', 'Cube', 'Key', 'Bolt'],
   playerColors: ['#ff7a59', '#4cc9f0', '#ffd166', '#7bd88f', '#c792ea', '#ff9ec7', '#5eead4', '#e8e6df'],
   rulesPanel: src.rules_panel.map((r) => ({ id: r.id, title: r.title, text: fill(r.text) })),

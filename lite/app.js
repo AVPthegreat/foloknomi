@@ -219,7 +219,7 @@ function game() {
         <div class="center">
           <div class="brand">Folonomy</div>
           ${center}
-          ${lastCard ? `<div class="cardnote" role="status"><b>${esc(THEME.decks[lastCard.deck].name)}${THEME.cards[lastCard.deck][lastCard.card]?.title ? `: ${esc(THEME.cards[lastCard.deck][lastCard.card].title)}` : ''}</b><br>${esc(lastCard.text)}</div>` : ''}
+          ${lastCard ? `<div class="cardnote" role="status"><b>${esc(THEME.decks[lastCard.deck].name)}${lastCard.roll ? ` (roll ${lastCard.roll})` : ''}${(lastCard.title || THEME.cards[lastCard.deck][lastCard.card]?.title) ? `: ${esc(lastCard.title || THEME.cards[lastCard.deck][lastCard.card].title)}` : ''}</b><br>${esc(lastCard.text)}</div>` : ''}
           ${lastLog ? `<p class="lastlog">${esc(lastLog.text)}</p>` : ''}
           ${room.turnDeadline ? `<p class="timer" data-deadline="${room.turnDeadline - room.serverNow + Date.now()}"></p>` : ''}
         </div>

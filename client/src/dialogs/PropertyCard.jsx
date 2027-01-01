@@ -10,7 +10,7 @@
 import { Icon } from './icons.jsx';
 import BrandLogo from '../logos/BrandLogo.jsx';
 import { brandOf } from '../theme.js';
-import { bandOf, groupSquares, money, mortgageValue, readableOn, setNameOf, setNeed } from './rules.js';
+import { bandOf, groupSquares, money, mortgageTerms, mortgageValue, readableOn, setNameOf, setNeed, unmortgageCost } from './rules.js';
 
 const LEVELS = ['Rent', 'With 1 office', 'With 2 offices', 'With 3 offices', 'With 4 offices', 'With an HQ'];
 
@@ -88,8 +88,10 @@ export default function PropertyCard({ theme, index, game, viewer, compact = fal
           {sq.type === 'property' && <><dt>Office cost</dt><dd className="fo-num">{m(sq.house)} each</dd></>}
           {sq.type === 'property' && <><dt>HQ cost</dt><dd className="fo-num">{m(sq.house)} + 4 offices</dd></>}
           <dt>Mortgage value</dt><dd className="fo-num">{m(mortgageValue(sq))}</dd>
+          <dt>Lift the mortgage</dt><dd className="fo-num">{m(unmortgageCost(sq))}</dd>
         </dl>
       )}
+      {!compact && sq.price ? <p className="fo-deed-note">{mortgageTerms(theme, sq)}.</p> : null}
     </article>
   );
 }

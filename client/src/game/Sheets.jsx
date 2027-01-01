@@ -32,7 +32,7 @@ export function RuleCard({ rule, kicker, compact = false, hideTitle = false, chi
 // What the square means in this game right now (the rules card says what it does in general).
 function liveNote(g, sq) {
   const on = !!g.settings?.jackpot;
-  if (sq.type === 'rest') return on ? null : 'The café pot is off in this game: landing here is a free rest.';
+  if (sq.type === 'rest') return on ? `Café pot now: ${money(g.jackpot || 0)}. The next player to land here takes it all.` : 'The café pot is off in this game: landing here is a free rest.';
   if (sq.type === 'tax') return `${sq.name}: pay ${money(sq.amount)} ${on ? 'into the café pot' : 'to the bank'}.`;
   return null;
 }
@@ -82,6 +82,20 @@ export function SquareSheet({ g, i, you, onClose, onGuide, children }) {
                   <tr key={r.label} aria-current={r.on ? 'true' : undefined}>
                     <th scope="row">{r.label}{r.on ? <span className="sq-now"> · now</span> : null}</th>
                     <td className="fo-num">{r.value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+          {info.rollTable ? (
+            <table className="sq-table sq-roll-table">
+              <caption>{info.rollTable.caption}</caption>
+              <thead><tr><th scope="col">Roll</th><th scope="col">What happens</th></tr></thead>
+              <tbody>
+                {info.rollTable.rows.map((r) => (
+                  <tr key={r.roll} aria-current={r.on ? 'true' : undefined}>
+                    <th scope="row" className="fo-num">{r.roll}</th>
+                    <td><b>{r.title}</b>{r.on ? <span className="sq-now"> · last roll</span> : null}<br /><span className="sq-roll-text">{r.text}</span></td>
                   </tr>
                 ))}
               </tbody>

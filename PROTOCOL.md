@@ -1,4 +1,4 @@
-# Folonomy wire protocol (v0.3)
+# Folonomy wire protocol (v0.4.2)
 
 The server owns the game. A client only renders snapshots and sends intents; every intent is checked again on the
 server. One WebSocket per tab: `ws(s)://<host>/ws` (same host and port as the page). Messages are JSON objects with
@@ -61,6 +61,8 @@ Nothing from v0.1 was renamed or removed.
 | `proposeTrade` | `to`, `give: {cash, props: [squareIdx], cards: n}`, `get: {same}` | not during an auction; one open offer per sender; no buildings in a traded set. |
 | `acceptTrade` / `declineTrade` | `id` | the receiver (`trade.to`). Accept re-checks everything; receiving a mortgaged property costs 10% interest. |
 | `cancelTrade` | `id` | the sender. |
+| `takeover` | | v0.4.2 hostile takeover: your turn, `game.takeover.pid` is you and `game.takeover.turnNo === game.turnNo`, no debts, `phase` 'end' or 'roll'; cash >= `takeoverPrice` (1.5x price, to 10). The owner gets the money. |
+| `takeLoan` | | v0.4.2 VC loan: any time while you are in the game, `settings.vcLoan` on, no loan yet (`player.loan === null`). You get 5,000; 6,000 is charged (a normal payment, debts allowed) the next time you pass Launch Day. |
 
 Errors never change state: you get `{ t: 'error', message }` with a plain sentence to show the player.
 
@@ -128,7 +130,11 @@ Engine functions take `(state, theme, ...)`; pass the theme from `/api/theme` or
 | `dice` | `dice: [a,b]`, `pid?` | dice roll (also the extra roll for a "nearest utility" card) |
 | `move` | `pid, from, to, steps` | token hop; `steps` < 0 = backwards (card), `steps` 40 = full lap to the same square |
 | `money` | `from: pid|null, to: pid|null, amount` | cash change (null = bank) |
-| `card` | `deck: 'pivot'|'funding', card: idx, pid, text` | card flip; title is `theme.cards[deck][card].title` |
+| `card` | `deck: 'pivot'|'funding', card: idx|null, pid, text, title?, roll?, dice?` | card flip. v0.4.2 roll tables: `card` is null, `title`/`text` are the row, `roll` (2..12) the total that picked it, `dice` the two fresh dice when the player arrived without a roll (null otherwise) |
+| `mood` | `mood: 'bull'|'bear'|'winter', title, text` | v0.4.2 market mood starts (also `game.mood`) |
+| `bonus` | `bonus: 'bounty'|'unicorn', pid, amount` | v0.4.2 snake eyes (every other player pays) / double 6 (bank pays) |
+| `ipo` | `pid, group` | v0.4.2 first to own 3 of a colour |
+| `takeover` | `pid, from, square, amount` | v0.4.2 hostile takeover done |
 | `jail` | `pid` | sent to lock-up (token jumps to square 10) |
 | `build` | `square, pid` | building appears |
 | `bankrupt` | `pid` | |
@@ -341,3 +347,24 @@ are on the board). Wait until someone sells one." The stock is in every snapshot
 Members carry `avatar`, an id from `shared/avatars.js` (12 characters). `create` and `join` may send `avatar?`; `{ t: 'avatar', id }`
 changes it (players only, lobby or game). Each seat has a different one: a taken or unknown id is refused with an `error`.
 Computers get one too. Saved with the room; rooms saved before characters get one on load. Display only: no rule reads it.
+
+## v0.4.2 house rules, roll tables, restore (1 Jan 2027)
+
+Settings (room `settings` and `game.settings`, booleans, all default ON; the host sends them with `settings` like any other; `HOUSE_RULES` in shared/engine.js has title + one line for each):
+`dividendDay` (passing or landing on Launch Day: each unmortgaged company pays its owner 2% of its price, to 10), `doubleSalary` (landing exactly on Launch Day by a dice roll: double salary; card moves pay normal salary),
+`bugBounty` (turn roll 1+1: every other player pays 500, debts allowed), `unicorn` (6+6: 1,500 from the bank), `takeover` (see the action), `marketMood` (every 5 full rounds the next round gets Bull run x2 rents, Bear market x0.5 rents (to 10), or Funding winter: no salary; dividends still pay),
+`vcLoan` (see the action; loan repayments never go into the café pot; an open loan's 6,000 counts against net worth), `ipo` (first to own 3 companies of a colour: 1,000 from every other player, once per colour per game).
+A missing key (older snapshot) means ON.
+
+New game fields: `round` (full rounds, starts 1), `mood` (`{kind, title, text, round}` or null: show the banner while set), `ipo` (`{colour: pid}`), `takeover` (`{pid, square, price, turnNo}` or null: the open offer; cleared on roll and at the next turn),
+`takeoverTurn`, `tableRoll` (`{deck, pid, total, dice, title, text, seq}`: the last Pivot / Funding Round row; the client shows it in the centre while `seq` is after the last 'turn' log line). Players: `loan` (`{amount, repay, turnNo}` or null). New log kind: `mood`.
+
+Roll tables: `theme.rollTables.pivot` / `.funding` = 11 rows `{roll: 2..12, title, text, kind, ...}` (same kinds as cards). Landing by a roll, that total picks the row; arriving without a roll (moved by a card/row) the engine rolls two dice for it and logs "with a fresh roll of a and b (n)".
+The old `theme.cards` and `game.decks` stay (unused with tables) so older snapshots keep their shape. A Hotfix row gives a keep card as before.
+
+Restore: `theme.version` stays 4 and the board is unchanged, so v0.4.0/v0.4.1 saves are NOT closed; `migrateGame(game, theme)` (shared/engine.js) runs on every restored game: settings default ON, `loan: null`, `round` from `turnNo`, `ipo` marks colours someone already holds 3 of (no payment), the other fields null.
+Server: a human offered a takeover gets `TAKEOVER_GRACE_MS` (default 12 s) before auto end turn; `takeover` and `takeLoan` count as manage actions for the auto-end reset.
+Computers: take over when they keep 1.5x their reserve; take a VC loan only when in debt with nothing loose to mortgage and a set to keep; after 1,500 turns (a stalemate) the poorest computer resigns at the end of its turn.
+Client: lobby "Startup rules" switches; Pivot / Funding squares open the full 2..12 table in the rules popup; market mood banner and the applied row in the board centre; VC loan and Take over buttons in the actions panel; the café pot as a live badge on the café square and in its popup;
+mortgage rows, the Raise-money dialog and the company card say "You get X now · to lift the mortgage later you pay Y" (Y = the engine's `unmortgageCost`); official logo files (client/src/logos/official, drawn marks as fallback).
+

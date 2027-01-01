@@ -697,6 +697,163 @@ const THEME = {
       }
     ]
   },
+  "rollTables": {
+    "pivot": [
+      {
+        "roll": 2,
+        "title": "Data Centre Fire",
+        "text": "The cooling failed and the racks went up in smoke. Pay ₹3,000 for new hardware.",
+        "kind": "pay",
+        "amount": 3000
+      },
+      {
+        "roll": 3,
+        "title": "Friday Deploy",
+        "text": "You pushed straight to production on a Friday evening. Straight to the Server Room, no salary on the way.",
+        "kind": "gotojail"
+      },
+      {
+        "roll": 4,
+        "title": "Fire Safety Audit",
+        "text": "The inspector wants sprinklers everywhere. Pay ₹400 for each office and ₹1,500 for each tower you own.",
+        "kind": "repairs",
+        "house": 400,
+        "hotel": 1500
+      },
+      {
+        "roll": 5,
+        "title": "Rollback!",
+        "text": "Your last deploy broke the checkout page. Go back 3 squares.",
+        "kind": "moveBy",
+        "by": -3
+      },
+      {
+        "roll": 6,
+        "title": "Advance Tax Due",
+        "text": "Your accountant forgot the advance tax instalment. Pay 10% of the cash in your hand.",
+        "kind": "payPercent",
+        "percent": 10
+      },
+      {
+        "roll": 7,
+        "title": "Pivot Pays Off",
+        "text": "You dropped the social app and sold the analytics tool inside it. Collect ₹2,500.",
+        "kind": "collect",
+        "amount": 2500
+      },
+      {
+        "roll": 8,
+        "title": "Multi-Cloud Strategy",
+        "text": "Your CTO read a blog post. Jump ahead to the next cloud. Unclaimed? It is yours to buy. Claimed? The owner charges you double rent.",
+        "kind": "nearest",
+        "target": "station"
+      },
+      {
+        "roll": 9,
+        "title": "Demo Day at Faurus",
+        "text": "Faurus invited you to demo your side project to its engineers. Advance to Faurus.",
+        "kind": "move",
+        "to": 8
+      },
+      {
+        "roll": 10,
+        "title": "Viral Demo",
+        "text": "Your two-minute demo blows up overnight. Relaunch: advance to Launch Day and collect ₹2,000.",
+        "kind": "move",
+        "to": 0
+      },
+      {
+        "roll": 11,
+        "title": "Hotfix: Root Access",
+        "text": "You know the admin password. Keep this Hotfix card: it walks you out of the Server Room once. You can also trade it.",
+        "kind": "jailFree"
+      },
+      {
+        "roll": 12,
+        "title": "Crypto Airdrop",
+        "text": "A wallet you forgot about in 2021 turns out to hold tokens, and they are worth something. Collect ₹4,000.",
+        "kind": "collect",
+        "amount": 4000
+      }
+    ],
+    "funding": [
+      {
+        "roll": 2,
+        "title": "Leaked API Key",
+        "text": "You committed a secret key to a public repository. Straight to the Server Room, no salary on the way.",
+        "kind": "gotojail"
+      },
+      {
+        "roll": 3,
+        "title": "Bank Processing Fee",
+        "text": "The bank found a new fee for your current account. Pay ₹1,500.",
+        "kind": "pay",
+        "amount": 1500
+      },
+      {
+        "roll": 4,
+        "title": "Partner Meeting",
+        "text": "Google wants to talk about a partnership. Head to Google; salary still counts if you loop past Launch Day.",
+        "kind": "move",
+        "to": 16
+      },
+      {
+        "roll": 5,
+        "title": "Domain Flip",
+        "text": "You sold a short domain name you bought years ago. Collect ₹800.",
+        "kind": "collect",
+        "amount": 800
+      },
+      {
+        "roll": 6,
+        "title": "Income Tax Refund",
+        "text": "You over-paid TDS all year. Collect ₹1,000.",
+        "kind": "collect",
+        "amount": 1000
+      },
+      {
+        "roll": 7,
+        "title": "GST Refund",
+        "text": "The refund you gave up on last year finally lands. Collect ₹1,500.",
+        "kind": "collect",
+        "amount": 1500
+      },
+      {
+        "roll": 8,
+        "title": "Angel Cheque Clears",
+        "text": "An early believer finally wired the money. Collect ₹2,000.",
+        "kind": "collect",
+        "amount": 2000
+      },
+      {
+        "roll": 9,
+        "title": "Strategic Partnership",
+        "text": "Every other founder signs up for your API. Collect ₹400 from each player.",
+        "kind": "collectEach",
+        "amount": 400
+      },
+      {
+        "roll": 10,
+        "title": "Term Sheet Signed",
+        "text": "The ink is dry. Advance to Launch Day and collect ₹2,000.",
+        "kind": "move",
+        "to": 0
+      },
+      {
+        "roll": 11,
+        "title": "Hotfix: Incident Pardon",
+        "text": "The post-mortem says it was not your fault. Keep this Hotfix card: it walks you out of the Server Room once. You can also trade it.",
+        "kind": "jailFree"
+      },
+      {
+        "roll": 12,
+        "title": "Series A Closes",
+        "text": "Three funds fought over your round. Collect ₹4,000.",
+        "kind": "collect",
+        "amount": 4000
+      }
+    ]
+  },
   "tokens": [
     "Laptop",
     "Rocket",
@@ -721,7 +878,7 @@ const THEME = {
     {
       "id": "launch",
       "title": "Launch Day",
-      "text": "Everyone starts here. Each time you pass or land on Launch Day you collect ₹2,000 salary."
+      "text": "Everyone starts here. Each time you pass or land on Launch Day you collect ₹2,000 salary. Land on it exactly with your roll and it is double, ₹4,000. Dividend Day: each company you own (not mortgaged) also pays you 2% of its price. A VC loan is paid back here."
     },
     {
       "id": "cafe",
@@ -741,12 +898,12 @@ const THEME = {
     {
       "id": "pivot",
       "title": "Pivot",
-      "text": "Take the top Pivot card and do what it says. Pivots swing both ways: a ₹4,000 windfall, a ₹3,000 fire, a tax on your cash, a move, or a Hotfix card to keep."
+      "text": "Your dice pick the outcome: the total that brought you here (2 to 12) chooses one row of the Pivot table, so 7 is the most likely and 2 or 12 the rarest. Moved here by a card? You roll two dice for it. Pivots swing both ways: a ₹4,000 windfall on 12, a ₹3,000 fire on 2, a tax on your cash, moves, and a Hotfix card on 11. Tap the square to see the whole table."
     },
     {
       "id": "funding",
       "title": "Funding Round",
-      "text": "Take the top Funding Round card. Mostly good news: refunds, grants and cheques up to ₹4,000, with the odd bank fee or leaked key."
+      "text": "Your dice pick the outcome: the total that brought you here (2 to 12) chooses one row of the Funding Round table (moved here by a card? roll two dice for it). Mostly good news: refunds, cheques and a ₹4,000 Series A on 12, a Hotfix card on 11, with a leaked key on 2 and a bank fee on 3. Tap the square to see the whole table."
     },
     {
       "id": "tax",
@@ -757,9 +914,34 @@ const THEME = {
       "id": "colours",
       "title": "Colours",
       "text": "Own 3 companies of one colour: their base rent doubles and you can build offices and then a tower on them, evenly."
+    },
+    {
+      "id": "mood",
+      "title": "Market mood",
+      "text": "Every 5 full rounds the next round gets a random mood, shown in the middle of the board: Bull run (every rent doubled), Bear market (every rent halved) or Funding winter (no salary at Launch Day). It lasts one round."
+    },
+    {
+      "id": "dice_bonus",
+      "title": "Snake eyes and double 6",
+      "text": "Roll 1 and 1: bug bounty, every other player pays you ₹500. Roll 6 and 6: unicorn moment, collect ₹1,500 from the bank. Both count as a double too."
+    },
+    {
+      "id": "takeover",
+      "title": "Hostile takeover",
+      "text": "Own 2 or more companies of a colour and land on another player's company of that colour (no offices on it, not mortgaged): after the rent, you may buy it from them at 1.5 times its price. They get the money and cannot refuse. One takeover per turn."
+    },
+    {
+      "id": "ipo",
+      "title": "IPO",
+      "text": "The first player to own 3 companies of one colour floats it: every other player pays them ₹1,000. Once per colour per game."
+    },
+    {
+      "id": "loan",
+      "title": "VC loan",
+      "text": "Short of cash? Take ₹5,000 from the bank, one loan at a time. The next time you pass Launch Day, ₹6,000 is paid back automatically (if you cannot pay, it is a debt like any other)."
     }
   ],
-  "rulesText": "FOLONOMY: TECH EDITION. THE RULES\n\nGOAL\nBuild the biggest tech empire on the board. Buy companies, collect rent, build offices, and be the last founder still solvent.\n\nSETUP\n2 to 8 players, one phone each. Each player takes ₹15,000 from the bank (the host can pick another starting amount in the lobby). The bank holds all other money, the 32 offices and the 12 towers, and every unsold property. The Pivot and Funding Round decks are shuffled face down.\n\nTURN ORDER\nAt the start every player rolls both dice. The highest roll goes first, then the next highest, and so on; players who tie roll again among themselves.\n\nYOUR TURN\nRoll two dice and move clockwise that many squares. Then do what the square asks: buy it, pay rent, pay a tax, draw a card, or rest. Each time you pass or land on Launch Day you collect ₹2,000 salary. You never collect salary on the way to the Server Room.\n\nDOUBLES\nIf you roll a double, finish your move, then roll again. A third double in the same turn sends you straight to the Server Room and your turn ends.\n\nBUYING AND AUCTIONS\nWhen you land on a company, cloud or utility that nobody owns, you may buy it for its price. If you decline, it goes to auction: every player may bid, including you, and the top bid wins when nobody raises for a few seconds. If nobody bids, it stays with the bank. (The host can switch auctions off.)\n\nTHE BOARD\nCompanies come in four colours: red, blue, green and yellow. Prices and places are mixed on purpose: a dear company can sit next to a cheap one.\n\nRENT\nA company's base rent is 8% to 14% of its price, shown on its card. Clouds charge ₹250, ₹500, ₹1,000 or ₹2,000 by how many clouds the owner holds. Utilities charge the dice roll times 40 if the owner holds one utility, or times 100 if they hold both. No rent is due on a mortgaged property.\n\nCOLOURS (THE 3 RULE)\nYou do not need every company of a colour. Own 3 or more companies of one colour and the base rent on your companies of that colour doubles, and you may build on them. Two players can both reach 3 in a big colour.\n\nBUILDING\nWith 3 or more companies of a colour and none of them mortgaged, you may buy offices for them at the office cost on the card (about half the price), on your turn or between turns. Build evenly across your own companies of that colour. After four offices, the fifth upgrade is a tower; the four offices go back to the bank. Rent climbs with each level: 5, 15, 35 and 45 times the base rent for 1 to 4 offices, 55 times for a tower. Selling back returns half the cost, and must also be even. There are only 32 offices and 12 towers.\n\nMORTGAGES\nYou may mortgage a property with no buildings for half its price. Sell the buildings on your companies of that colour first. To lift a mortgage, pay the mortgage value plus 10%, rounded up. A player who receives a mortgaged property pays that 10% straight away.\n\nTHE SERVER ROOM AND OUTAGE\nLanding on Outage, a card, or three doubles in one turn puts you on call in the Server Room. While on call your companies keep earning rent, and you can still build, trade and mortgage. To leave, on your turn pay the ₹500 hotfix fee before rolling, play a Hotfix card, or roll a double (you move by that roll but do not roll again). After a third missed try you pay the fee and move by that roll. Reaching the Server Room by a normal roll is just a visit.\n\nCARDS\nLanding on Pivot or Funding Round means taking the top card of that deck and doing what it says; it then goes to the bottom. Pivot swings both ways; Funding Round is mostly good news. A card that moves you forward past Launch Day pays your salary. \"Next cloud\" cards charge double rent if the cloud is owned; \"next utility\" cards make you roll and pay 100 times the roll if it is owned. Hotfix cards are kept until used or traded.\n\nTAXES AND THE CAFÉ POT\nTax squares are paid to the bank. With the café pot on (the default), taxes, hotfix fees and card bills paid to the bank go into the pot instead, and the next player to land on the Coworking Café takes it all.\n\nTRADING\nAt any time between moves, players may trade properties, cash and Hotfix cards on any terms they agree. A company can only be traded once its owner has sold every building on their companies of that colour.\n\nDEBTS AND BANKRUPTCY\nIf you owe more than your cash, raise money by selling buildings and mortgaging. If you still cannot pay, you are bankrupt and out. If you owe another player, they take everything you have (with the 10% rule for mortgaged property). If you owe the bank, your buildings return to the bank and your properties are auctioned.\n\nWINNING\nThe last player left wins. For a shorter game, the host can end it early (or everyone can vote to end): the founder with the highest net worth wins."
+  "rulesText": "FOLONOMY: TECH EDITION. THE RULES\n\nGOAL\nBuild the biggest tech empire on the board. Buy companies, collect rent, build offices, and be the last founder still solvent.\n\nSETUP\n2 to 8 players, one phone each. Each player takes ₹15,000 from the bank (the host can pick another starting amount in the lobby). The bank holds all other money, the 32 offices and the 12 towers, and every unsold property. The Pivot and Funding Round decks are shuffled face down.\n\nTURN ORDER\nAt the start every player rolls both dice. The highest roll goes first, then the next highest, and so on; players who tie roll again among themselves.\n\nYOUR TURN\nRoll two dice and move clockwise that many squares. Then do what the square asks: buy it, pay rent, pay a tax, draw a card, or rest. Each time you pass or land on Launch Day you collect ₹2,000 salary (₹4,000 if your roll lands you exactly on it). You never collect salary on the way to the Server Room.\n\nDOUBLES\nIf you roll a double, finish your move, then roll again. A third double in the same turn sends you straight to the Server Room and your turn ends.\n\nBUYING AND AUCTIONS\nWhen you land on a company, cloud or utility that nobody owns, you may buy it for its price. If you decline, it goes to auction: every player may bid, including you, and the top bid wins when nobody raises for a few seconds. If nobody bids, it stays with the bank. (The host can switch auctions off.)\n\nTHE BOARD\nCompanies come in four colours: red, blue, green and yellow. Prices and places are mixed on purpose: a dear company can sit next to a cheap one.\n\nRENT\nA company's base rent is 8% to 14% of its price, shown on its card. Clouds charge ₹250, ₹500, ₹1,000 or ₹2,000 by how many clouds the owner holds. Utilities charge the dice roll times 40 if the owner holds one utility, or times 100 if they hold both. No rent is due on a mortgaged property.\n\nCOLOURS (THE 3 RULE)\nYou do not need every company of a colour. Own 3 or more companies of one colour and the base rent on your companies of that colour doubles, and you may build on them. Two players can both reach 3 in a big colour.\n\nBUILDING\nWith 3 or more companies of a colour and none of them mortgaged, you may buy offices for them at the office cost on the card (about half the price), on your turn or between turns. Build evenly across your own companies of that colour. After four offices, the fifth upgrade is a tower; the four offices go back to the bank. Rent climbs with each level: 5, 15, 35 and 45 times the base rent for 1 to 4 offices, 55 times for a tower. Selling back returns half the cost, and must also be even. There are only 32 offices and 12 towers.\n\nMORTGAGES\nYou may mortgage a property with no buildings for half its price. Sell the buildings on your companies of that colour first. To lift a mortgage, pay the mortgage value plus 10%, rounded up. A player who receives a mortgaged property pays that 10% straight away.\n\nTHE SERVER ROOM AND OUTAGE\nLanding on Outage, a card, or three doubles in one turn puts you on call in the Server Room. While on call your companies keep earning rent, and you can still build, trade and mortgage. To leave, on your turn pay the ₹500 hotfix fee before rolling, play a Hotfix card, or roll a double (you move by that roll but do not roll again). After a third missed try you pay the fee and move by that roll. Reaching the Server Room by a normal roll is just a visit.\n\nCARDS: PIVOT AND FUNDING ROUND\nLanding on Pivot or Funding Round, the dice total that brought you there (2 to 12) picks one row of that square's table: 7 is the most likely row, 2 and 12 the rarest. If a card moved you there, you roll two dice for it. Tap the square to see the whole table. Pivot swings both ways; Funding Round is mostly good news. A move that takes you forward past Launch Day pays your salary. \"Next cloud\" rows charge double rent if the cloud is owned. Hotfix cards are kept until used or traded.\n\nTAXES AND THE CAFÉ POT\nTax squares are paid to the bank. With the café pot on (the default), taxes, hotfix fees and card bills paid to the bank go into the pot instead, and the next player to land on the Coworking Café takes it all.\n\nTRADING\nAt any time between moves, players may trade properties, cash and Hotfix cards on any terms they agree. A company can only be traded once its owner has sold every building on their companies of that colour.\n\nDEBTS AND BANKRUPTCY\nIf you owe more than your cash, raise money by selling buildings and mortgaging. If you still cannot pay, you are bankrupt and out. If you owe another player, they take everything you have (with the 10% rule for mortgaged property). If you owe the bank, your buildings return to the bank and your properties are auctioned.\n\nHOUSE RULES (ALL ON BY DEFAULT; THE HOST CAN SWITCH EACH ONE OFF IN THE LOBBY)\nDividend Day: passing or landing on Launch Day, each company you own (not mortgaged) pays you 2% of its price.\nExact landing: land exactly on Launch Day with your roll for double salary.\nBug bounty: roll 1 and 1 and every other player pays you ₹500.\nUnicorn moment: roll 6 and 6 and collect ₹1,500 from the bank.\nHostile takeover: own 2+ companies of a colour, land on another player's company of it (no offices, not mortgaged) and you may buy it from them at 1.5 times its price, after the rent. One per turn.\nMarket mood: every 5 full rounds the next round is a Bull run (rents x2), a Bear market (rents x0.5) or a Funding winter (no salary).\nVC loan: take ₹5,000 from the bank, one at a time; ₹6,000 is paid back the next time you pass Launch Day.\nIPO: the first player to own 3 companies of one colour gets ₹1,000 from every other player, once per colour.\n\nWINNING\nThe last player left wins. For a shorter game, the host can end it early (or everyone can vote to end): the founder with the highest net worth wins."
 };
 
 export { THEME };

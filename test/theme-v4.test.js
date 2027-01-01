@@ -5,13 +5,14 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import THEME from '../shared/theme.js';
 import {
-  createGame, act, rentFor, buildProblem, mortgageProblem, cleanSettings, defaultSettings, rollDice, ownsSet, buildableGroups,
+  RULE_KEYS, createGame, act, rentFor, buildProblem, mortgageProblem, cleanSettings, defaultSettings, rollDice, ownsSet, buildableGroups,
 } from '../shared/engine.js';
 import { ROOT } from './server-helpers.js';
 
 const dice = (...faces) => { let i = 0; return () => { const v = faces[i % faces.length]; i += 1; return (v - 0.5) / 6; }; };
 const IDS = ['a', 'b', 'c', 'd'];
-const setup = (n = 2, settings = {}) => createGame({ players: IDS.slice(0, n).map((id) => ({ id, name: id.toUpperCase() })), settings, theme: THEME, rng: () => 0.3 });
+const RULES_OFF = Object.fromEntries(RULE_KEYS.map((k) => [k, false])); // v0.4.2 house rules off: these tests pin the older rules
+const setup = (n = 2, settings = {}) => createGame({ players: IDS.slice(0, n).map((id) => ({ id, name: id.toUpperCase() })), settings: { ...RULES_OFF, ...settings }, theme: THEME, rng: () => 0.3 });
 const ok = (s, pid, a, rng = Math.random) => { const r = act(s, pid, a, THEME, rng); if (r.error) throw new Error(r.error); return r.state; };
 const P = (s, id) => s.players.find((p) => p.id === id);
 const give = (s, pid, ...idx) => { idx.forEach((i) => { s.props[i].owner = pid; }); return s; };
@@ -179,10 +180,10 @@ describe('v0.4 rules on the real board', () => {
   });
   it('Advance Tax card: pay 10% of your cash (to the nearest 10), into the pot', () => {
     let s = setup();
-    const ci = THEME.cards.pivot.findIndex((c) => c.kind === 'payPercent');
-    s.decks.pivot = [ci, ...s.decks.pivot.filter((x) => x !== ci)];
+    expect(THEME.rollTables.pivot.find((r) => r.roll === 6).kind).toBe('payPercent'); // v0.4.2: row 6 of the Pivot table
     P(s, 'a').cash = 12345;
-    s = ok(s, 'a', { type: 'roll' }, dice(1, 1)); // square 2: Pivot
+    P(s, 'a').pos = 11;
+    s = ok(s, 'a', { type: 'roll' }, dice(2, 4)); // square 17: Pivot, roll 6
     expect(P(s, 'a').cash).toBe(12345 - 1230);
     expect(s.jackpot).toBe(1230);
     expect(s.log.some((l) => /pays ₹1,230 \(10% of their cash\)/.test(l.text))).toBe(true);

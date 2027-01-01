@@ -100,7 +100,7 @@ export default function GameScreen({ room, you, skew }) {
   if (over) overlay = hidden.winner ? <Results g={g} room={room} you={you} onOpen={() => setHidden((h) => ({ ...h, winner: false }))} /> : null;
   else if (card) {
     overlay = (
-      <CardReveal open deck={THEME.decks[card.deck]?.name || 'Card'} byline="you drew this" title={card.title} text={card.text} cardKey={card.key} autoFocus
+      <CardReveal open deck={THEME.decks[card.deck]?.name || 'Card'} byline={card.roll ? `you rolled ${card.dice ? `${card.dice[0]}+${card.dice[1]} = ` : ''}${card.roll}` : 'you drew this'} title={card.title} text={card.text} cardKey={card.key} autoFocus
         accent={card.deck === 'pivot' ? 'var(--f-pivot)' : 'var(--f-funding)'} onDismiss={dismissCard} dismissLabel="Got it" />
     );
   }
@@ -145,7 +145,7 @@ export default function GameScreen({ room, you, skew }) {
   );
   const board = (
     <main className="game-board" aria-label="Board">
-      <Board squares={SQUARES} owners={view.owners} buildings={view.buildings} mortgaged={view.mortgaged} tokens={view.tokens}
+      <Board badges={potBadge(g)} squares={SQUARES} owners={view.owners} buildings={view.buildings} mortgaged={view.mortgaged} tokens={view.tokens}
         currentPlayerId={over ? null : cur.id} detailSquare={null} onSquareClick={openSquare}
         overlay={overlay} formatMoney={money} typeLabels={TYPE_LABELS} hopMs={HOP_MS}
         label="Folonomy board. Tap a square for details.">
@@ -260,3 +260,10 @@ function Results({ g, room, you, onOpen }) {
 // "First game? Board guide": shown until the guide has been opened once on this device.
 const GUIDE_KEY = 'folonomy:guideSeen';
 function markGuideSeen() { try { localStorage.setItem(GUIDE_KEY, '1'); } catch { /* ignore */ } }
+
+// v0.4.2: the café pot, live on its square (only when the pot rule is on)
+function potBadge(g) {
+  if (!g.settings?.jackpot) return undefined;
+  const i = THEME.squares.findIndex((q) => q.type === 'rest');
+  return i < 0 ? undefined : { [i]: { text: money(g.jackpot || 0), label: `café pot ${money(g.jackpot || 0)}` } };
+}

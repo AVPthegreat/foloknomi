@@ -83,7 +83,7 @@ export default function useGameFx(room, you) {
         setMoods({ [f.pid]: text.mood, ...(text.gain ? { [text.gain]: 'happy' } : {}) });
         if (f.kind === 'card') {
           afterCard.current = true;
-          if (own) setCard({ key: f.seq, deck: f.deck, ...cardParts(f.deck, f.card, f.text) });
+          if (own) setCard({ key: f.seq, deck: f.deck, roll: f.roll || null, dice: f.dice || null, ...(f.title ? { title: f.title, text: f.text } : cardParts(f.deck, f.card, f.text)) });
         }
         if (ms && !(f.kind === 'card' && own)) setBeat({ ...text, id: f.seq, pid: f.pid });
       }

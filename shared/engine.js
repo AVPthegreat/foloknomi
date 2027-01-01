@@ -15,7 +15,43 @@ export const DEFAULT_SETTINGS = {
   auctions: true, // a declined property goes to auction
   turnTimer: 90, // seconds, 0 = off (the server enforces it). On by default so one absent player cannot freeze a game.
   autoEndTurn: true, // the server ends a human's turn a few seconds after their landing is fully resolved
+  // v0.4.2 house rules, all ON by default (and ON for games restored from an older snapshot: see migrateGame)
+  dividendDay: true, // passing or landing on Launch Day: 2% of each unmortgaged company's price
+  doubleSalary: true, // landing exactly on Launch Day by a dice roll pays double salary
+  bugBounty: true, // rolling 1+1: every other player pays you 500
+  unicorn: true, // rolling 6+6: collect 1,500 from the bank
+  takeover: true, // hostile takeover at 1.5x price (2+ of the colour, no offices on it, not mortgaged)
+  marketMood: true, // every 5 full rounds: a random mood for the next round
+  vcLoan: true, // take 5,000 from the bank, pay back 6,000 at the next Launch Day
+  ipo: true, // first to own 3 of a colour: 1,000 from every other player, once per colour
 };
+
+// The v0.4.2 house rules, for lobbies and the rules page: key, short title, one line.
+export const HOUSE_RULES = [
+  { key: 'dividendDay', title: 'Dividend Day', text: 'Passing or landing on Launch Day: each company you own (not mortgaged) pays you 2% of its price.' },
+  { key: 'doubleSalary', title: 'Exact landing', text: 'Land exactly on Launch Day with your roll: double salary.' },
+  { key: 'bugBounty', title: 'Bug bounty', text: 'Roll 1 and 1: every other player pays you 500.' },
+  { key: 'unicorn', title: 'Unicorn moment', text: 'Roll 6 and 6: collect 1,500 from the bank.' },
+  { key: 'takeover', title: 'Hostile takeover', text: 'Own 2+ of a colour and land on another player\'s company of it (no offices, not mortgaged): buy it at 1.5x its price. They cannot refuse. One per turn.' },
+  { key: 'marketMood', title: 'Market mood', text: 'Every 5 full rounds the next round gets a mood: Bull run (rents x2), Bear market (rents x0.5) or Funding winter (no salary).' },
+  { key: 'vcLoan', title: 'VC loan', text: 'Take 5,000 from the bank (one loan at a time); 6,000 is paid back the next time you pass Launch Day.' },
+  { key: 'ipo', title: 'IPO', text: 'First to own 3 companies of one colour: every other player pays you 1,000. Once per colour per game.' },
+];
+export const RULE_KEYS = HOUSE_RULES.map((r) => r.key);
+export const BOUNTY = 500;
+export const UNICORN = 1500;
+export const LOAN = 5000;
+export const LOAN_REPAY = 6000;
+export const IPO_PAY = 1000;
+export const TAKEOVER_MULT = 1.5;
+export const MOOD_EVERY = 5;
+export const MOODS = {
+  bull: { kind: 'bull', title: 'Bull run', text: 'Every rent is doubled this round.' },
+  bear: { kind: 'bear', title: 'Bear market', text: 'Every rent is halved this round.' },
+  winter: { kind: 'winter', title: 'Funding winter', text: 'No salary at Launch Day this round.' },
+};
+// A house rule is on unless the room switched it off (a missing key, as in an older snapshot, means ON).
+export const ruleOn = (s, key) => !s.settings || s.settings[key] !== false;
 
 export const MIN_STARTING_CASH = 500;
 export const MAX_STARTING_CASH = 100000;
@@ -37,6 +73,7 @@ export function cleanSettings(input = {}, base = DEFAULT_SETTINGS) {
   if (input.jackpot !== undefined) s.jackpot = !!input.jackpot;
   if (input.auctions !== undefined) s.auctions = !!input.auctions;
   if (input.autoEndTurn !== undefined) s.autoEndTurn = !!input.autoEndTurn;
+  for (const k of RULE_KEYS) if (input[k] !== undefined) s[k] = !!input[k];
   if (input.turnTimer !== undefined) {
     const v = Math.round(Number(input.turnTimer));
     if (Number.isFinite(v)) s.turnTimer = v <= 0 ? 0 : Math.min(300, Math.max(15, v));
@@ -77,6 +114,7 @@ export function createGame({ players, settings = {}, theme, rng = Math.random })
       jailTries: 0,
       cards: [], // decks of held get-out cards
       bankrupt: false,
+      loan: null, // VC loan: { amount, repay, turnNo }
     })),
     props,
     bank: { houses: BANK_HOUSES, hotels: BANK_HOTELS },
@@ -102,10 +140,53 @@ export function createGame({ players, settings = {}, theme, rng = Math.random })
     seq: 0,
     log: [],
     fx: null, // last visual event: {seq, kind, ...}
+    round: 1, // full rounds (market mood every MOOD_EVERY)
+    mood: null, // { kind, title, text, round }
+    ipo: {}, // colour -> the player who floated it first
+    takeover: null, // an open hostile-takeover offer: { pid, square, price, turnNo }
+    takeoverTurn: -1, // the turnNo of the last takeover (one per turn)
+    tableRoll: null, // the last Pivot / Funding Round roll: { deck, pid, total, dice, title, text, seq }
   };
   rollForOrder(s, rng);
   return s;
 }
+
+// A saved game from v0.4.0 / v0.4.1 (same board, theme version 4) goes on under v0.4.2: new settings default ON,
+// new per-player and per-game fields are filled in, and colours somebody already holds 3 of count as floated
+// (no IPO money for a set made before the rule existed). Safe to run on any game, any number of times.
+export function migrateGame(state, theme) {
+  const s = state;
+  if (!s || typeof s !== 'object') return s;
+  s.settings = s.settings && typeof s.settings === 'object' ? s.settings : {};
+  for (const k of RULE_KEYS) if (s.settings[k] === undefined) s.settings[k] = true;
+  for (const p of s.players || []) {
+    if (p.loan === undefined) p.loan = null;
+    if (!Array.isArray(p.cards)) p.cards = [];
+  }
+  if (!Number.isFinite(s.round)) {
+    const alive = (s.players || []).filter((p) => !p.bankrupt).length || 1;
+    s.round = 1 + Math.floor((s.turnNo || 0) / alive);
+  }
+  if (s.mood === undefined) s.mood = null;
+  if (s.takeover === undefined) s.takeover = null;
+  if (!Number.isFinite(s.takeoverTurn)) s.takeoverTurn = -1;
+  if (s.tableRoll === undefined) s.tableRoll = null;
+  if (!s.decks || typeof s.decks !== 'object') s.decks = {};
+  for (const d of ['pivot', 'funding']) if (!Array.isArray(s.decks[d])) s.decks[d] = (theme.cards?.[d] || []).map((_, i) => i);
+  if (!s.ipo || typeof s.ipo !== 'object') {
+    s.ipo = {};
+    if (s.props) {
+      for (const g of Object.keys(theme.groups || {})) {
+        const sqs = groupSquares(theme, g);
+        if (!sqs.length || theme.squares[sqs[0]].type !== 'property') continue;
+        const holder = (s.players || []).find((p) => !p.bankrupt && sqs.filter((i) => s.props[i] && s.props[i].owner === p.id).length >= ipoNeed(theme, g));
+        if (holder) s.ipo[g] = holder.id;
+      }
+    }
+  }
+  return s;
+}
+const ipoNeed = (theme, g) => Math.min(3, groupSquares(theme, g).length);
 
 // Turn order by roll: everyone rolls two dice, highest first; players who tie roll again among themselves
 // (after 20 tied rounds, which only a broken rng can cause, seat order decides). Logs one 'order' line.
@@ -183,6 +264,16 @@ function countOwned(s, theme, pid, type) {
 }
 
 export function rentFor(s, theme, idx, diceTotal, opts = {}) {
+  return moodRent(s, baseRentFor(s, theme, idx, diceTotal, opts));
+}
+// Market mood on rent: Bull run doubles, Bear market halves (to the nearest 10, at least 10).
+export function moodRent(s, rent) {
+  if (!rent || !s.mood || !ruleOn(s, 'marketMood')) return rent;
+  if (s.mood.kind === 'bull') return rent * 2;
+  if (s.mood.kind === 'bear') return Math.max(10, Math.round(rent / 20) * 10);
+  return rent;
+}
+function baseRentFor(s, theme, idx, diceTotal, opts = {}) {
   const sq = theme.squares[idx];
   const pr = s.props[idx];
   if (!pr || pr.owner === null || pr.mortgaged) return 0;
@@ -212,7 +303,7 @@ export const unmortgageCost = (sq) => mortgageValue(sq) + mortgageInterest(sq);
 
 export function netWorth(s, theme, pid) {
   const p = player(s, pid);
-  let w = p.cash;
+  let w = p.cash - (p.loan ? p.loan.repay || 0 : 0); // a VC loan counts against you
   theme.squares.forEach((sq, i) => {
     const pr = s.props[i];
     if (!pr || pr.owner !== pid) return;
@@ -246,13 +337,15 @@ function charge(s, theme, pid, amount, to = null, reason = '') {
   if (p.cash >= amount && !s.debts.some((d) => d.from === pid)) {
     p.cash -= amount;
     if (to) player(s, to).cash += amount;
-    else if (s.settings.jackpot && reason !== 'build') s.jackpot += amount;
+    else if (s.settings.jackpot && !NO_POT.has(reason)) s.jackpot += amount;
     fx(s, { kind: 'money', from: pid, to, amount });
   } else {
     s.debts.push({ from: pid, to, amount, reason });
     log(s, `${p.name} owes ${fmt(theme, amount)}${to ? ` to ${player(s, to).name}` : ''} and must raise money.`, 'warn');
   }
 }
+// Money paid to the bank for these never goes into the café pot.
+const NO_POT = new Set(['build', 'loan']);
 function pay(s, pid, amount) {
   player(s, pid).cash += amount;
   fx(s, { kind: 'money', from: null, to: pid, amount });
@@ -268,13 +361,32 @@ function nextTurn(s, theme) {
     i = (i + 1) % n;
     if (!s.players[i].bankrupt) break;
   }
+  const wrapped = i <= s.turn; // back to the first seat still in: a full round is over
   s.turn = i;
   s.turnNo = (s.turnNo || 0) + 1;
   s.phase = 'roll';
   s.doubles = 0;
   s.rollAgain = false;
   s.pendingBuy = null;
+  s.takeover = null;
+  if (wrapped) newRound(s, theme);
   log(s, `${s.players[i].name}'s turn.`, 'turn');
+}
+
+// A new round: the last round's mood ends; after every MOOD_EVERY full rounds the new round gets a random mood.
+function newRound(s, theme) {
+  s.round = (Number.isFinite(s.round) ? s.round : 1) + 1;
+  if (s.mood && s.mood.round < s.round) {
+    log(s, `${s.mood.title} is over. The market is back to normal.`, 'mood');
+    s.mood = null;
+  }
+  if (ruleOn(s, 'marketMood') && (s.round - 1) % MOOD_EVERY === 0) {
+    const kinds = Object.keys(MOODS);
+    const m = MOODS[kinds[Math.min(kinds.length - 1, Math.floor(RNG() * kinds.length))]];
+    s.mood = { ...m, round: s.round };
+    fx(s, { kind: 'mood', mood: m.kind, title: m.title, text: m.text });
+    log(s, `Market mood for round ${s.round}: ${m.title}. ${m.text}`, 'mood');
+  }
 }
 
 function sendToJail(s, theme, p) {
@@ -293,20 +405,82 @@ export function rollDice(rng) {
 }
 
 // Move a player forwards by steps (or backwards when steps < 0); pays salary on passing Start.
-function moveBy(s, theme, p, steps) {
+function moveBy(s, theme, p, steps, opts = {}) {
   const from = p.pos;
   const to = (((from + steps) % 40) + 40) % 40;
-  if (steps > 0 && from + steps >= 40) {
-    pay(s, p.id, theme.salary);
-    log(s, `${p.name} passes ${theme.squares[0].name} and collects ${fmt(theme, theme.salary)}.`, 'good');
-  }
   p.pos = to;
   fx(s, { kind: 'move', pid: p.id, from, to, steps });
+  if (steps > 0 && from + steps >= 40) launchDay(s, theme, p, to === 0 && !!opts.dice);
+}
+
+// Passing or landing on Launch Day: salary (double for an exact landing by the dice; none in a Funding winter),
+// then Dividend Day, then the VC loan is paid back.
+function launchDay(s, theme, p, exact) {
+  const start = theme.squares[0].name;
+  if (s.mood && s.mood.kind === 'winter' && ruleOn(s, 'marketMood')) {
+    log(s, `Funding winter: no salary for ${p.name} at ${start}.`, 'bad');
+  } else if (exact && ruleOn(s, 'doubleSalary')) {
+    pay(s, p.id, theme.salary * 2);
+    log(s, `${p.name} lands exactly on ${start}: double salary, ${fmt(theme, theme.salary * 2)}.`, 'good');
+  } else {
+    pay(s, p.id, theme.salary);
+    log(s, `${p.name} passes ${start} and collects ${fmt(theme, theme.salary)}.`, 'good');
+  }
+  if (ruleOn(s, 'dividendDay')) {
+    let total = 0; let n = 0;
+    theme.squares.forEach((sq, i) => {
+      const pr = s.props[i];
+      if (sq.type !== 'property' || !pr || pr.owner !== p.id || pr.mortgaged) return;
+      total += Math.round((sq.price * 2) / 100 / 10) * 10; n += 1;
+    });
+    if (total > 0) {
+      pay(s, p.id, total);
+      log(s, `Dividend Day: ${p.name} collects ${fmt(theme, total)} from ${n} ${n === 1 ? 'company' : 'companies'}.`, 'good');
+    }
+  }
+  if (p.loan) {
+    const due = p.loan.repay || LOAN_REPAY;
+    p.loan = null;
+    log(s, `${p.name} pays back the VC loan: ${fmt(theme, due)}.`, 'bad');
+    charge(s, theme, p.id, due, null, 'loan');
+  }
 }
 function moveTo(s, theme, p, to) {
   const steps = (to - p.pos + 40) % 40;
   moveBy(s, theme, p, steps === 0 ? 40 : steps);
 }
+
+// IPO: the first player to hold 3 companies of a colour gets IPO_PAY from every other player, once per colour.
+function checkIpo(s, theme) {
+  if (!ruleOn(s, 'ipo') || s.phase === 'over') return;
+  s.ipo = s.ipo || {};
+  for (const g of Object.keys(theme.groups)) {
+    if (s.ipo[g]) continue;
+    const sqs = groupSquares(theme, g);
+    if (!sqs.length || theme.squares[sqs[0]].type !== 'property') continue;
+    const who = activePlayers(s).find((p) => sqs.filter((i) => s.props[i].owner === p.id).length >= ipoNeed(theme, g));
+    if (!who) continue;
+    s.ipo[g] = who.id;
+    fx(s, { kind: 'ipo', pid: who.id, group: g });
+    log(s, `IPO! ${who.name} is the first to own ${ipoNeed(theme, g)} ${theme.groups[g].name} companies: every other player pays ${fmt(theme, IPO_PAY)}.`, 'good');
+    for (const o of activePlayers(s)) if (o.id !== who.id) charge(s, theme, o.id, IPO_PAY, who.id, 'ipo');
+  }
+}
+
+// Can pid take over idx now? Returns an error string or null.
+export function takeoverProblem(s, theme, pid, idx) {
+  const sq = theme.squares[idx];
+  const pr = s.props[idx];
+  if (!ruleOn(s, 'takeover')) return 'Hostile takeovers are off in this game.';
+  if (!sq || sq.type !== 'property' || !pr) return 'Only companies can be taken over.';
+  if (!pr.owner || pr.owner === pid) return 'Another player must own it.';
+  if (pr.mortgaged) return 'A mortgaged company cannot be taken over.';
+  if (pr.houses > 0) return 'A company with offices cannot be taken over.';
+  if (ownedInGroup(s, theme, pid, sq.group).length < 2) return `You need 2 ${theme.groups[sq.group].name} companies first.`;
+  if (s.takeoverTurn === s.turnNo) return 'One takeover per turn.';
+  return null;
+}
+export const takeoverPrice = (sq) => Math.round((sq.price * TAKEOVER_MULT) / 10) * 10;
 
 function afterLanding(s) {
   if (s.phase === 'over') return;
@@ -335,6 +509,7 @@ function finishAuction(s, theme) {
     s.props[a.square].owner = p.id;
     fx(s, { kind: 'money', from: p.id, to: null, amount: a.high });
     log(s, `${p.name} wins ${sq.name} at auction for ${fmt(theme, a.high)}.`, 'good');
+    checkIpo(s, theme);
   } else {
     log(s, `No bids. ${sq.name} stays with the bank.`, 'info');
   }
@@ -372,8 +547,14 @@ function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
       }
       const rent = rentFor(s, theme, idx, total, opts);
       const owner = player(s, pr.owner);
-      log(s, `${p.name} pays ${fmt(theme, rent)} rent to ${owner.name} for ${sq.name}.`, 'bad');
+      const moodNote = s.mood && ruleOn(s, 'marketMood') && s.mood.kind !== 'winter' ? ` (${s.mood.title})` : '';
+      log(s, `${p.name} pays ${fmt(theme, rent)} rent to ${owner.name} for ${sq.name}${moodNote}.`, 'bad');
       charge(s, theme, p.id, rent, owner.id, 'rent');
+      // Hostile takeover: the lander may now buy it from the owner at 1.5x (they cannot refuse).
+      if (!takeoverProblem(s, theme, p.id, idx)) {
+        s.takeover = { pid: p.id, square: idx, price: takeoverPrice(sq), turnNo: s.turnNo || 0 };
+        log(s, `Hostile takeover: ${p.name} may buy ${sq.name} from ${owner.name} for ${fmt(theme, s.takeover.price)} this turn.`, 'info');
+      }
       break;
     }
     case 'tax':
@@ -381,7 +562,7 @@ function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
       charge(s, theme, p.id, sq.amount, null, 'tax');
       break;
     case 'card':
-      drawCard(s, theme, p, sq.deck, rng);
+      drawCard(s, theme, p, sq.deck, rng, opts.viaRoll ? diceTotal : 0);
       return;
     case 'gotojail':
       sendToJail(s, theme, p);
@@ -400,7 +581,22 @@ function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
   afterLanding(s);
 }
 
-function drawCard(s, theme, p, deckId, rng) {
+// Pivot / Funding Round. With a roll table in the theme (v0.4.2), the dice total that brought you here (2..12)
+// picks the row; arriving without a roll (moved by a card), you roll two dice for it. Otherwise the old deck.
+function drawCard(s, theme, p, deckId, rng, rollTotal = 0) {
+  const table = theme.rollTables && theme.rollTables[deckId];
+  if (Array.isArray(table) && table.length) {
+    let total = rollTotal;
+    let dice = null;
+    if (!(total >= 2 && total <= 12)) { dice = rollDice(rng); total = dice[0] + dice[1]; }
+    const row = table.find((r) => r.roll === total) || table[0];
+    const name = theme.decks[deckId].name;
+    s.tableRoll = { deck: deckId, pid: p.id, total, dice, title: row.title, text: row.text, seq: s.seq + 1 };
+    fx(s, { kind: 'card', deck: deckId, card: null, roll: total, dice, pid: p.id, title: row.title, text: row.text });
+    log(s, `${p.name} draws ${name} with ${dice ? `a fresh roll of ${dice[0]} and ${dice[1]} (${total})` : `a roll of ${total}`}: ${row.title}. ${row.text}`, 'card');
+    applyCard(s, theme, p, deckId, row, rng);
+    return;
+  }
   const deck = s.decks[deckId];
   if (!deck.length) { afterLanding(s); return; }
   const ci = deck.shift();
@@ -408,6 +604,15 @@ function drawCard(s, theme, p, deckId, rng) {
   if (card.kind !== 'jailFree') deck.push(ci);
   fx(s, { kind: 'card', deck: deckId, card: ci, pid: p.id, text: card.text });
   log(s, `${p.name} draws ${theme.decks[deckId].name}: ${card.text}`, 'card');
+  applyCard(s, theme, p, deckId, card, rng);
+}
+// A held Hotfix card goes back to its deck (old decks only; roll tables have no deck to return to).
+function returnCard(s, theme, deckId) {
+  if (theme.rollTables && theme.rollTables[deckId]) return;
+  const i = theme.cards[deckId].findIndex((c) => c.kind === 'jailFree');
+  if (i >= 0 && s.decks[deckId]) s.decks[deckId].push(i);
+}
+function applyCard(s, theme, p, deckId, card, rng) {
   switch (card.kind) {
     case 'move': moveTo(s, theme, p, card.to); landOn(s, theme, p, s.dice ? s.dice[0] + s.dice[1] : 0, {}, rng); return;
     case 'moveBy': moveBy(s, theme, p, card.by); landOn(s, theme, p, s.dice ? s.dice[0] + s.dice[1] : 0, {}, rng); return;
@@ -446,6 +651,19 @@ function drawCard(s, theme, p, deckId, rng) {
     default: break;
   }
   afterLanding(s);
+}
+
+// Snake eyes (1+1): bug bounty, every other player pays BOUNTY (debts allowed). Double 6: unicorn, UNICORN from the bank.
+function rollBonus(s, theme, p, d) {
+  if (d[0] === 1 && d[1] === 1 && ruleOn(s, 'bugBounty')) {
+    fx(s, { kind: 'bonus', bonus: 'bounty', pid: p.id, amount: BOUNTY });
+    log(s, `Snake eyes! Bug bounty: every other player pays ${p.name} ${fmt(theme, BOUNTY)}.`, 'good');
+    for (const o of activePlayers(s)) if (o.id !== p.id) charge(s, theme, o.id, BOUNTY, p.id, 'bounty');
+  } else if (d[0] === 6 && d[1] === 6 && ruleOn(s, 'unicorn')) {
+    fx(s, { kind: 'bonus', bonus: 'unicorn', pid: p.id, amount: UNICORN });
+    log(s, `Double 6! Unicorn moment: ${p.name} collects ${fmt(theme, UNICORN)} from the bank.`, 'good');
+    pay(s, p.id, UNICORN);
+  }
 }
 
 function checkWinner(s, theme) {
@@ -491,6 +709,8 @@ function goBankrupt(s, theme, pid) {
   });
   p.cash = 0;
   p.bankrupt = true;
+  p.loan = null; // the bank writes the loan off
+  if (s.takeover && s.takeover.pid === pid) s.takeover = null;
   s.outCount = (s.outCount || 0) + 1;
   p.outNo = s.outCount; // order of going out: 1 = first (used for final places)
   s.debts = s.debts.filter((d) => d.from !== pid);
@@ -510,9 +730,10 @@ function goBankrupt(s, theme, pid) {
     }
     creditor.cards.push(...p.cards);
     log(s, `${p.name} is bankrupt. ${creditor.name} takes ${fmt(theme, cash)} and ${owned.length} properties.`, 'bad');
+    checkIpo(s, theme);
   } else {
     for (const i of owned) { s.props[i].owner = null; s.props[i].mortgaged = false; }
-    for (const d of p.cards) s.decks[d].push(theme.cards[d].findIndex((c) => c.kind === 'jailFree'));
+    for (const d of p.cards) returnCard(s, theme, d);
     log(s, `${p.name} is bankrupt to the bank. Their properties return to the bank.`, 'bad');
   }
   p.cards = [];
@@ -613,15 +834,20 @@ export function tradeKey(t) {
 function blockedByDebt(s) { return s.debts.length > 0; }
 
 // ---------- the one entry point ----------
+// The rng of the action being applied (act is synchronous), for helpers deep in the rules (market mood).
+let RNG = Math.random;
 export function act(state, pid, action, theme, rng = Math.random) {
   const s = structuredClone(state);
   s.fxList = [];
+  RNG = rng;
   try {
     apply(s, pid, action || {}, theme, rng);
     return { state: s };
   } catch (e) {
     if (e instanceof GameError) return { error: e.message };
     throw e;
+  } finally {
+    RNG = Math.random;
   }
 }
 
@@ -644,15 +870,17 @@ function apply(s, pid, a, theme, rng) {
       s.dice = d;
       s.rollNo = (s.rollNo || 0) + 1;
       const isDouble = d[0] === d[1];
+      s.takeover = null; // an open takeover offer lapses once you roll on
       fx(s, { kind: 'dice', dice: d, pid: p.id });
       log(s, `${p.name} rolls ${d[0]} and ${d[1]}${isDouble ? ', a double' : ''}.`, 'roll');
+      rollBonus(s, theme, p, d);
       if (p.inJail) {
         if (isDouble) {
           p.inJail = false; p.jailTries = 0;
           log(s, `${p.name} rolls out of the ${theme.squares[10].name}.`, 'good');
           s.rollAgain = false;
-          moveBy(s, theme, p, d[0] + d[1]);
-          landOn(s, theme, p, d[0] + d[1], {}, rng);
+          moveBy(s, theme, p, d[0] + d[1], { dice: true });
+          landOn(s, theme, p, d[0] + d[1], { viaRoll: true }, rng);
           return;
         }
         p.jailTries += 1;
@@ -661,8 +889,8 @@ function apply(s, pid, a, theme, rng) {
           charge(s, theme, p.id, theme.jailFine, null, 'fine');
           p.inJail = false; p.jailTries = 0;
           s.rollAgain = false;
-          moveBy(s, theme, p, d[0] + d[1]);
-          landOn(s, theme, p, d[0] + d[1], {}, rng);
+          moveBy(s, theme, p, d[0] + d[1], { dice: true });
+          landOn(s, theme, p, d[0] + d[1], { viaRoll: true }, rng);
           return;
         }
         s.phase = 'end';
@@ -680,8 +908,8 @@ function apply(s, pid, a, theme, rng) {
       } else {
         s.rollAgain = false;
       }
-      moveBy(s, theme, p, d[0] + d[1]);
-      landOn(s, theme, p, d[0] + d[1], {}, rng);
+      moveBy(s, theme, p, d[0] + d[1], { dice: true });
+      landOn(s, theme, p, d[0] + d[1], { viaRoll: true }, rng);
       return;
     }
     case 'payFine': {
@@ -699,7 +927,7 @@ function apply(s, pid, a, theme, rng) {
       if (!myTurn || s.phase !== 'roll' || !p.inJail) fail(`You can only use the card on your turn, before rolling, while in the ${theme.squares[10].name}.`);
       if (!p.cards.length) fail('You have no get-out card.');
       const deckId = p.cards.shift();
-      s.decks[deckId].push(theme.cards[deckId].findIndex((c) => c.kind === 'jailFree'));
+      returnCard(s, theme, deckId);
       p.inJail = false; p.jailTries = 0;
       log(s, `${p.name} uses a get-out card.`);
       return;
@@ -717,6 +945,7 @@ function apply(s, pid, a, theme, rng) {
       log(s, `${p.name} buys ${sq.name} for ${fmt(theme, sq.price)}.`, 'good');
       s.phase = 'landed';
       afterLanding(s);
+      checkIpo(s, theme);
       return;
     }
     case 'decline': {
@@ -849,7 +1078,7 @@ function apply(s, pid, a, theme, rng) {
       if (p.cash < d.amount) fail(`You need ${fmt(theme, d.amount - p.cash)} more. Sell buildings or mortgage.`);
       p.cash -= d.amount;
       if (d.to) player(s, d.to).cash += d.amount;
-      else if (s.settings.jackpot) s.jackpot += d.amount;
+      else if (s.settings.jackpot && !NO_POT.has(d.reason)) s.jackpot += d.amount;
       s.debts.shift();
       fx(s, { kind: 'money', from: p.id, to: d.to, amount: d.amount });
       log(s, `${p.name} pays ${fmt(theme, d.amount)}${d.to ? ` to ${player(s, d.to).name}` : ''}.`);
@@ -935,6 +1164,40 @@ function apply(s, pid, a, theme, rng) {
       });
       fx(s, { kind: 'trade', a: A.id, b: B.id });
       log(s, `${B.name} accepts ${A.name}'s trade.`, 'trade');
+      checkIpo(s, theme);
+      return;
+    }
+    case 'takeover': {
+      const o = s.takeover;
+      if (!myTurn || !o || o.pid !== p.id || o.turnNo !== (s.turnNo || 0)) fail('There is no takeover you can make right now.');
+      if (blockedByDebt(s)) fail('Debts must be settled first.');
+      if (s.phase !== 'end' && s.phase !== 'roll') fail('Finish this step first.');
+      const why = takeoverProblem(s, theme, p.id, o.square);
+      if (why) { s.takeover = null; fail(why); }
+      const sq = theme.squares[o.square];
+      const price = takeoverPrice(sq);
+      if (p.cash < price) fail(`You need ${fmt(theme, price)} in cash to take over ${sq.name}.`);
+      const owner = player(s, s.props[o.square].owner);
+      p.cash -= price;
+      owner.cash += price;
+      s.props[o.square].owner = p.id;
+      s.takeover = null;
+      s.takeoverTurn = s.turnNo || 0;
+      s.trades = s.trades.filter((x) => {
+        try { sanitizeAssets(s, theme, x.from, x.give); sanitizeAssets(s, theme, x.to, x.get); return true; } catch { return false; }
+      });
+      fx(s, { kind: 'money', from: p.id, to: owner.id, amount: price });
+      fx(s, { kind: 'takeover', pid: p.id, from: owner.id, square: o.square, amount: price });
+      log(s, `Hostile takeover! ${p.name} buys ${sq.name} from ${owner.name} for ${fmt(theme, price)}.`, 'trade');
+      checkIpo(s, theme);
+      return;
+    }
+    case 'takeLoan': {
+      if (!ruleOn(s, 'vcLoan')) fail('VC loans are off in this game.');
+      if (p.loan) fail('You already have a VC loan. It is paid back the next time you pass Launch Day.');
+      p.loan = { amount: LOAN, repay: LOAN_REPAY, turnNo: s.turnNo || 0 };
+      pay(s, p.id, LOAN);
+      log(s, `${p.name} takes a ${fmt(theme, LOAN)} VC loan (pays back ${fmt(theme, LOAN_REPAY)} at the next ${theme.squares[0].name}).`, 'info');
       return;
     }
     default:

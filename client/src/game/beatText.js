@@ -18,7 +18,11 @@ export function beatText(f, g, you) {
     case 'pass': return f.landed
       ? { icon: 'go', eyebrow: START_NAME, main: `${s('collect', 'collects')} ${money(f.amount)}`, sub: 'This is the start square. You get this every time you land here or go past.', mood: 'happy', sound: 'salary' }
       : { icon: 'go', eyebrow: `Past ${START_NAME}`, main: `${s('collect', 'collects')} ${money(f.amount)}`, sub: 'Paid once every lap.', mood: 'happy', sound: 'salary' };
-    case 'card': { const c = cardParts(f.deck, f.card, f.text); return { icon: f.deck === 'pivot' ? 'chance' : 'chest', eyebrow: `${THEME.decks[f.deck].name} card · ${name}`, main: c.title, sub: c.text, mood: 'think', sound: 'card' }; }
+    case 'card': {
+      const c = f.title ? { title: f.title, text: f.text } : cardParts(f.deck, f.card, f.text);
+      const roll = f.roll ? ` · ${f.dice ? `fresh roll ${f.dice[0]}+${f.dice[1]} = ${f.roll}` : `roll ${f.roll}`}` : ' card';
+      return { icon: f.deck === 'pivot' ? 'chance' : 'chest', eyebrow: `${THEME.decks[f.deck].name}${roll} · ${name}`, main: c.title, sub: c.text, mood: 'think', sound: 'card' };
+    }
     case 'tax': return { icon: 'tax', eyebrow: sq.name, main: `${s('pay', 'pays')} ${money(f.amount)}`, sub: `A bill square: whoever lands here pays ${money(f.amount)} to ${taxPot}.`, mood: 'sad', sound: 'tax' };
     case 'rest': return { icon: 'parking', eyebrow: rest, main: f.skip ? s('take a break', 'takes a break') : s('stop for coffee', 'stops for coffee'),
       sub: `${f.pot ? `${own ? 'You collect' : 'They collect'} the ${money(f.pot)} pot. ` : ''}${f.skip ? `Nothing to pay, but ${own ? 'you miss your' : 'they miss their'} next turn.` : 'Nothing to pay, nothing to do.'}`, mood: 'rest', sound: 'rest' };

@@ -14,7 +14,7 @@ import { useState } from 'react';
 import Dialog, { ErrorNote } from './Dialog.jsx';
 import { Icon } from './icons.jsx';
 import {
-  mortgageProblem, mortgageValue, money, ownedBySet, playerOf, unmortgageCost, unmortgageProblem,
+  mortgageProblem, mortgageTerms, mortgageValue, money, ownedBySet, playerOf, unmortgageCost, unmortgageProblem,
 } from './rules.js';
 
 export default function MortgageDialog({ game, theme, you, onAct, error, onClose }) {
@@ -77,7 +77,7 @@ export default function MortgageDialog({ game, theme, you, onAct, error, onClose
                     <li key={i} className="fo-mt-row" data-mortgaged={pr.mortgaged ? '' : undefined}>
                       <div className="fo-mt-prop">
                         <span className="fo-mt-name">{sq.name}</span>
-                        <span className="fo-mt-meta">{why ? <span className="fo-warn">{why}</span> : tab === 'raise' ? `Price ${m(sq.price)}` : `Mortgaged for ${m(mortgageValue(sq))}`}</span>
+                        <span className="fo-mt-meta">{why ? <span className="fo-warn">{why}</span> : tab === 'raise' ? mortgageTerms(theme, sq) : `Mortgaged for ${m(mortgageValue(sq))} · lift for ${m(unmortgageCost(sq))}`}</span>
                       </div>
                       {tab === 'raise' ? (
                         <button type="button" className="fo-btn fo-btn-soft fo-btn-sm" disabled={!!why} onClick={() => onAct({ type: 'mortgage', square: i })}>

@@ -20,7 +20,7 @@ import { useState } from 'react';
 import Dialog, { ErrorNote, Levels } from './Dialog.jsx';
 import { Icon } from './icons.jsx';
 import {
-  HOTEL, money, mortgageProblem, mortgageValue, nameOf, ownedBySet, playerOf, raisableCash, sellGain, sellProblem,
+  HOTEL, money, mortgageProblem, mortgageTerms, mortgageValue, nameOf, ownedBySet, playerOf, raisableCash, sellGain, sellProblem,
 } from './rules.js';
 
 const REASONS = { rent: 'rent', tax: 'a tax square', card: 'a card', fine: 'the Notice Period fine', build: 'building' };
@@ -132,7 +132,7 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
                     Mortgage +{m(mortgageValue(sq))}<span className="fo-sr"> {sq.name}</span>
                   </button>
                 );
-                if (mortWhy) note = mortWhy;
+                note = mortWhy || mortgageTerms(theme, sq);
               }
               return (
                 <li key={i} className="fo-debt-row" data-done={pr.mortgaged ? '' : undefined}>

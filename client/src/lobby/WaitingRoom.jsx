@@ -5,6 +5,7 @@ import { BuddyPicker } from '../ui/Buddy.jsx';
 import { pickAvatar } from '../net.js';
 import { play } from '../sound.js';
 import { ModeButton } from '../bits.jsx';
+import { HOUSE_RULES } from '../../../shared/engine.js';
 import { Avatar, Logo, Spinner, PLAYER_COLORS, makeMoney } from './parts.jsx';
 import {
   msg, isComputer, seatedPlayers, MAX_PLAYERS, DEFAULT_SETTINGS, CASH_OPTIONS, TIMER_OPTIONS,
@@ -335,6 +336,15 @@ export default function WaitingRoom({
                   desc="Your turn ends by itself 3 seconds after your move is settled. Tap Wait for more time."
                   checked={s.autoEndTurn !== false} onChange={(v) => setSetting('autoEndTurn', v)} disabled={!isHost || !connected}
                 />
+              </details>
+              <details className="more">
+                <summary>Startup rules ({HOUSE_RULES.filter((r) => s[r.key] !== false).length} of {HOUSE_RULES.length} on)</summary>
+                {HOUSE_RULES.map((r) => (
+                  <Switch
+                    key={r.key} id={`${uid}-${r.key}`} icon="coins" label={r.title} desc={r.text}
+                    checked={s[r.key] !== false} onChange={(v) => setSetting(r.key, v)} disabled={!isHost || !connected}
+                  />
+                ))}
               </details>
             </div>
           </section>

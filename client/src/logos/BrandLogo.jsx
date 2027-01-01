@@ -2,7 +2,13 @@
 // until it stands out on the light and the dark board (faurus.css picks --ink-l or --ink-d). A drawn mark keeps each part's colour.
 // mono: the mark takes its parent's colour (a player's company tiles, where the tile is the group colour); knock-out
 // lines ('cut' parts of a drawn mark) then take the tile colour from --logo-cut. On the board they take the square's.
+// Official files first (official/index.js): the company's own logo file as an <img>, in the same box as the drawn mark.
+// A file on a transparent background sits on a small white rounded backplate so dark marks (Apple, TCS, Ola) read on the
+// dark board; an app-icon file (its own tile: Swiggy, Zomato, Faurus) needs none on the board. On a player's coloured
+// tile (mono) every official file gets the backplate. Brands with no official file keep the drawn marks below.
 import { BRANDS, fallbackBrand, readable } from './brands.js';
+import { officialLogo } from './official/index.js';
+import './official.css';
 
 export function FaurusMark({ size = 24, className = '', color = 'var(--f-accent)', mono = false }) {
   return (
@@ -24,9 +30,27 @@ function Part({ p, mono }) {
   return <path d={p.d} fill={ink} {...paint} />;
 }
 
+const PAD = 0.09; // the backplate's padding, as a share of the box height
+
+function OfficialLogo({ logo, cls, mono }) {
+  const plate = mono || !logo.own;
+  const wide = logo.ar >= 1.4;
+  // a wide box keeps the artwork's shape plus the padding; insets and corner radii are given as shares of the width
+  const box = wide ? (plate ? logo.ar * (1 - 2 * PAD) + 2 * PAD : logo.ar) : 1;
+  const pad = plate ? (logo.own ? PAD * 0.6 : PAD) : 0;
+  const style = { '--ol-px': `${(pad / box) * 100}%`, '--ol-py': `${pad * 100}%`, '--ol-rx': `${(0.18 / box) * 100}%`, ...(wide ? { aspectRatio: `${box}` } : null) };
+  return (
+    <span className={cls} data-kind="official" data-plate={plate ? 'true' : undefined} data-wide={wide ? 'true' : undefined} style={style} aria-hidden="true">
+      <img src={logo.url} alt="" draggable="false" decoding="async" />
+    </span>
+  );
+}
+
 export default function BrandLogo({ brand, name, className = '', mono = false }) {
-  const b = (brand && BRANDS[brand]) || fallbackBrand(name);
   const cls = `brand-logo ${className}`.trim();
+  const logo = officialLogo(brand, name);
+  if (logo) return <OfficialLogo logo={logo} cls={cls} mono={mono} />;
+  const b = (brand && BRANDS[brand]) || fallbackBrand(name);
   const ink = mono ? { color: 'inherit' } : readable(b.color);
   if (b.faurus) return <span className={cls} data-kind="faurus" style={mono ? ink : undefined} aria-hidden="true"><FaurusMark size="100%" color={b.color} mono={mono} /></span>;
   if (b.parts) {

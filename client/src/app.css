@@ -441,3 +441,21 @@ h1, h2, h3, p { margin: 0; }
 .desk-right .turn-money .fo-cash-delta { left: 0; top: calc(100% - 1px); font-size: 13px; }
 .desk-right .turn-head { padding-bottom: 18px; }
 .desk-left .fo-cash-delta { right: 0; top: 100%; font-size: 12.5px; }
+
+/* v0.4.2: market mood banner and the Pivot / Funding Round roll row in the board centre; the roll table in the square popup */
+.mood-banner { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; padding: 6px 14px; border-radius: 12px;
+  border: 2px solid var(--mood, #f5b400); background: color-mix(in srgb, var(--mood, #f5b400) 16%, transparent); max-width: 100%; }
+.mood-banner[data-mood="bull"] { --mood: #1faf6e; }
+.mood-banner[data-mood="bear"] { --mood: #e5484d; }
+.mood-banner[data-mood="winter"] { --mood: #4c9ee8; }
+.mood-kicker { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; opacity: .8; }
+.mood-title { font-size: clamp(15px, calc(var(--cell, 40px) * 0.42), 22px); line-height: 1.1; }
+.mood-text { font-size: 12px; opacity: .9; }
+.table-roll { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; line-height: 1.3; max-width: 100%; text-align: left; }
+.table-roll-num { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; font-weight: 700;
+  background: var(--f-accent, #161816); color: var(--f-ink, #fff); font-variant-numeric: tabular-nums; }
+.sq-roll-table th[scope="row"] { width: 3em; font-weight: 700; font-variant-numeric: tabular-nums; vertical-align: top; }
+.sq-roll-table thead th { font-size: 12px; color: var(--f-muted); }
+.sq-roll-table tr[aria-current="true"] { background: color-mix(in srgb, var(--f-accent, #161816) 8%, transparent); }
+.sq-roll-text { color: var(--f-muted); font-size: 13px; }
+.sq-roll-table td { text-align: left; }
