@@ -12,6 +12,7 @@ import { THEME, SQUARES, money, JAIL_NAME } from '../theme.js';
 import { useNow, isOrderLine, TurnOrder } from '../bits.jsx';
 import { squareSummary, playerById, actionModel, SHORTCUTS } from './logic.js';
 import { W } from '../words.js';
+import { handoverSummary, cciSummary } from './FairPlay.jsx';
 
 const bandOf = (i) => { const sq = THEME.squares[i]; return SQUARES[i]?.band || (sq && sq.group ? THEME.groups[sq.group].color : null); };
 
@@ -23,7 +24,7 @@ function Mark({ i, className = 'landed-mark', always = false }) {
   return iconForType(sq?.type) ? <Icon name={iconForType(sq.type)} className={className} size={24} /> : null;
 }
 
-export default function Centre({ g, view, room, you, roll, dieSize, shownPos, skew, beat, moods, playing, big, paused, onOpen, onDetail }) {
+export default function Centre({ g, view, room, you, roll, dieSize, shownPos, skew, beat, moods, playing, big, paused, onOpen, onDetail, onHandover }) {
   const over = g.phase === 'over' && !playing;
   const cur = view.players[view.turn] || view.players[0];
   const pos = shownPos[cur.id] ?? cur.pos;
@@ -99,6 +100,8 @@ export default function Centre({ g, view, room, you, roll, dieSize, shownPos, sk
   const lastTurnSeq = [...g.log].reverse().find((l) => l.kind === 'turn')?.seq || 0;
   const tr = !over && !playing && g.tableRoll && g.tableRoll.seq > lastTurnSeq ? g.tableRoll : null;
   const trWho = tr ? playerById(g, tr.pid) : null;
+  const cci = cciSummary(g, you); // v0.4.3 fair play notes
+  const hoLine = handoverSummary(g, you);
   return (
     <div className="centre" data-deciding={deciding ? 'true' : undefined}>
       {mood ? (
@@ -128,6 +131,15 @@ export default function Centre({ g, view, room, you, roll, dieSize, shownPos, sk
         <p className="table-roll" aria-live="polite">
           <span className="table-roll-num" aria-label={`roll ${tr.total}`}>{tr.total}</span>
           <span><b>{THEME.decks[tr.deck]?.name} row {tr.total}</b>{tr.dice ? ` (fresh roll ${tr.dice[0]}+${tr.dice[1]})` : ''} · {trWho?.id === you ? 'you' : trWho?.name}: <b>{tr.title}</b>. {tr.text}</span>
+        </p>
+      ) : null}
+      {!playing && !deciding && !beat && cci ? (
+        <p className="fair-note" data-kind="cci" aria-live="polite"><b>{cci.title}:</b> {cci.text}</p>
+      ) : null}
+      {!playing && !deciding && !beat && hoLine ? (
+        <p className="fair-note" data-kind="handover" aria-live="polite">
+          {hoLine}
+          {g.handover.to === you && (g.handover.mortgaged || []).length && onHandover ? <> <button type="button" className="link-btn" onClick={onHandover}>Lift mortgages</button></> : null}
         </p>
       ) : null}
       {!over && !deciding && !beat && (g.bank.houses <= 4 || g.bank.hotels <= 1) ? (

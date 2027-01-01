@@ -16,7 +16,8 @@ import { TradeDialog, BuildDialog, MortgageDialog, DebtDialog, AuctionDialog, Wi
 import useGameFx, { buzz } from './useGameFx.js';
 import Centre from './Centre.jsx';
 import { Tabs, TurnHeader, ActionPanel, Offers, MoneyLog, MyTickets, SquareActions, MenuDialog, VoteLine, PauseRequestLine } from './Panels.jsx';
-import { SquareSheet, BoardGuide, EndVoteSheet, PausedBanner } from './Sheets.jsx';
+import { SquareSheet, EndVoteSheet, PausedBanner } from './Sheets.jsx';
+import { HandoverDialog, handoverCard, boycottBadges, RulesSheet, RulesFab, LoanDialog } from './FairPlay.jsx';
 import { pausedOf, pauseRequestOf, whoIsBack, endVoteOf } from './protocol.js';
 import { toast } from '../net.js';
 import { boardView, panelPlayers, standings, mustAct as mustActOf } from './logic.js';
@@ -93,6 +94,7 @@ export default function GameScreen({ room, you, skew }) {
   const onChip = useCallback((i) => { setSelected(i); setExpanded(false); }, []);
   const onOpen = useCallback((what) => {
     if (what === 'vote') { setHidden((h) => ({ ...h, vote: null })); return; }
+    if (what === 'handover') { setHidden((h) => ({ ...h, handover: null })); setDialog(null); return; }
     if (what === 'debt') { setHidden((h) => ({ ...h, debt: null })); setDialog(null); } else if (what === 'auction') { setHidden((h) => ({ ...h, auction: null })); setDialog(null); } else setDialog(what);
   }, []);
 
@@ -112,6 +114,11 @@ export default function GameScreen({ room, you, skew }) {
   const err = recentError();
 
   const showVote = !!vote && hidden.vote !== voteKey && !dialog && !showDebt && !over && selected == null;
+  // v0.4.3: the bankruptcy hand-over card, for the receiver, until closed (remembered on this device), for 3 turns at most
+  const ho = g.handover && g.handover.to === you ? g.handover : null;
+  const hoKey = ho ? `folonomy:handover:${room.code}:${ho.seq}` : null;
+  const showHandover = !!ho && !over && !playing && hidden.handover !== ho.seq && !dialog && !showDebt && !showAuction && !showVote && selected == null
+    && (g.turnNo || 0) - (ho.turnNo || 0) <= 3 && !seenHandover(hoKey) && !!handoverCard(g, you);
   const header = <TurnHeader g={seen} room={room} you={you} skew={skew} mood={players.find((p) => p.id === you)?.mood} onMenu={() => setDialog('menu')} />;
   const actions = (
     <>
@@ -145,11 +152,11 @@ export default function GameScreen({ room, you, skew }) {
   );
   const board = (
     <main className="game-board" aria-label="Board">
-      <Board badges={potBadge(g)} squares={SQUARES} owners={view.owners} buildings={view.buildings} mortgaged={view.mortgaged} tokens={view.tokens}
+      <Board badges={{ ...boycottBadges(g), ...(potBadge(g) || {}) }} squares={SQUARES} owners={view.owners} buildings={view.buildings} mortgaged={view.mortgaged} tokens={view.tokens}
         currentPlayerId={over ? null : cur.id} detailSquare={null} onSquareClick={openSquare}
         overlay={overlay} formatMoney={money} typeLabels={TYPE_LABELS} hopMs={HOP_MS}
         label="Folonomy board. Tap a square for details.">
-        <Centre g={g} room={room} you={you} roll={roll} dieSize={wide ? 54 : 34} shownPos={shownPos} skew={skew} beat={beat} moods={moods} playing={playing} big={roomy} paused={!!paused} view={seen} onOpen={onOpen} onDetail={openSquare} />
+        <Centre g={g} room={room} you={you} onHandover={() => { markUnseen(hoKey); onOpen('handover'); }} roll={roll} dieSize={wide ? 54 : 34} shownPos={shownPos} skew={skew} beat={beat} moods={moods} playing={playing} big={roomy} paused={!!paused} view={seen} onOpen={onOpen} onDetail={openSquare} />
       </Board>
     </main>
   );
@@ -221,7 +228,10 @@ export default function GameScreen({ room, you, skew }) {
           onLeave={leaveRoom} onClose={() => setHidden((h) => ({ ...h, winner: true }))} />
       )}
       <MenuDialog open={dialog === 'menu'} onClose={() => setDialog(null)} room={room} you={you} onGuide={() => setDialog('guide')} />
-      <BoardGuide open={dialog === 'guide'} g={g} onClose={() => { markGuideSeen(); setDialog(null); }} />
+      <RulesSheet open={dialog === 'guide'} g={g} onClose={() => { markGuideSeen(); setDialog(null); }} />
+      {showHandover && <HandoverDialog g={g} you={you} onClose={() => { markSeen(hoKey); setHidden((h) => ({ ...h, handover: ho.seq })); }} />}
+      <RulesFab onOpen={() => setDialog('guide')} />
+      {dialog === 'loan' && <LoanDialog g={g} you={you} onClose={() => setDialog(null)} />}
       <SquareSheet g={g} i={showDebt || showAuction ? null : selected} you={you} onClose={() => setSelected(null)} onGuide={() => { setSelected(null); setDialog('guide'); }}>
         {selected != null ? <SquareActions g={g} i={selected} you={you} /> : null}
       </SquareSheet>
@@ -260,6 +270,9 @@ function Results({ g, room, you, onOpen }) {
 // "First game? Board guide": shown until the guide has been opened once on this device.
 const GUIDE_KEY = 'folonomy:guideSeen';
 function markGuideSeen() { try { localStorage.setItem(GUIDE_KEY, '1'); } catch { /* ignore */ } }
+function seenHandover(key) { try { return !!key && localStorage.getItem(key) === '1'; } catch { return false; } }
+function markUnseen(key) { try { if (key) localStorage.removeItem(key); } catch { /* ignore */ } }
+function markSeen(key) { try { if (key) localStorage.setItem(key, '1'); } catch { /* ignore */ } }
 
 // v0.4.2: the café pot, live on its square (only when the pot rule is on)
 function potBadge(g) {

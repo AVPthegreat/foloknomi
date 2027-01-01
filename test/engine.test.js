@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 // Rule tests run on the frozen classic board (test/fixtures/classic-theme.js); the real v0.4 board has its own tests in test/theme-v4.test.js.
 import THEME from './fixtures/classic-theme.js';
 import {
-  RULE_KEYS, createGame, act, rentFor, netWorth, cleanSettings, buildProblem, mortgageValue, unmortgageCost, whoMustAct, liquidationValue,
+  RULE_KEYS, ALL_RULE_KEYS, createGame, act, rentFor, netWorth, cleanSettings, buildProblem, mortgageValue, unmortgageCost, whoMustAct, liquidationValue,
   finalStandings,
 } from '../shared/engine.js';
 
@@ -17,7 +17,7 @@ const dice = (...faces) => {
   };
 };
 const IDS = ['a', 'b', 'c', 'd'];
-const RULES_OFF = Object.fromEntries(RULE_KEYS.map((k) => [k, false])); // v0.4.2 house rules off: these tests pin the older rules
+const RULES_OFF = Object.fromEntries(ALL_RULE_KEYS.map((k) => [k, false])); // v0.4.2 house rules off: these tests pin the older rules
 function setup(n = 2, settings = {}) {
   return createGame({ players: IDS.slice(0, n).map((id) => ({ id, name: id.toUpperCase() })), settings: { ...RULES_OFF, ...settings }, theme: THEME, rng: () => 0.3 });
 }

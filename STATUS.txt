@@ -4,6 +4,25 @@ Docker (VERIFIED 2026-12-25 with this exact command on a spare port: health 200,
 Works now: rooms + join by code, reconnect after refresh, spectators, chat, log, roll/move, doubles, buy, auctions, rent (sets/houses/hotels/clouds/infra), build/sell evenly, mortgage, cards, Notice Period (lock-up), tax, debts, bankruptcy, win, trades (basic), house rules.
 Restart needed for newer versions: will be noted below with a time.
 
+READY v0.4.3 2027-01-01 UTC branch jan1-043 (worktree /home/faurus/dev/folonomy-wt-043, cut from next = v0.4.2). Restart keeps running games (theme.version stays 4, board unchanged).
+  FAIR PLAY (lobby group "Fair play", 6 switches; ON for restored games as marked): CCI fair-rent rule ON (one rent above 5,000: 20% of it, to 10, into the café pot, or the bank if the pot is off; log + centre note);
+    Underdog salary ON (poorest player still in by net worth, ties all, gets 1.5x salary; nobody while everyone is level); Wealth tax ON (richest pays 5% of net worth, to 10, at Launch Day, pot if on else bank);
+    Rent cap OFF (no rent above 8,000); Boycott OFF (once per game per player; 2 players on one company = no rent there for one full round, "Boycott" badge on the square, button in the company popup);
+    Keep inherited mortgages ON (the founder's change via Ted: a bankruptcy to a player charges nothing for mortgaged companies; OFF = classic 10% at once).
+  HAND-OVER CARD: the receiver sees "You got N companies from X (M mortgaged)", "Nothing to pay now..." (or the classic interest line), per company "Lift now for Rs B" (only when affordable) and "Keep mortgaged"; everyone else a one-line centre summary.
+  VC LOAN (founder's final shape via Ted): borrow 5,000 / 10,000 / 15,000, pay back 120%; at each Launch Day at least 25% of the total is due; Repay now any amount any time (money panel line "VC loan: Rs X left, at least Rs Y per round" + loan dialog);
+    borrow again while open principal stays at or under 15,000. Open v0.4.2 loans migrate to 6,000 left, 1,500 minimum.
+  RULES BUTTON: round RULES button bottom right (laptop + phone); it and "How to play" open one searchable sheet: room settings, Fair play + Startup rules with ON/OFF, game rules (by heading), squares, both roll tables.
+  PHONE: market-mood banner no longer under the top-row tokens (0 overlaps measured); centre notes fit (the "you are on" card gives way to a fair-play note on phones).
+  Rules text: rules_panel + rules_text updated (Fair play section, loan, bankruptcy/mortgages), theme re-imported.
+  Proof: 205 vitest (was 184): test/v043.test.js 21 tests (each rule, hand-over both ways + card data, loan instalments/amounts/limit/repay/migration, boycott, rules sheet), test/v043.server.test.js real-server restore of a v0.4.2-shaped save; client npm run build ok;
+    game length 30 games x 4 computers, default rules: all 30 finished, median 96 turns (avg 155; 1 game went to the 1,500-turn stalemate resign); rules off (same seeds): median 93, avg 114.
+    Leader at turn 60 still wins: 22/27 with the catch-up rules vs 20/27 without (computers only; no measurable catch-up effect in bot games, see note).
+    Restore test on a COPY of state-prod/folonomy-rooms.json, v0.4.3 on 127.0.0.1:8820: both running games (NBAC turn 18, FXBE turn 45) restored, not closed, Fair play defaults set, the player to move rolled; FXBE's open loan {5000, 6000} became 6,000 left / 1,500 min, a 500 Repay now worked.
+    Headless browser (crafted saves on :8821 + a live 1 human vs 3 computers game): hand-over card, Lift now / Keep mortgaged, CCI note, phone mood 0 token overlaps, RULES sheet + search, lobby Fair play (4 of 6 on), loan dialog, 0 page errors. Shots: scratchpad folo-043/.
+  Note: catch-up rules did not change how often the early leader wins among computers (they do not react to them); they move money (CCI, wealth tax) but rents of 10,000+ outweigh a 5% tax per lap. Stronger levers if wanted: rent cap ON, CCI at a lower threshold.
+  Deploy: copy branch jan1-043 (client/dist is built and committed) + node_modules from the main folder, restart with the same STATE_DIR.
+
 READY v0.4.2 2027-01-01 UTC branch jan1-042 (worktree /home/faurus/dev/folonomy-wt-042, cut from jan1-041 = v0.4.1). Restart keeps running games (theme.version stays 4, board unchanged).
   RULES (each a lobby "Startup rules" switch, default ON, ON for restored games too): Dividend Day (2% of each unmortgaged company at Launch Day, to 10); exact landing on Launch Day by the dice = double salary;
     snake eyes = bug bounty (every other player pays 500, debts allowed); double 6 = unicorn (+1,500 from the bank); hostile takeover (2+ of a colour, land on an opponent's company of it with no offices, not mortgaged: after rent buy it at 1.5x, owner cannot refuse, one per turn);

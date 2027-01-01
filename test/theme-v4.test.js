@@ -5,13 +5,13 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import THEME from '../shared/theme.js';
 import {
-  RULE_KEYS, createGame, act, rentFor, buildProblem, mortgageProblem, cleanSettings, defaultSettings, rollDice, ownsSet, buildableGroups,
+  RULE_KEYS, ALL_RULE_KEYS, createGame, act, rentFor, buildProblem, mortgageProblem, cleanSettings, defaultSettings, rollDice, ownsSet, buildableGroups,
 } from '../shared/engine.js';
 import { ROOT } from './server-helpers.js';
 
 const dice = (...faces) => { let i = 0; return () => { const v = faces[i % faces.length]; i += 1; return (v - 0.5) / 6; }; };
 const IDS = ['a', 'b', 'c', 'd'];
-const RULES_OFF = Object.fromEntries(RULE_KEYS.map((k) => [k, false])); // v0.4.2 house rules off: these tests pin the older rules
+const RULES_OFF = Object.fromEntries(ALL_RULE_KEYS.map((k) => [k, false])); // v0.4.2 house rules off: these tests pin the older rules
 const setup = (n = 2, settings = {}) => createGame({ players: IDS.slice(0, n).map((id) => ({ id, name: id.toUpperCase() })), settings: { ...RULES_OFF, ...settings }, theme: THEME, rng: () => 0.3 });
 const ok = (s, pid, a, rng = Math.random) => { const r = act(s, pid, a, THEME, rng); if (r.error) throw new Error(r.error); return r.state; };
 const P = (s, id) => s.players.find((p) => p.id === id);

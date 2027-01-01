@@ -459,3 +459,64 @@ h1, h2, h3, p { margin: 0; }
 .sq-roll-table tr[aria-current="true"] { background: color-mix(in srgb, var(--f-accent, #161816) 8%, transparent); }
 .sq-roll-text { color: var(--f-muted); font-size: 13px; }
 .sq-roll-table td { text-align: left; }
+
+/* v0.4.3 fair play: centre notes, the hand-over card, the RULES button and sheet */
+.fair-note { margin: 0; max-width: min(100%, 34em); padding: 6px 10px; border-radius: 10px; font-size: 13px; line-height: 1.35; text-align: center; text-wrap: pretty;
+  border: 1px solid var(--f-line2, rgba(255,255,255,.18)); background: color-mix(in srgb, var(--f-b2, #222) 88%, transparent); }
+.fair-note[data-kind="cci"] { border-color: color-mix(in srgb, #f5b400 60%, transparent); }
+.fair-note .link-btn { font-size: inherit; }
+.handover { display: grid; gap: 10px; }
+.handover p { margin: 0; line-height: 1.45; }
+.handover-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.handover-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--f-line, rgba(255,255,255,.12)); }
+.handover-list li > :last-child { grid-column: 1 / -1; }
+.handover-name { font-weight: 600; }
+.handover-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.handover-done { font-weight: 600; color: #1faf6e; }
+.game .rules-fab { position: fixed; z-index: 30; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom));
+  width: 56px; height: 56px; padding: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  border: 2px solid var(--f-bg, #0b0d0b); background: var(--f-accent, #00d98b); color: var(--f-on-accent, #0b0d0b);
+  font-family: var(--f-font, system-ui); font-weight: 800; font-size: 10.5px; line-height: 1; letter-spacing: .02em; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.game .rules-fab:focus-visible { outline: 3px solid var(--f-text, #fff); outline-offset: 2px; }
+.game[data-layout="phone"] .rules-fab { width: 50px; height: 50px; font-size: 9.5px; right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); }
+/* room under the RULES button, so it never covers the last action, ticket or chat line */
+.game[data-layout="desk"] .desk-right { padding-bottom: 70px; }
+.game:not([data-layout="desk"]) .side-scroll { padding-bottom: 72px; }
+.rules-all { display: grid; gap: 10px; }
+.rules-search { display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--f-line2, rgba(255,255,255,.2)); background: var(--f-b1, transparent); }
+.rules-search input { flex: 1; min-width: 0; min-height: 42px; border: 0; background: transparent; color: inherit; font: inherit; outline: none; }
+.rules-room { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; font-size: 13px; }
+.rules-room div { display: flex; gap: 6px; }
+.rules-room dt { color: var(--f-muted); }
+.rules-room dd { margin: 0; font-weight: 700; }
+.rules-sec { border-top: 1px solid var(--f-line, rgba(255,255,255,.12)); padding-top: 4px; }
+.rules-sec[open] { display: grid; gap: 10px; }
+.rules-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rules-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; font-size: 14px; line-height: 1.45; }
+.rules-pill { min-width: 38px; text-align: center; padding: 2px 6px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: .04em; }
+.rules-pill[data-on="true"] { background: #1faf6e; color: #04140c; }
+.rules-pill[data-on="false"] { background: transparent; color: var(--f-muted); border: 1px solid var(--f-line2, rgba(255,255,255,.25)); }
+.rules-basic h3 { margin: 6px 0 4px; font-size: 14px; }
+.rules-basic p { margin: 0 0 6px; font-size: 14px; line-height: 1.5; }
+/* v0.4.3 phone: the market-mood banner sits clear of the tokens on the top row (they stand just inside the centre) */
+@container fo-board (max-width: 640px) {
+  .fo-center-content:has(.mood-banner), .fo-center-content:has(.fair-note) { justify-content: safe center; padding-block: calc(var(--cell) * 1.15); gap: calc(var(--cell) * 0.22); }
+  .mood-banner { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 6px; padding: 3px 10px; }
+  .mood-kicker { display: none; }
+  .mood-title { font-size: 14px; }
+  .mood-text { font-size: 11px; }
+  .fair-note { font-size: 11.5px; padding: 4px 8px; line-height: 1.3; }
+  /* a fair-play note says what just happened; the "you are on" card gives way to it on a phone */
+  .centre:has(.fair-note) > .landed { display: none; }
+}
+/* v0.4.3: an open VC loan on the money panel, with Repay now */
+.loan-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 0 0 8px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, #f5b400 55%, transparent); font-size: 13.5px; line-height: 1.35; }
+.loan-dlg { display: grid; gap: 12px; }
+.loan-dlg p { margin: 0; }
+.loan-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.loan-opts .btn { display: grid; gap: 2px; justify-items: start; text-align: left; padding: 10px 12px; min-height: 56px; }
+.loan-opts .btn[aria-disabled="true"], .loan-repay .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.loan-repay { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.loan-repay label { display: grid; gap: 4px; }
+.loan-repay input { width: 9em; min-height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--f-line2, rgba(255,255,255,.25)); background: transparent; color: inherit; font: inherit; }

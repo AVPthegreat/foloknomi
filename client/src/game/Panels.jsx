@@ -7,7 +7,8 @@ import { act, send, leaveRoom, toast } from '../net.js';
 import { THEME, money, JAIL_NAME } from '../theme.js';
 import { Avatar, Modal, useNow, ModeButton } from '../bits.jsx';
 import { useMode, setMode } from '../mode.js';
-import { SHORTCUTS, actionModel, auctionView, offersView, myMoney, squareActions, ticketsOf } from './logic.js';
+import { SHORTCUTS, actionModel, auctionView, offersView, myMoney, squareActions, ticketsOf, repayModel } from './logic.js';
+import { loanLeft } from '../../../shared/engine.js';
 import { W } from '../words.js';
 import { BuddyPicker } from '../ui/Buddy.jsx';
 import { pickAvatar } from '../net.js';
@@ -285,8 +286,17 @@ export function MoneyLog({ g, you }) {
   const me = g.players.find((p) => p.id === you);
   if (!me) return <p className="note">Watchers have no money. Take a seat in the next game.</p>;
   const { rows, got, paid } = myMoney(g, me);
+  const left = loanLeft(me);
+  const repay = left > 0 && !me.bankrupt ? repayModel(me, left, g.phase === 'auction', (g.debts || []).some((d) => d.from === you)) : null;
   return (
     <div className="money-log">
+      {repay ? (
+        <p className="loan-line" role="status">
+          <span><b>VC loan:</b> <b className="fo-num">{money(left)}</b> left, at least <span className="fo-num">{money(me.loan.instalment || 1500)}</span> per round</span>
+          <button type="button" className="btn btn-sm" aria-disabled={repay.disabled ? 'true' : undefined}
+            onClick={() => { if (repay.disabled) toast(repay.reason); else act(repay.action); }}>{repay.amount >= left ? 'Repay now' : `Repay ${money(repay.amount)} now`}</button>
+        </p>
+      ) : null}
       <p className="money-sum"><span>In <b className="fo-num pos">{money(got)}</b></span><span>Out <b className="fo-num neg">{money(paid)}</b></span></p>
       {rows.length ? (
         <ol className="money-rows">
@@ -309,6 +319,7 @@ export function SquareActions({ g, i, you }) {
   if (!m.items.length) return m.note ? <p className="detail-note">{m.note}</p> : null;
   return (
     <div className="detail-actions">
+      {m.note ? <p className="detail-note">{m.note}</p> : null}
       <div className="detail-btns">
         {m.items.map((x) => (
           <button key={x.k} type="button" className="btn btn-sm" aria-disabled={x.why ? 'true' : undefined}

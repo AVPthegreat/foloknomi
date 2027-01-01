@@ -1,4 +1,4 @@
-# Folonomy wire protocol (v0.4.2)
+# Folonomy wire protocol (v0.4.3)
 
 The server owns the game. A client only renders snapshots and sends intents; every intent is checked again on the
 server. One WebSocket per tab: `ws(s)://<host>/ws` (same host and port as the page). Messages are JSON objects with
@@ -62,7 +62,9 @@ Nothing from v0.1 was renamed or removed.
 | `acceptTrade` / `declineTrade` | `id` | the receiver (`trade.to`). Accept re-checks everything; receiving a mortgaged property costs 10% interest. |
 | `cancelTrade` | `id` | the sender. |
 | `takeover` | | v0.4.2 hostile takeover: your turn, `game.takeover.pid` is you and `game.takeover.turnNo === game.turnNo`, no debts, `phase` 'end' or 'roll'; cash >= `takeoverPrice` (1.5x price, to 10). The owner gets the money. |
-| `takeLoan` | | v0.4.2 VC loan: any time while you are in the game, `settings.vcLoan` on, no loan yet (`player.loan === null`). You get 5,000; 6,000 is charged (a normal payment, debts allowed) the next time you pass Launch Day. |
+| `takeLoan` | `amount?` | VC loan (v0.4.3 shape): `amount` 5,000 / 10,000 / 15,000 (default 5,000), `settings.vcLoan` on, any time. Pay back 120%. Allowed while a loan is open as long as the open principal (`loanPrincipal`, what is left / 1.2) plus `amount` stays at or under 15,000; it joins the open loan. |
+| `repayLoan` | `amount?` | v0.4.3: pay back any part (`amount`, capped at what is left) or all (no amount) of the VC loan, any time except during an auction, no penalty; needs the cash and no debt of yours. To the bank, never the café pot. |
+| `boycott` | `square` | v0.4.3 Fair play (`settings.boycott`, default OFF): once per game (`player.boycott` = the square), join a boycott of a company owned by another player. 2 players on one company = no rent there through `game.boycotts[sq].until` (turnNo; one full round). Checks: `boycottProblem`. |
 
 Errors never change state: you get `{ t: 'error', message }` with a plain sentence to show the player.
 
@@ -368,3 +370,26 @@ Computers: take over when they keep 1.5x their reserve; take a VC loan only when
 Client: lobby "Startup rules" switches; Pivot / Funding squares open the full 2..12 table in the rules popup; market mood banner and the applied row in the board centre; VC loan and Take over buttons in the actions panel; the café pot as a live badge on the café square and in its popup;
 mortgage rows, the Raise-money dialog and the company card say "You get X now · to lift the mortgage later you pay Y" (Y = the engine's `unmortgageCost`); official logo files (client/src/logos/official, drawn marks as fallback).
 
+## v0.4.3 Fair play, bankruptcy hand-over, VC loan, RULES sheet (1 Jan 2027)
+
+Settings (room `settings` and `game.settings`, booleans; `FAIR_RULES` in shared/engine.js has key, default, title, one line; lobby group "Fair play"):
+`cci` (ON: one rent above 5,000 pays 20% of it, to 10, into the café pot, or the bank if the pot is off; the owner gets the rest; two charges, so a short payer owes two debts: `rent` to the owner, `cci` to the bank/pot),
+`underdog` (ON: the poorest player still in, by `netWorth`, gets half a salary extra at Launch Day = 1.5x; ties: all tied; nobody while everyone is level; no salary in a Funding winter means no bonus),
+`wealthTax` (ON: the richest player pays 5% of their net worth, to 10, when passing or landing on Launch Day, into the pot if on, else the bank; ranks are taken as they arrive, before any money moves),
+`rentCap` (OFF: no single rent above 8,000; applied in `rentFor` after the market mood), `boycott` (OFF: see the action), `keepMortgages` (ON: a bankruptcy to a player charges the receiver nothing for mortgaged companies; OFF = the classic 10% of each at once).
+A missing key (older snapshot) means the rule's default (`ruleOn`). The 8 startup rules (`RULE_KEYS`) are unchanged; `ALL_RULE_KEYS` = both lists.
+
+New game fields: `boycotts` (`{square: {by: [pid], until: turnNo|null}}`), `cci` (`{seq, turnNo, pid, owner, square, rent, cut, toPot}`: the last CCI cut; the centre shows it during that turn), `handover` (the last bankruptcy to a player:
+`{seq, turnNo, from, fromName, to, toName, cash, squares: [idx], mortgaged: [{square, interest, lift}], keep, interest, interestPaid}`). Players: `boycott` (square or null), `loan` (`{amount, repay, left, instalment, turnNo}` or null).
+New log kind `cci`; new fx kinds `cci` (`pid, owner, square, rent, cut, toPot`) and `boycott` (`square, by, owner`).
+
+VC loan: 120% back; at each Launch Day the minimum instalment `loan.instalment` = 25% of the total to repay (`loan.repay`, to 10) or what is left is charged (debts allowed); `repayLoan` pays more any time. Net worth counts `loan.left`.
+Computers: take a 5,000 loan only in debt with a set to keep (as before), repay early once 3x their reserve is left, join a boycott already called on the leader (or call one on the leader's dearest rent) when the rule is on.
+
+Client: the receiver of a bankruptcy gets a card "You got N companies from X (M mortgaged)" with per company "Lift now for Rs B" (only when affordable) and "Keep mortgaged" (the classic text when `keep` is false);
+everyone else a one-line summary in the board centre; the CCI note in the centre; boycotted companies carry a "Boycott" badge and a Boycott / Join button in their popup; a round RULES button (bottom right, laptop and phone)
+and "How to play" open one searchable sheet: this room's settings, Fair play and Startup rules with ON/OFF, the game rules (theme `rulesText` by heading), the squares, both roll tables; the money panel shows
+"VC loan: Rs X left, at least Rs Y per round" with Repay now; the VC loan button opens a dialog (borrow 5,000 / 10,000 / 15,000, repay any amount). Phone: the market-mood banner no longer runs under the tokens of the top row.
+
+Restore: `theme.version` stays 4, board unchanged; `migrateGame` adds the Fair play defaults (cci/underdog/wealthTax/keepMortgages ON, rentCap/boycott OFF), `boycotts: {}`, `cci`/`handover` null, `player.boycott` null, and turns an open v0.4.2 loan
+`{amount, repay, turnNo}` into `{..., left: repay, instalment: 25% of repay}` (nothing of it had been paid: it was due at once).

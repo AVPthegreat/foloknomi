@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import THEME from '../shared/theme.js';
 import {
-  createGame, act, rentFor, netWorth, migrateGame, RULE_KEYS, HOUSE_RULES, defaultSettings, cleanSettings, takeoverPrice,
+  createGame, act, rentFor, netWorth, migrateGame, RULE_KEYS, ALL_RULE_KEYS, HOUSE_RULES, defaultSettings, cleanSettings, takeoverPrice,
   BOUNTY, UNICORN, LOAN, LOAN_REPAY, IPO_PAY, MOODS,
 } from '../shared/engine.js';
 import { botAction, STALEMATE_TURNS } from '../shared/bot.js';
@@ -10,7 +10,7 @@ import { botAction, STALEMATE_TURNS } from '../shared/bot.js';
 // dice(a, b, ...) feeds these faces to rollDice in order (then repeats)
 const dice = (...faces) => { let i = 0; return () => { const v = faces[i % faces.length]; i += 1; return (v - 0.5) / 6; }; };
 const IDS = ['a', 'b', 'c', 'd'];
-const OFF = Object.fromEntries(RULE_KEYS.map((k) => [k, false]));
+const OFF = Object.fromEntries(ALL_RULE_KEYS.map((k) => [k, false]));
 // only the named rules on (so each test sees one rule at a time); jackpot off so bank payments are plain
 const only = (...keys) => ({ ...OFF, jackpot: false, ...Object.fromEntries(keys.map((k) => [k, true])) });
 const setup = (settings = {}, n = 2) => createGame({ players: IDS.slice(0, n).map((id) => ({ id, name: id.toUpperCase() })), settings, theme: THEME, rng: () => 0.3 });
@@ -190,7 +190,7 @@ describe('market mood', () => {
 });
 
 describe('VC loan', () => {
-  it('take 5,000 (one at a time), 6,000 paid back at the next Launch Day, not into the café pot; counts against net worth', () => {
+  it('take 5,000 (one at a time), paid back 1,500 per Launch Day, not into the café pot; counts against net worth', () => {
     let s = turnTo(setup({ ...only('vcLoan'), jackpot: true }), 'a');
     const cash = P(s, 'a').cash;
     const w0 = netWorth(s, THEME, 'a');
@@ -198,21 +198,23 @@ describe('VC loan', () => {
     expect(P(s, 'a').cash).toBe(cash + LOAN);
     expect(P(s, 'a').loan).toMatchObject({ amount: LOAN, repay: LOAN_REPAY });
     expect(netWorth(s, THEME, 'a')).toBe(w0 + LOAN - LOAN_REPAY);
-    expect(no(s, 'a', { type: 'takeLoan' })).toMatch(/already have a VC loan/);
+    expect(no(s, 'a', { type: 'takeLoan', amount: 15000 })).toMatch(/at most 15,000 at a time/); // v0.4.3: borrow more up to 15,000 open
     P(s, 'a').pos = 38;
     s = ok(s, 'a', { type: 'roll' }, dice(1, 2));
-    expect(P(s, 'a').loan).toBe(null);
-    expect(P(s, 'a').cash).toBe(cash + LOAN + salary - LOAN_REPAY - rentPaid(s, 'a'));
+    // v0.4.3: paid back in instalments of 1,500 per Launch Day (was 6,000 at once)
+    expect(P(s, 'a').loan).toMatchObject({ left: LOAN_REPAY - 1500 });
+    expect(P(s, 'a').cash).toBe(cash + LOAN + salary - 1500 - rentPaid(s, 'a'));
     expect(s.jackpot).toBe(0);
-    expect(s.log.some((l) => /A pays back the VC loan: ₹6,000/.test(l.text))).toBe(true);
+    expect(s.log.some((l) => /A pays a VC loan instalment: ₹1,500 \(₹4,500 left\)/.test(l.text))).toBe(true);
     expect(no(setup(OFF), 'a', { type: 'takeLoan' })).toMatch(/off/);
   });
   it('short of cash at Launch Day: the repayment is a debt like any payment', () => {
-    let s = turnTo(setup(only('vcLoan')), 'a');
+    let s = turnTo(setup(only('vcLoan', 'marketMood')), 'a');
     s = ok(s, 'a', { type: 'takeLoan' });
+    s.mood = { kind: 'winter', title: 'Funding winter', text: '', round: s.round }; // v0.4.3: no salary, so the 1,500 instalment is short
     P(s, 'a').cash = 100; P(s, 'a').pos = 38;
     s = ok(s, 'a', { type: 'roll' }, dice(1, 2));
-    expect(s.debts).toEqual([{ from: 'a', to: null, amount: LOAN_REPAY, reason: 'loan' }]);
+    expect(s.debts).toEqual([{ from: 'a', to: null, amount: 1500, reason: 'loan' }]); // v0.4.3: one instalment
   });
 });
 

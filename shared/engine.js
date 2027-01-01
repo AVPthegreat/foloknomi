@@ -22,8 +22,16 @@ export const DEFAULT_SETTINGS = {
   unicorn: true, // rolling 6+6: collect 1,500 from the bank
   takeover: true, // hostile takeover at 1.5x price (2+ of the colour, no offices on it, not mortgaged)
   marketMood: true, // every 5 full rounds: a random mood for the next round
-  vcLoan: true, // take 5,000 from the bank, pay back 6,000 at the next Launch Day
+  vcLoan: true, // take 5,000 from the bank, pay back 6,000 as 1,500 per Launch Day (v0.4.3), or early at any time
   ipo: true, // first to own 3 of a colour: 1,000 from every other player, once per colour
+  // v0.4.3 fair play (catch-up rules): CCI, underdog salary and wealth tax ON by default (and for restored games),
+  // rent cap and boycott OFF. See FAIR_RULES.
+  cci: true, // a single rent above 5,000: 20% of it goes into the café pot (the bank if the pot is off)
+  underdog: true, // the poorest player still in gets 1.5x salary
+  wealthTax: true, // the richest player still in pays 5% of their net worth at Launch Day
+  rentCap: false, // no single rent above 8,000
+  boycott: false, // two players boycotting one company: no rent there for one full round
+  keepMortgages: true, // a bankruptcy hand-over charges nothing for mortgaged companies (off = classic 10% at once)
 };
 
 // The v0.4.2 house rules, for lobbies and the rules page: key, short title, one line.
@@ -34,14 +42,54 @@ export const HOUSE_RULES = [
   { key: 'unicorn', title: 'Unicorn moment', text: 'Roll 6 and 6: collect 1,500 from the bank.' },
   { key: 'takeover', title: 'Hostile takeover', text: 'Own 2+ of a colour and land on another player\'s company of it (no offices, not mortgaged): buy it at 1.5x its price. They cannot refuse. One per turn.' },
   { key: 'marketMood', title: 'Market mood', text: 'Every 5 full rounds the next round gets a mood: Bull run (rents x2), Bear market (rents x0.5) or Funding winter (no salary).' },
-  { key: 'vcLoan', title: 'VC loan', text: 'Take 5,000 from the bank (one loan at a time); 6,000 is paid back the next time you pass Launch Day.' },
+  { key: 'vcLoan', title: 'VC loan', text: 'Borrow 5,000, 10,000 or 15,000 from the bank and pay back 120% of it. Each time you pass or land on Launch Day at least 25% of the total is due; repay more any time with no penalty. Borrow again whenever your open loans stay at or under 15,000.' },
   { key: 'ipo', title: 'IPO', text: 'First to own 3 companies of one colour: every other player pays you 1,000. Once per colour per game.' },
 ];
 export const RULE_KEYS = HOUSE_RULES.map((r) => r.key);
+// v0.4.3 "Fair play" rules (catch-up rules, the founder's 1 Jan list): key, title, one line, default.
+export const CCI_OVER = 5000;
+export const CCI_PCT = 20;
+export const UNDERDOG_MULT = 1.5;
+export const WEALTH_TAX_PCT = 5;
+export const RENT_CAP = 8000;
+export const BOYCOTT_NEED = 2;
+export const FAIR_RULES = [
+  { key: 'cci', on: true, title: 'CCI fair-rent rule', text: 'One rent payment above 5,000: 20% of it goes into the Coworking Café pot (the bank if the pot is off); the owner gets the rest.' },
+  { key: 'underdog', on: true, title: 'Underdog salary', text: 'The poorest player (lowest net worth; everyone tied for last) gets 1.5x salary at Launch Day.' },
+  { key: 'wealthTax', on: true, title: 'Wealth tax', text: 'The richest player (highest net worth) pays 5% of their net worth, to the nearest 10, each time they pass or land on Launch Day: into the café pot if it is on, else the bank.' },
+  { key: 'rentCap', on: false, title: 'Rent cap', text: 'No single rent is more than 8,000.' },
+  { key: 'boycott', on: false, title: 'Boycott', text: 'Once per game you may join a boycott of one company owned by someone else. When 2 players boycott the same company, it earns no rent for one full round.' },
+  { key: 'keepMortgages', on: true, title: 'Keep inherited mortgages', text: 'When a player goes bankrupt to you, you pay nothing at once for their mortgaged companies: lift each now or any time later (mortgage value + 10%). Off: the classic rule, 10% interest on each at once.' },
+];
+export const FAIR_KEYS = FAIR_RULES.map((r) => r.key);
+export const ALL_RULE_KEYS = [...RULE_KEYS, ...FAIR_KEYS];
+const RULE_DEFAULT = Object.fromEntries([...RULE_KEYS.map((k) => [k, true]), ...FAIR_RULES.map((r) => [r.key, r.on])]);
 export const BOUNTY = 500;
 export const UNICORN = 1500;
 export const LOAN = 5000;
 export const LOAN_REPAY = 6000;
+export const LOAN_INSTALMENT = 1500; // v0.4.3: the minimum per Launch Day for the 5,000 loan (25% of 6,000)
+// v0.4.3 VC loan (the founder's final shape): borrow 5,000 / 10,000 / 15,000, pay back 120%; at least 25% of the total
+// is due at each Launch Day; repay more any time; borrow again while the open principal stays at or under 15,000.
+export const LOAN_OPTIONS = [5000, 10000, 15000];
+export const LOAN_MAX = 15000;
+export const LOAN_PCT = 120;
+export const LOAN_MIN_PCT = 25;
+export const loanRepayOf = (amount) => Math.round((amount * LOAN_PCT) / 100);
+export const loanMinOf = (repay) => Math.ceil((repay * LOAN_MIN_PCT) / 100 / 10) * 10;
+export const loanLeft = (p) => (p && p.loan ? (Number.isFinite(p.loan.left) ? p.loan.left : p.loan.repay || LOAN_REPAY) : 0);
+// The open principal: what is left to pay back, without the 20% on top (to the nearest 10).
+export const loanPrincipal = (p) => Math.round(((loanLeft(p) * 100) / LOAN_PCT) / 10) * 10;
+// Can pid borrow `amount` now? Returns an error string or null.
+export function loanProblem(s, pid, amount) {
+  const p = player(s, pid);
+  if (!ruleOn(s, 'vcLoan')) return 'VC loans are off in this game.';
+  if (!p || p.bankrupt) return 'You are not in the game.';
+  if (!LOAN_OPTIONS.includes(amount)) return `Pick ${LOAN_OPTIONS.map((x) => x.toLocaleString('en-IN')).join(', ')}.`;
+  const open = loanPrincipal(p);
+  if (open + amount > LOAN_MAX) return `Your open VC loans would be ${(open + amount).toLocaleString('en-IN')}: at most ${LOAN_MAX.toLocaleString('en-IN')} at a time. Repay some first.`;
+  return null;
+}
 export const IPO_PAY = 1000;
 export const TAKEOVER_MULT = 1.5;
 export const MOOD_EVERY = 5;
@@ -50,8 +98,12 @@ export const MOODS = {
   bear: { kind: 'bear', title: 'Bear market', text: 'Every rent is halved this round.' },
   winter: { kind: 'winter', title: 'Funding winter', text: 'No salary at Launch Day this round.' },
 };
-// A house rule is on unless the room switched it off (a missing key, as in an older snapshot, means ON).
-export const ruleOn = (s, key) => !s.settings || s.settings[key] !== false;
+// A house rule is on unless the room switched it off. A missing key (an older snapshot) means the rule's default:
+// ON for the 8 startup rules and CCI / underdog / wealth tax, OFF for rent cap and boycott.
+export const ruleOn = (s, key) => {
+  const v = s && s.settings ? s.settings[key] : undefined;
+  return v === undefined ? RULE_DEFAULT[key] !== false : v !== false;
+};
 
 export const MIN_STARTING_CASH = 500;
 export const MAX_STARTING_CASH = 100000;
@@ -73,7 +125,7 @@ export function cleanSettings(input = {}, base = DEFAULT_SETTINGS) {
   if (input.jackpot !== undefined) s.jackpot = !!input.jackpot;
   if (input.auctions !== undefined) s.auctions = !!input.auctions;
   if (input.autoEndTurn !== undefined) s.autoEndTurn = !!input.autoEndTurn;
-  for (const k of RULE_KEYS) if (input[k] !== undefined) s[k] = !!input[k];
+  for (const k of ALL_RULE_KEYS) if (input[k] !== undefined) s[k] = !!input[k];
   if (input.turnTimer !== undefined) {
     const v = Math.round(Number(input.turnTimer));
     if (Number.isFinite(v)) s.turnTimer = v <= 0 ? 0 : Math.min(300, Math.max(15, v));
@@ -115,6 +167,7 @@ export function createGame({ players, settings = {}, theme, rng = Math.random })
       cards: [], // decks of held get-out cards
       bankrupt: false,
       loan: null, // VC loan: { amount, repay, turnNo }
+      boycott: null, // v0.4.3: the company this player joined a boycott of (once per game)
     })),
     props,
     bank: { houses: BANK_HOUSES, hotels: BANK_HOTELS },
@@ -146,6 +199,9 @@ export function createGame({ players, settings = {}, theme, rng = Math.random })
     takeover: null, // an open hostile-takeover offer: { pid, square, price, turnNo }
     takeoverTurn: -1, // the turnNo of the last takeover (one per turn)
     tableRoll: null, // the last Pivot / Funding Round roll: { deck, pid, total, dice, title, text, seq }
+    boycotts: {}, // v0.4.3: square -> { by: [pid], until: turnNo | null } (until set = no rent through that turn)
+    cci: null, // v0.4.3: the last CCI cut: { seq, turnNo, pid, owner, square, rent, cut, toPot }
+    handover: null, // v0.4.3: the last bankruptcy to a player: see goBankrupt
   };
   rollForOrder(s, rng);
   return s;
@@ -158,9 +214,15 @@ export function migrateGame(state, theme) {
   const s = state;
   if (!s || typeof s !== 'object') return s;
   s.settings = s.settings && typeof s.settings === 'object' ? s.settings : {};
-  for (const k of RULE_KEYS) if (s.settings[k] === undefined) s.settings[k] = true;
+  for (const k of ALL_RULE_KEYS) if (s.settings[k] === undefined) s.settings[k] = RULE_DEFAULT[k];
   for (const p of s.players || []) {
     if (p.loan === undefined) p.loan = null;
+    if (p.boycott === undefined) p.boycott = null;
+    // v0.4.3: an open v0.4.2 loan (6,000 due at once) becomes instalments: nothing of it was paid yet, so 6,000 is left
+    if (p.loan && typeof p.loan === 'object') {
+      if (!Number.isFinite(p.loan.left)) p.loan.left = p.loan.repay || LOAN_REPAY;
+      if (!Number.isFinite(p.loan.instalment)) p.loan.instalment = loanMinOf(p.loan.repay || LOAN_REPAY);
+    }
     if (!Array.isArray(p.cards)) p.cards = [];
   }
   if (!Number.isFinite(s.round)) {
@@ -171,6 +233,9 @@ export function migrateGame(state, theme) {
   if (s.takeover === undefined) s.takeover = null;
   if (!Number.isFinite(s.takeoverTurn)) s.takeoverTurn = -1;
   if (s.tableRoll === undefined) s.tableRoll = null;
+  if (!s.boycotts || typeof s.boycotts !== 'object') s.boycotts = {};
+  if (s.cci === undefined) s.cci = null;
+  if (s.handover === undefined) s.handover = null;
   if (!s.decks || typeof s.decks !== 'object') s.decks = {};
   for (const d of ['pivot', 'funding']) if (!Array.isArray(s.decks[d])) s.decks[d] = (theme.cards?.[d] || []).map((_, i) => i);
   if (!s.ipo || typeof s.ipo !== 'object') {
@@ -264,8 +329,44 @@ function countOwned(s, theme, pid, type) {
 }
 
 export function rentFor(s, theme, idx, diceTotal, opts = {}) {
-  return moodRent(s, baseRentFor(s, theme, idx, diceTotal, opts));
+  return capRent(s, moodRent(s, baseRentFor(s, theme, idx, diceTotal, opts)));
 }
+// v0.4.3 rent cap (off by default): no single rent above RENT_CAP.
+export function capRent(s, rent) {
+  return ruleOn(s, 'rentCap') && rent > RENT_CAP ? RENT_CAP : rent;
+}
+// v0.4.3 boycott: is this square boycotted now (no rent)?
+export function boycotted(s, idx) {
+  const b = ruleOn(s, 'boycott') && s.boycotts ? s.boycotts[idx] : null;
+  return !!(b && b.until != null && (s.turnNo || 0) <= b.until);
+}
+// v0.4.3: the poorest and richest players still in, by net worth (ties: all tied). Nobody, when everyone is tied.
+export function wealthRanks(s, theme) {
+  const alive = s.players.filter((p) => !p.bankrupt);
+  const w = new Map(alive.map((p) => [p.id, netWorth(s, theme, p.id)]));
+  const vals = [...w.values()];
+  const lo = Math.min(...vals); const hi = Math.max(...vals);
+  if (alive.length < 2 || lo === hi) return { poorest: [], richest: [], worth: w };
+  return { poorest: alive.filter((p) => w.get(p.id) === lo).map((p) => p.id), richest: alive.filter((p) => w.get(p.id) === hi).map((p) => p.id), worth: w };
+}
+// v0.4.3: can pid join a boycott of idx now? Returns an error string or null.
+export function boycottProblem(s, theme, pid, idx) {
+  const p = player(s, pid);
+  const sq = theme.squares[idx];
+  const pr = s.props[idx];
+  if (!ruleOn(s, 'boycott')) return 'Boycotts are off in this game.';
+  if (s.phase === 'auction') return 'Wait for the auction to finish.';
+  if (!p || p.bankrupt) return 'You are not in the game.';
+  if (p.boycott != null) return `You have already joined a boycott this game (of ${theme.squares[p.boycott]?.name || 'a company'}). One per player.`;
+  if (!sq || sq.type !== 'property' || !pr) return 'Only companies can be boycotted.';
+  if (!pr.owner) return 'Nobody owns this company yet.';
+  if (pr.owner === pid) return 'You cannot boycott your own company.';
+  const b = s.boycotts && s.boycotts[idx];
+  if (b && b.until != null) return `${sq.name} is already boycotted this round.`;
+  return null;
+}
+export const wealthTaxOf = (worth) => (worth > 0 ? Math.round((worth * WEALTH_TAX_PCT) / 100 / 10) * 10 : 0);
+export const cciCut = (rent) => Math.round((rent * CCI_PCT) / 100 / 10) * 10;
 // Market mood on rent: Bull run doubles, Bear market halves (to the nearest 10, at least 10).
 export function moodRent(s, rent) {
   if (!rent || !s.mood || !ruleOn(s, 'marketMood')) return rent;
@@ -303,7 +404,7 @@ export const unmortgageCost = (sq) => mortgageValue(sq) + mortgageInterest(sq);
 
 export function netWorth(s, theme, pid) {
   const p = player(s, pid);
-  let w = p.cash - (p.loan ? p.loan.repay || 0 : 0); // a VC loan counts against you
+  let w = p.cash - loanLeft(p); // what is left of a VC loan counts against you
   theme.squares.forEach((sq, i) => {
     const pr = s.props[i];
     if (!pr || pr.owner !== pid) return;
@@ -370,7 +471,17 @@ function nextTurn(s, theme) {
   s.pendingBuy = null;
   s.takeover = null;
   if (wrapped) newRound(s, theme);
+  endBoycotts(s, theme);
   log(s, `${s.players[i].name}'s turn.`, 'turn');
+}
+
+// v0.4.3: a boycott lasts one full round (through turn `until`), then the company earns rent again.
+function endBoycotts(s, theme) {
+  for (const [k, b] of Object.entries(s.boycotts || {})) {
+    if (b.until == null || (s.turnNo || 0) <= b.until) continue;
+    delete s.boycotts[k];
+    log(s, `The boycott of ${theme.squares[k].name} is over: it earns rent again.`, 'info');
+  }
 }
 
 // A new round: the last round's mood ends; after every MOOD_EVERY full rounds the new round gets a random mood.
@@ -417,14 +528,19 @@ function moveBy(s, theme, p, steps, opts = {}) {
 // then Dividend Day, then the VC loan is paid back.
 function launchDay(s, theme, p, exact) {
   const start = theme.squares[0].name;
+  // v0.4.3 fair play: who is poorest / richest is decided as you arrive, before any money moves
+  const ranks = ruleOn(s, 'underdog') || ruleOn(s, 'wealthTax') ? wealthRanks(s, theme) : null;
+  const underdog = !!ranks && ruleOn(s, 'underdog') && ranks.poorest.includes(p.id);
+  const bonus = underdog ? Math.round((theme.salary * (UNDERDOG_MULT - 1)) / 10) * 10 : 0;
+  const under = bonus ? ` Underdog salary (lowest net worth): +${fmt(theme, bonus)}, 1.5x.` : '';
   if (s.mood && s.mood.kind === 'winter' && ruleOn(s, 'marketMood')) {
     log(s, `Funding winter: no salary for ${p.name} at ${start}.`, 'bad');
   } else if (exact && ruleOn(s, 'doubleSalary')) {
-    pay(s, p.id, theme.salary * 2);
-    log(s, `${p.name} lands exactly on ${start}: double salary, ${fmt(theme, theme.salary * 2)}.`, 'good');
+    pay(s, p.id, theme.salary * 2 + bonus);
+    log(s, `${p.name} lands exactly on ${start}: double salary, ${fmt(theme, theme.salary * 2)}.${under}`, 'good');
   } else {
-    pay(s, p.id, theme.salary);
-    log(s, `${p.name} passes ${start} and collects ${fmt(theme, theme.salary)}.`, 'good');
+    pay(s, p.id, theme.salary + bonus);
+    log(s, `${p.name} passes ${start} and collects ${fmt(theme, theme.salary + bonus)}.${under}`, 'good');
   }
   if (ruleOn(s, 'dividendDay')) {
     let total = 0; let n = 0;
@@ -438,11 +554,22 @@ function launchDay(s, theme, p, exact) {
       log(s, `Dividend Day: ${p.name} collects ${fmt(theme, total)} from ${n} ${n === 1 ? 'company' : 'companies'}.`, 'good');
     }
   }
+  if (ranks && ruleOn(s, 'wealthTax') && ranks.richest.includes(p.id)) {
+    const worth = ranks.worth.get(p.id);
+    const tax = wealthTaxOf(worth);
+    if (tax > 0) {
+      log(s, `Wealth tax: ${p.name} is the richest player (net worth ${fmt(theme, worth)}) and pays ${WEALTH_TAX_PCT}%, ${fmt(theme, tax)}, ${s.settings.jackpot ? 'into the café pot' : 'to the bank'}.`, 'bad');
+      charge(s, theme, p.id, tax, null, 'wealthTax');
+    }
+  }
   if (p.loan) {
-    const due = p.loan.repay || LOAN_REPAY;
-    p.loan = null;
-    log(s, `${p.name} pays back the VC loan: ${fmt(theme, due)}.`, 'bad');
-    charge(s, theme, p.id, due, null, 'loan');
+    // v0.4.3: the minimum instalment per Launch Day (25% of the total to repay, or what is left)
+    const left = loanLeft(p);
+    const due = Math.min(left, p.loan.instalment || LOAN_INSTALMENT);
+    const rest = left - due;
+    if (rest > 0) p.loan.left = rest; else p.loan = null;
+    log(s, `${p.name} pays a VC loan instalment: ${fmt(theme, due)}${rest > 0 ? ` (${fmt(theme, rest)} left)` : '. The loan is paid off'}.`, 'bad');
+    if (due > 0) charge(s, theme, p.id, due, null, 'loan');
   }
 }
 function moveTo(s, theme, p, to) {
@@ -545,11 +672,28 @@ function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
         s.dice = d;
         fx(s, { kind: 'dice', dice: d });
       }
-      const rent = rentFor(s, theme, idx, total, opts);
       const owner = player(s, pr.owner);
-      const moodNote = s.mood && ruleOn(s, 'marketMood') && s.mood.kind !== 'winter' ? ` (${s.mood.title})` : '';
-      log(s, `${p.name} pays ${fmt(theme, rent)} rent to ${owner.name} for ${sq.name}${moodNote}.`, 'bad');
-      charge(s, theme, p.id, rent, owner.id, 'rent');
+      if (boycotted(s, idx)) {
+        log(s, `${sq.name} is boycotted this round, so ${p.name} pays no rent to ${owner.name}.`, 'info');
+      } else {
+        const full = moodRent(s, baseRentFor(s, theme, idx, total, opts));
+        const rent = capRent(s, full);
+        const moodNote = s.mood && ruleOn(s, 'marketMood') && s.mood.kind !== 'winter' ? ` (${s.mood.title})` : '';
+        const capNote = rent < full ? ` (rent cap: ${fmt(theme, full)} capped at ${fmt(theme, RENT_CAP)})` : '';
+        log(s, `${p.name} pays ${fmt(theme, rent)} rent to ${owner.name} for ${sq.name}${moodNote}${capNote}.`, 'bad');
+        if (ruleOn(s, 'cci') && rent > CCI_OVER) {
+          // v0.4.3 CCI fair-rent rule: 20% of a big rent goes to the café pot (the bank if the pot is off)
+          const cut = cciCut(rent);
+          const toPot = !!s.settings.jackpot;
+          charge(s, theme, p.id, rent - cut, owner.id, 'rent');
+          charge(s, theme, p.id, cut, null, 'cci');
+          s.cci = { seq: s.seq + 1, turnNo: s.turnNo || 0, pid: p.id, owner: owner.id, square: idx, rent, cut, toPot };
+          fx(s, { kind: 'cci', pid: p.id, owner: owner.id, square: idx, rent, cut, toPot });
+          log(s, `CCI fair-rent rule: ${fmt(theme, cut)} of that rent (${CCI_PCT}%) goes ${toPot ? 'into the café pot' : 'to the bank'}; ${owner.name} gets ${fmt(theme, rent - cut)}.`, 'cci');
+        } else {
+          charge(s, theme, p.id, rent, owner.id, 'rent');
+        }
+      }
       // Hostile takeover: the lander may now buy it from the owner at 1.5x (they cannot refuse).
       if (!takeoverProblem(s, theme, p.id, idx)) {
         s.takeover = { pid: p.id, square: idx, price: takeoverPrice(sq), turnNo: s.turnNo || 0 };
@@ -723,13 +867,30 @@ function goBankrupt(s, theme, pid) {
   }
   if (creditor) {
     creditor.cash += cash;
+    const debtsBefore = s.debts.filter((d) => d.from === creditor.id).length;
     for (const i of owned) {
       s.props[i].owner = creditor.id;
-      // Classic rule: the receiver of a mortgaged property pays 10% interest at once.
-      if (s.props[i].mortgaged) charge(s, theme, creditor.id, mortgageInterest(theme.squares[i]), null, 'interest');
+      // Classic rule (keepMortgages off): the receiver of a mortgaged property pays 10% interest at once.
+      // v0.4.3 default (keepMortgages on): nothing is charged; the receiver lifts each mortgage now or later at the normal cost.
+      if (s.props[i].mortgaged && !ruleOn(s, 'keepMortgages')) charge(s, theme, creditor.id, mortgageInterest(theme.squares[i]), null, 'interest');
     }
     creditor.cards.push(...p.cards);
     log(s, `${p.name} is bankrupt. ${creditor.name} takes ${fmt(theme, cash)} and ${owned.length} properties.`, 'bad');
+    // v0.4.3: what the receiver got, for the hand-over card (the money rules above are unchanged)
+    const mortgaged = owned.filter((i) => s.props[i].mortgaged).map((i) => ({ square: i, interest: mortgageInterest(theme.squares[i]), lift: unmortgageCost(theme.squares[i]) }));
+    const keep = ruleOn(s, 'keepMortgages');
+    const interest = keep ? 0 : mortgaged.reduce((n, m) => n + m.interest, 0);
+    const owes = s.debts.filter((d) => d.from === creditor.id).length > debtsBefore;
+    s.handover = {
+      seq: s.seq + 1, turnNo: s.turnNo || 0, from: p.id, fromName: p.name, to: creditor.id, toName: creditor.name,
+      cash, squares: owned.slice(), mortgaged, keep, interest, interestPaid: interest > 0 && !owes,
+    };
+    if (mortgaged.length) {
+      const nc = `${owned.length} ${owned.length === 1 ? 'company' : 'companies'}`;
+      log(s, keep
+        ? `${creditor.name} gets ${nc} from ${p.name} (${mortgaged.length} mortgaged): nothing to pay now. Each stays mortgaged until lifted (mortgage value + 10%), now or any time.`
+        : `${creditor.name} gets ${nc} from ${p.name} (${mortgaged.length} mortgaged): 10% interest on each mortgage, ${fmt(theme, interest)}, is ${owes ? 'owed' : 'paid'} now. Lift a mortgage now or at any time.`, 'info');
+    }
     checkIpo(s, theme);
   } else {
     for (const i of owned) { s.props[i].owner = null; s.props[i].mortgaged = false; }
@@ -1192,12 +1353,60 @@ function apply(s, pid, a, theme, rng) {
       checkIpo(s, theme);
       return;
     }
+    case 'boycott': {
+      // v0.4.3 boycott (off by default): once per game, join a boycott of another player's company; two joiners = no rent there for one full round
+      const why = boycottProblem(s, theme, p.id, sqI);
+      if (why) fail(why);
+      const sq = theme.squares[sqI];
+      const pr = s.props[sqI];
+      s.boycotts = s.boycotts || {};
+      const b = s.boycotts[sqI] || { by: [], until: null };
+      b.by = b.by.filter((id) => { const q = player(s, id); return q && !q.bankrupt && id !== pr.owner; });
+      b.by.push(p.id);
+      p.boycott = sqI;
+      if (b.by.length >= BOYCOTT_NEED) {
+        b.until = (s.turnNo || 0) + activePlayers(s).length;
+        fx(s, { kind: 'boycott', square: sqI, by: b.by.slice(), owner: pr.owner });
+        log(s, `Boycott! ${b.by.map((id) => player(s, id).name).join(' and ')} boycott ${sq.name}: it earns ${player(s, pr.owner).name} no rent for one full round.`, 'bad');
+      } else {
+        log(s, `${p.name} calls for a boycott of ${sq.name}. If one more player joins, it earns no rent for one full round.`, 'info');
+      }
+      s.boycotts[sqI] = b;
+      return;
+    }
     case 'takeLoan': {
-      if (!ruleOn(s, 'vcLoan')) fail('VC loans are off in this game.');
-      if (p.loan) fail('You already have a VC loan. It is paid back the next time you pass Launch Day.');
-      p.loan = { amount: LOAN, repay: LOAN_REPAY, turnNo: s.turnNo || 0 };
-      pay(s, p.id, LOAN);
-      log(s, `${p.name} takes a ${fmt(theme, LOAN)} VC loan (pays back ${fmt(theme, LOAN_REPAY)} at the next ${theme.squares[0].name}).`, 'info');
+      const amount = a.amount === undefined || a.amount === null ? LOAN : Math.floor(Number(a.amount));
+      const why = loanProblem(s, p.id, amount);
+      if (why) fail(why);
+      const more = loanRepayOf(amount);
+      if (p.loan) {
+        // borrowing more while a loan is open: one loan, bigger; the minimum is 25% of the new total
+        p.loan.left = loanLeft(p) + more;
+        p.loan.repay = (p.loan.repay || 0) + more;
+        p.loan.amount = (p.loan.amount || 0) + amount;
+        p.loan.instalment = loanMinOf(p.loan.repay);
+      } else {
+        p.loan = { amount, repay: more, left: more, instalment: loanMinOf(more), turnNo: s.turnNo || 0 };
+      }
+      pay(s, p.id, amount);
+      log(s, `${p.name} takes a ${fmt(theme, amount)} VC loan (pays back ${fmt(theme, more)}; now ${fmt(theme, p.loan.left)} to repay, at least ${fmt(theme, p.loan.instalment)} at each ${theme.squares[0].name}).`, 'info');
+      return;
+    }
+    case 'repayLoan': {
+      // v0.4.3: pay back any part or all of what is left, any time (not during an auction), no penalty; to the bank, never the pot
+      if (!p.loan) fail('You have no VC loan to repay.');
+      if (s.phase === 'auction') fail('Wait for the auction to finish.');
+      if (s.debts.some((d) => d.from === p.id)) fail('Pay what you owe first.');
+      const left = loanLeft(p);
+      const amt = a.amount === undefined || a.amount === null ? left : Math.floor(Number(a.amount));
+      if (!Number.isFinite(amt) || amt <= 0) fail('Pick an amount to repay.');
+      const paid = Math.min(amt, left);
+      if (p.cash < paid) fail(`You need ${fmt(theme, paid)} in cash to repay that.`);
+      p.cash -= paid;
+      const rest = left - paid;
+      if (rest > 0) p.loan.left = rest; else p.loan = null;
+      fx(s, { kind: 'money', from: p.id, to: null, amount: paid });
+      log(s, `${p.name} repays ${fmt(theme, paid)} of the VC loan${rest > 0 ? ` (${fmt(theme, rest)} left)` : '. The loan is paid off'}.`, 'info');
       return;
     }
     default:

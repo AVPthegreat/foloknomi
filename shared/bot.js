@@ -4,6 +4,7 @@
 import {
   whoMustAct, groupSquares, ownsSet, setNeed, ownedInGroup, buildProblem, sellProblem, mortgageProblem, unmortgageProblem,
   mortgageValue, mortgageInterest, unmortgageCost, HOTEL, tradeKey, takeoverProblem, takeoverPrice, ruleOn, LOAN, LOAN_REPAY, netWorth,
+  rentFor, boycotted, loanLeft,
 } from './engine.js';
 
 export const BOT_NAMES = ['Byte', 'Kernel', 'Cache', 'Pixel', 'Router', 'Socket', 'Lambda'];
@@ -199,6 +200,24 @@ function takeoverStep(s, theme, pid) {
   return p.cash - price >= reserve(s, theme) * 1.5 ? { type: 'takeover' } : null;
 }
 
+// v0.4.3 boycott (when the room has it on): join a boycott someone already called on the leader's company, else call one
+// on the leader's dearest-rent company. Never when we are the leader ourselves. Once per game (the engine enforces it).
+function boycottStep(s, theme, pid) {
+  const p = me(s, pid);
+  if (!ruleOn(s, 'boycott') || p.boycott != null) return null;
+  const alive = s.players.filter((x) => !x.bankrupt);
+  if (alive.length < 3) return null;
+  const w = new Map(alive.map((x) => [x.id, netWorth(s, theme, x.id)]));
+  const leader = alive.reduce((a, b) => (w.get(b.id) > w.get(a.id) ? b : a));
+  if (leader.id === pid) return null;
+  const theirs = Object.keys(s.props).map(Number).filter((i) => s.props[i].owner === leader.id && theme.squares[i].type === 'property' && !boycotted(s, i));
+  if (!theirs.length) return null;
+  const called = theirs.find((i) => s.boycotts && s.boycotts[i] && s.boycotts[i].until == null && s.boycotts[i].by.some((id) => id !== pid));
+  if (called !== undefined) return { type: 'boycott', square: called };
+  const best = theirs.map((i) => [i, rentFor(s, theme, i, 7)]).sort((a, b) => b[1] - a[1])[0];
+  return best && best[1] >= 1000 * unit(theme) / 10 ? { type: 'boycott', square: best[0] } : null;
+}
+
 // A game that has run STALEMATE_TURNS turns is a stalemate (bank out of offices, rents that cancel out): the poorest
 // computer concedes at the end of its turn, so every game ends. Real games never get near this many turns.
 export const STALEMATE_TURNS = 1500;
@@ -271,7 +290,9 @@ export function botAction(s, theme, pid, bots = null) {
   }
   if (s.phase === 'end') {
     if (concedes(s, theme, pid)) return { type: 'resign' };
-    return takeoverStep(s, theme, pid) || unmortgageStep(s, theme, pid) || buildStep(s, theme, pid) || tradeIdea(s, theme, pid) || { type: 'endTurn' };
+    const left = loanLeft(p); // v0.4.3: repay the VC loan early once it leaves a healthy reserve
+    if (left > 0 && p.cash - left >= reserve(s, theme) * 3) return { type: 'repayLoan' };
+    return takeoverStep(s, theme, pid) || unmortgageStep(s, theme, pid) || buildStep(s, theme, pid) || boycottStep(s, theme, pid) || tradeIdea(s, theme, pid) || { type: 'endTurn' };
   }
   return null;
 }

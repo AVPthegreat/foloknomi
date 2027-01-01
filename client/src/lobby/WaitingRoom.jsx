@@ -5,7 +5,7 @@ import { BuddyPicker } from '../ui/Buddy.jsx';
 import { pickAvatar } from '../net.js';
 import { play } from '../sound.js';
 import { ModeButton } from '../bits.jsx';
-import { HOUSE_RULES } from '../../../shared/engine.js';
+import { HOUSE_RULES, FAIR_RULES } from '../../../shared/engine.js';
 import { Avatar, Logo, Spinner, PLAYER_COLORS, makeMoney } from './parts.jsx';
 import {
   msg, isComputer, seatedPlayers, MAX_PLAYERS, DEFAULT_SETTINGS, CASH_OPTIONS, TIMER_OPTIONS,
@@ -343,6 +343,16 @@ export default function WaitingRoom({
                   <Switch
                     key={r.key} id={`${uid}-${r.key}`} icon="coins" label={r.title} desc={r.text}
                     checked={s[r.key] !== false} onChange={(v) => setSetting(r.key, v)} disabled={!isHost || !connected}
+                  />
+                ))}
+              </details>
+              <details className="more">
+                <summary>Fair play ({FAIR_RULES.filter((r) => (s[r.key] === undefined ? r.on : s[r.key] !== false)).length} of {FAIR_RULES.length} on)</summary>
+                <p className="fo-lb-help">Catch-up rules, so one player cannot run away with the game.</p>
+                {FAIR_RULES.map((r) => (
+                  <Switch
+                    key={r.key} id={`${uid}-${r.key}`} icon="coins" label={r.title} desc={r.text}
+                    checked={s[r.key] === undefined ? r.on : s[r.key] !== false} onChange={(v) => setSetting(r.key, v)} disabled={!isHost || !connected}
                   />
                 ))}
               </details>

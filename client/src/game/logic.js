@@ -2,7 +2,7 @@
 // Components render what these return; the server stays the judge of every move.
 import { words, W } from '../words.js';
 import { sellGain } from '../dialogs/rules.js';
-import { LOAN, LOAN_REPAY, takeoverPrice } from '../../../shared/engine.js';
+import { LOAN, LOAN_MAX, LOAN_INSTALMENT, loanLeft, takeoverPrice, boycottProblem, boycotted } from '../../../shared/engine.js';
 import {
   THEME, SQUARES, ownedInGroup, ownsSet, setNeed, money, netWorth, rentFor, JAIL_NAME, squareSummary, buildProblem, sellProblem, mortgageProblem, unmortgageProblem, mortgageValue, unmortgageCost,
 } from '../theme.js';
@@ -152,9 +152,13 @@ export function actionModel(g, room, you) {
   const trade = { key: 'trade', icon: 'trade', label: 'Trade', hint: 'Swap with a player', disabled: !others.length || auction, reason: auction ? 'Wait for the auction' : 'Nobody to trade with', open: 'trade' };
   const rulesOn = (k) => !g.settings || g.settings[k] !== false;
   // v0.4.2: VC loan (any time, one at a time) and an open hostile takeover (yours, this turn)
-  const loan = rulesOn('vcLoan') && me && !me.bankrupt ? {
-    key: 'loan', icon: 'wallet', label: `VC loan ${money(LOAN)}`, hint: me.loan ? `Pay back ${money(me.loan.repay || LOAN_REPAY)} at ${THEME.squares[0].name}` : `Pay back ${money(LOAN_REPAY)} at the next ${THEME.squares[0].name}`,
-    disabled: !!me.loan || auction, reason: me.loan ? 'You already have a VC loan' : 'Wait for the auction', action: { type: 'takeLoan' },
+  // v0.4.3: with a loan open, the same slot repays it (all of it, or as much as your cash covers), no penalty
+  const left = me ? loanLeft(me) : 0;
+  const owesNow = !!debt && debt.from === you;
+  const loan = me && !me.bankrupt && (left > 0 || rulesOn('vcLoan')) ? {
+    key: 'loan', icon: 'wallet', label: left > 0 ? `VC loan · ${money(left)} left` : 'VC loan',
+    hint: left > 0 ? `At least ${money(me.loan.instalment || LOAN_INSTALMENT)} per round · repay or borrow more` : `Borrow ${money(LOAN)} to ${money(LOAN_MAX)}, pay back 120%`,
+    disabled: auction || (owesNow && left > 0 && !rulesOn('vcLoan')), reason: 'Wait for the auction', open: 'loan',
   } : null;
   const tk = g.takeover && g.takeover.pid === you && g.takeover.turnNo === (g.turnNo || 0) && !debt && (g.phase === 'end' || g.phase === 'roll') ? g.takeover : null;
   const takeover = tk ? (() => {
@@ -255,7 +259,16 @@ export function squareActions(g, i, you) {
   const pr = g.props[i];
   const me = playerById(g, you);
   if (!pr || !me || pr.owner !== you || g.phase === 'over') {
-    if (pr && pr.owner && pr.owner !== you && sq.type !== 'utility') return { note: `Rent here now: ${money(rentFor(g, THEME, i, 7))}`, items: [] };
+    if (pr && pr.owner && pr.owner !== you && sq.type !== 'utility') {
+      const note = boycotted(g, i) ? 'Boycotted this round: no rent here.' : `Rent here now: ${money(rentFor(g, THEME, i, 7))}`;
+      // v0.4.3 boycott (when the room has it on): join a boycott of another player's company, once per game
+      if (me && !me.bankrupt && g.phase !== 'over' && sq.type === 'property' && g.settings?.boycott === true && !boycotted(g, i)) {
+        const called = g.boycotts?.[i]?.by?.length || 0;
+        const why = boycottProblem(g, THEME, you, i);
+        return { note, items: [{ k: 'boycott', label: called ? 'Join the boycott' : 'Boycott', why: why ? words(why) : null }], why: why ? words(why) : (called ? 'One more player is enough: join, and it earns no rent for one full round.' : 'Once per game. When a second player joins, it earns no rent for one full round.') };
+      }
+      return { note, items: [] };
+    }
     return null;
   }
   const items = [];
@@ -266,6 +279,17 @@ export function squareActions(g, i, you) {
   if (!pr.mortgaged) items.push({ k: 'mortgage', label: `Mortgage +${money(mortgageValue(sq))}`, why: words(mortgageProblem(g, THEME, you, i)) });
   else items.push({ k: 'unmortgage', label: `Lift mortgage ${money(unmortgageCost(sq))}`, why: words(unmortgageProblem(g, THEME, you, i)) });
   return { items, why: items.find((x) => x.why)?.why || null };
+}
+
+// v0.4.3: "Repay now" for an open VC loan: everything left, or as much as your cash covers (to 10).
+export function repayModel(me, left, auction = false, owes = false) {
+  const amount = Math.min(left, Math.floor(me.cash / 10) * 10);
+  return {
+    key: 'repayLoan', icon: 'wallet', label: amount >= left ? `Repay loan ${money(left)}` : `Repay ${money(amount)} of the loan`,
+    hint: `VC loan: ${money(left)} left, ${money((me.loan && me.loan.instalment) || LOAN_INSTALMENT)} per round`,
+    disabled: auction || owes || amount <= 0, reason: auction ? 'Wait for the auction' : owes ? 'Pay what you owe first' : 'No cash to repay with',
+    action: { type: 'repayLoan', amount }, amount,
+  };
 }
 
 // ---------- your tickets, by colour: how close each colour is to building, and what each ticket earns ----------
