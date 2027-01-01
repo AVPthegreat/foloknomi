@@ -10,18 +10,29 @@ export class GameError extends Error {}
 const fail = (msg) => { throw new GameError(msg); };
 
 export const DEFAULT_SETTINGS = {
-  startingCash: 1500,
-  jackpot: false, // tax and fees go to the Chai Break pot; landing there collects it
+  startingCash: 1500, // a theme's own default wins (defaultSettings)
+  jackpot: false, // tax and fees go to the café pot; landing there collects it (a theme may switch it on by default)
   auctions: true, // a declined property goes to auction
   turnTimer: 90, // seconds, 0 = off (the server enforces it). On by default so one absent player cannot freeze a game.
   autoEndTurn: true, // the server ends a human's turn a few seconds after their landing is fully resolved
 };
 
+export const MIN_STARTING_CASH = 500;
+export const MAX_STARTING_CASH = 100000;
+
+// The room defaults for a theme: its recommended starting cash and its café pot default.
+export function defaultSettings(theme) {
+  const s = { ...DEFAULT_SETTINGS };
+  if (theme && Number.isFinite(theme.startingCash)) s.startingCash = theme.startingCash;
+  if (theme && theme.cafePot !== undefined) s.jackpot = !!theme.cafePot;
+  return s;
+}
+
 export function cleanSettings(input = {}, base = DEFAULT_SETTINGS) {
   const s = { ...base };
   if (input.startingCash !== undefined) {
     const v = Math.round(Number(input.startingCash));
-    if (Number.isFinite(v)) s.startingCash = Math.min(10000, Math.max(500, v));
+    if (Number.isFinite(v)) s.startingCash = Math.min(MAX_STARTING_CASH, Math.max(MIN_STARTING_CASH, v));
   }
   if (input.jackpot !== undefined) s.jackpot = !!input.jackpot;
   if (input.auctions !== undefined) s.auctions = !!input.auctions;
@@ -45,17 +56,19 @@ function shuffle(arr, rng) {
 export function createGame({ players, settings = {}, theme, rng = Math.random }) {
   if (!Array.isArray(players) || players.length < 2) fail('At least two players are needed.');
   if (players.length > MAX_PLAYERS) fail(`At most ${MAX_PLAYERS} players can play.`);
-  const st = cleanSettings(settings);
+  const st = cleanSettings(settings, defaultSettings(theme));
   const props = {};
   theme.squares.forEach((sq, i) => {
     if (sq.price) props[i] = { owner: null, houses: 0, mortgaged: false };
   });
-  return {
+  const s = {
     v: 1,
+    themeVersion: theme.version || 0, // the server closes a saved game made on another board version
     settings: st,
     players: players.map((p, i) => ({
       id: p.id,
       name: p.name,
+      seat: i, // join order; play order is decided by the opening roll (s.order)
       color: theme.playerColors[i % theme.playerColors.length],
       token: theme.tokens[i % theme.tokens.length],
       cash: st.startingCash,
@@ -90,12 +103,36 @@ export function createGame({ players, settings = {}, theme, rng = Math.random })
     log: [],
     fx: null, // last visual event: {seq, kind, ...}
   };
+  rollForOrder(s, rng);
+  return s;
+}
+
+// Turn order by roll: everyone rolls two dice, highest first; players who tie roll again among themselves
+// (after 20 tied rounds, which only a broken rng can cause, seat order decides). Logs one 'order' line.
+function rollForOrder(s, rng) {
+  const rolls = new Map(s.players.map((p) => [p.id, []]));
+  const rank = (group, round) => {
+    if (group.length < 2 || round >= 20) return group;
+    for (const p of group) { const d = rollDice(rng); rolls.get(p.id).push(d[0] + d[1]); }
+    const byTotal = new Map();
+    for (const p of group) {
+      const t = rolls.get(p.id)[rolls.get(p.id).length - 1];
+      if (!byTotal.has(t)) byTotal.set(t, []);
+      byTotal.get(t).push(p);
+    }
+    return [...byTotal.keys()].sort((x, y) => y - x).flatMap((t) => rank(byTotal.get(t), round + 1));
+  };
+  s.players = rank(s.players.slice(), 0);
+  s.order = s.players.map((p) => p.id);
+  const part = (p) => `${p.name} ${rolls.get(p.id).join(' then ')}`;
+  log(s, `Turn order by roll: ${s.players.map(part).join(', ')}.`, 'order');
 }
 
 // ---------- helpers ----------
 export const player = (s, id) => s.players.find((p) => p.id === id);
 export const current = (s) => s.players[s.turn];
-const fmt = (theme, n) => `${theme.currency}${n}`;
+const fmt = (theme, n) => `${theme.currency}${Number(n).toLocaleString('en-IN')}`;
+const feeName = (theme) => theme.jailFeeName || 'fine';
 
 function log(s, text, kind = 'info') {
   s.seq += 1;
@@ -114,8 +151,30 @@ export function groupSquares(theme, group) {
   theme.squares.forEach((sq, i) => { if (sq.group === group) out.push(i); });
   return out;
 }
+// How many companies of a colour make a "set": theme.setThreshold (3 in the tech theme), or the whole colour.
+export function setNeed(theme, group) {
+  const n = groupSquares(theme, group).length;
+  return theme.setThreshold ? Math.min(theme.setThreshold, n) : n;
+}
+// The squares of a colour this player owns.
+export function ownedInGroup(s, theme, pid, group) {
+  return groupSquares(theme, group).filter((i) => s.props[i].owner === pid);
+}
+// Owning enough of a colour (setNeed): base rent doubles on your companies of it and you may build on them.
 export function ownsSet(s, theme, pid, group) {
-  return groupSquares(theme, group).every((i) => s.props[i].owner === pid);
+  return ownedInGroup(s, theme, pid, group).length >= setNeed(theme, group);
+}
+// For the client's build dialog: every colour where this player holds a set, with their own squares of it and
+// whether building is open there now (none of them mortgaged). Build evenly across `squares`.
+export function buildableGroups(s, theme, pid) {
+  const out = [];
+  for (const g of Object.keys(theme.groups)) {
+    const all = groupSquares(theme, g);
+    if (!all.length || theme.squares[all[0]].type !== 'property' || !ownsSet(s, theme, pid, g)) continue;
+    const squares = ownedInGroup(s, theme, pid, g);
+    out.push({ group: g, need: setNeed(theme, g), squares, mortgaged: squares.some((i) => s.props[i].mortgaged) });
+  }
+  return out;
 }
 function countOwned(s, theme, pid, type) {
   let n = 0;
@@ -133,12 +192,14 @@ export function rentFor(s, theme, idx, diceTotal, opts = {}) {
   }
   if (sq.type === 'station') {
     const n = countOwned(s, theme, pr.owner, 'station');
-    const base = 25 * 2 ** (n - 1);
+    const table = theme.stationRent || [25, 50, 100, 200];
+    const base = table[Math.min(n, table.length) - 1];
     return opts.double ? base * 2 : base;
   }
   if (sq.type === 'utility') {
     const n = countOwned(s, theme, pr.owner, 'utility');
-    const mult = opts.tenX ? 10 : n >= 2 ? 10 : 4;
+    const [one, both] = theme.utilityMult || [4, 10];
+    const mult = opts.tenX ? both : n >= 2 ? both : one;
     return diceTotal * mult;
   }
   return 0;
@@ -164,8 +225,8 @@ export function netWorth(s, theme, pid) {
 // Final places once a game is over: 1 = the winner, then the players still in by net worth (seat order on a
 // tie), then the bankrupt players, last out first. Bankrupt players finish with a net worth of 0.
 export function finalStandings(s, theme) {
-  const rows = s.players.map((p, seat) => ({
-    id: p.id, seat, bankrupt: !!p.bankrupt, outNo: p.outNo || 0, netWorth: p.bankrupt ? 0 : netWorth(s, theme, p.id),
+  const rows = s.players.map((p, i) => ({
+    id: p.id, seat: p.seat ?? i, bankrupt: !!p.bankrupt, outNo: p.outNo || 0, netWorth: p.bankrupt ? 0 : netWorth(s, theme, p.id),
   }));
   rows.sort((a, b) => {
     if (a.id === s.winner) return -1;
@@ -226,7 +287,8 @@ function sendToJail(s, theme, p) {
   log(s, `${p.name} goes to the ${theme.squares[10].name}.`, 'bad');
 }
 
-function rollDice(rng) {
+// Two fresh dice from the injected rng every time (the server passes crypto.randomInt); nothing is cached.
+export function rollDice(rng) {
   return [1 + Math.floor(rng() * 6), 1 + Math.floor(rng() * 6)];
 }
 
@@ -358,6 +420,11 @@ function drawCard(s, theme, p, deckId, rng) {
     }
     case 'collect': pay(s, p.id, card.amount); break;
     case 'pay': charge(s, theme, p.id, card.amount, null, 'card'); break;
+    case 'payPercent': {
+      const due = Math.round((p.cash * card.percent) / 100 / 10) * 10;
+      if (due > 0) { log(s, `${p.name} pays ${fmt(theme, due)} (${card.percent}% of their cash).`, 'bad'); charge(s, theme, p.id, due, null, 'card'); } else log(s, `${p.name} has no cash to tax.`);
+      break;
+    }
     case 'payEach':
       for (const o of activePlayers(s)) if (o.id !== p.id) charge(s, theme, p.id, card.amount, o.id, 'card');
       break;
@@ -480,9 +547,14 @@ export function buildProblem(s, theme, pid, idx) {
   const pr = s.props[idx];
   if (!sq || sq.type !== 'property') return 'Only company squares can have buildings.';
   if (pr.owner !== pid) return 'You do not own this.';
-  if (!ownsSet(s, theme, pid, sq.group)) return 'You need the whole colour set first.';
-  const set = groupSquares(theme, sq.group);
-  if (set.some((i) => s.props[i].mortgaged)) return 'Unmortgage every property in the set first.';
+  if (!ownsSet(s, theme, pid, sq.group)) {
+    const need = setNeed(theme, sq.group);
+    return need < groupSquares(theme, sq.group).length
+      ? `You need ${need} ${theme.groups[sq.group].name} companies to build here.`
+      : 'You need the whole colour set first.';
+  }
+  const set = ownedInGroup(s, theme, pid, sq.group); // build evenly across what YOU own of this colour
+  if (set.some((i) => s.props[i].mortgaged)) return `Unmortgage your ${theme.groups[sq.group].name} companies first.`;
   if (pr.houses >= HOTEL) return 'This already has a hotel.';
   const min = Math.min(...set.map((i) => s.props[i].houses));
   if (pr.houses > min) return 'Build evenly: add to the emptier properties in this set first.';
@@ -496,7 +568,7 @@ export function sellProblem(s, theme, pid, idx) {
   const pr = s.props[idx];
   if (!sq || sq.type !== 'property' || pr.owner !== pid) return 'You do not own this.';
   if (pr.houses === 0) return 'There is nothing built here.';
-  const set = groupSquares(theme, sq.group);
+  const set = ownedInGroup(s, theme, pid, sq.group);
   const max = Math.max(...set.map((i) => s.props[i].houses));
   if (pr.houses < max) return 'Sell evenly: sell from the fuller properties in this set first.';
   return null;
@@ -506,7 +578,7 @@ export function mortgageProblem(s, theme, pid, idx) {
   const pr = s.props[idx];
   if (!pr || pr.owner !== pid) return 'You do not own this.';
   if (pr.mortgaged) return 'Already mortgaged.';
-  if (sq.type === 'property' && groupSquares(theme, sq.group).some((i) => s.props[i].houses > 0)) return 'Sell the buildings in this set first.';
+  if (sq.type === 'property' && ownedInGroup(s, theme, pid, sq.group).some((i) => s.props[i].houses > 0)) return `Sell the buildings on your ${theme.groups[sq.group].name} companies first.`;
   return null;
 }
 export function unmortgageProblem(s, theme, pid, idx) {
@@ -527,7 +599,7 @@ function sanitizeAssets(s, theme, pid, input) {
   for (const i of props) {
     const sq = theme.squares[i];
     if (!sq || !s.props[i] || s.props[i].owner !== pid) fail(`${p.name} does not own that.`);
-    if (sq.type === 'property' && groupSquares(theme, sq.group).some((j) => s.props[j].houses > 0)) fail(`Sell the buildings in the ${theme.groups[sq.group].name} set before trading it.`);
+    if (sq.type === 'property' && ownedInGroup(s, theme, pid, sq.group).some((j) => s.props[j].houses > 0)) fail(`Sell the buildings on ${p.name}'s ${theme.groups[sq.group].name} companies before trading one.`);
   }
   const cards = Math.max(0, Math.floor(Number(a.cards) || 0));
   if (cards > p.cards.length) fail(`${p.name} does not hold that many get-out cards.`);
@@ -585,7 +657,7 @@ function apply(s, pid, a, theme, rng) {
         }
         p.jailTries += 1;
         if (p.jailTries >= 3) {
-          log(s, `Third try failed. ${p.name} pays the ${fmt(theme, theme.jailFine)} fine and moves.`, 'bad');
+          log(s, `Third try failed. ${p.name} pays the ${fmt(theme, theme.jailFine)} ${feeName(theme)} and moves.`, 'bad');
           charge(s, theme, p.id, theme.jailFine, null, 'fine');
           p.inJail = false; p.jailTries = 0;
           s.rollAgain = false;
@@ -613,18 +685,18 @@ function apply(s, pid, a, theme, rng) {
       return;
     }
     case 'payFine': {
-      if (!myTurn || s.phase !== 'roll' || !p.inJail) fail('You can only pay the fine before rolling while on notice.');
+      if (!myTurn || s.phase !== 'roll' || !p.inJail) fail(`You can only pay the ${feeName(theme)} on your turn, before rolling, while in the ${theme.squares[10].name}.`);
       if (blockedByDebt(s)) fail('Debts must be settled first.');
-      if (p.cash < theme.jailFine) fail('Not enough cash for the fine.');
+      if (p.cash < theme.jailFine) fail(`Not enough cash for the ${feeName(theme)}.`);
       p.cash -= theme.jailFine;
       if (s.settings.jackpot) s.jackpot += theme.jailFine;
       p.inJail = false; p.jailTries = 0;
       fx(s, { kind: 'money', from: p.id, to: null, amount: theme.jailFine });
-      log(s, `${p.name} pays ${fmt(theme, theme.jailFine)} and leaves the ${theme.squares[10].name}.`);
+      log(s, `${p.name} pays the ${fmt(theme, theme.jailFine)} ${feeName(theme)} and leaves the ${theme.squares[10].name}.`);
       return;
     }
     case 'useCard': {
-      if (!myTurn || s.phase !== 'roll' || !p.inJail) fail('You can only use the card before rolling while on notice.');
+      if (!myTurn || s.phase !== 'roll' || !p.inJail) fail(`You can only use the card on your turn, before rolling, while in the ${theme.squares[10].name}.`);
       if (!p.cards.length) fail('You have no get-out card.');
       const deckId = p.cards.shift();
       s.decks[deckId].push(theme.cards[deckId].findIndex((c) => c.kind === 'jailFree'));
@@ -694,7 +766,7 @@ function apply(s, pid, a, theme, rng) {
     }
     case 'endEarly': {
       if (!system) fail('Only the host can end the game early.');
-      const ranked = activePlayers(s).map((x) => ({ id: x.id, w: netWorth(s, theme, x.id) })).sort((x, y) => y.w - x.w);
+      const ranked = activePlayers(s).map((x) => ({ id: x.id, w: netWorth(s, theme, x.id), seat: x.seat ?? 0 })).sort((x, y) => y.w - x.w || x.seat - y.seat);
       s.phase = 'over';
       s.winner = ranked[0].id;
       s.auction = null; s.auctionQueue = []; s.debts = []; s.trades = [];

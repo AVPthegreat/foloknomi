@@ -54,7 +54,8 @@ describe('pause and save', () => {
       expect((await b.req({ t: 'resumeGame' }, isErr)).message).toMatch(/Only the host/);
       r = await a.req({ t: 'resumeGame' }, roomWhere((m) => !m.paused));
       expect(r.turnDeadline - r.serverNow).toBeGreaterThan(89000);
-      r = await a.req({ t: 'act', action: { type: 'roll' } }, roomWhere((m) => m.game.rollNo === 1));
+      const first = r.game.players[r.game.turn].id === ja.you ? a : b; // the opening roll decides who moves first
+      r = await first.req({ t: 'act', action: { type: 'roll' } }, roomWhere((m) => m.game.rollNo === 1));
       // resign by the other player: the game is over, Asha wins
       r = await b.req({ t: 'act', action: { type: 'resign' } }, roomWhere((m) => m.game.phase === 'over'));
       expect(r.game.winner).toBe(ja.you);
@@ -78,7 +79,8 @@ describe('end-game vote', () => {
 
       // a no cancels it, and the proposer waits before asking again
       let r = await a.req({ t: 'endVote', vote: 'propose' }, roomWhere((m) => m.endVote));
-      expect(r.endVote).toMatchObject({ by: ja.you, yes: [ja.you], need: [ja.you, jb.you] }); // the computer is not asked
+      expect(r.endVote).toMatchObject({ by: ja.you, yes: [ja.you] });
+      expect([...r.endVote.need].sort()).toEqual([ja.you, jb.you].sort()); // the computer is not asked (listed in turn order)
       expect(r.endVote.deadline - r.serverNow).toBeGreaterThan(500);
       expect((await b.req({ t: 'endVote', vote: 'propose' }, isErr)).message).toMatch(/already open/);
       r = await b.req({ t: 'endVote', vote: 'no' }, roomWhere((m) => !m.endVote));
@@ -128,6 +130,41 @@ describe('end-game vote', () => {
 });
 
 describe('saved games and away clocks', () => {
+  it('v0.4: a saved game from the old board is closed on restore (room back in the lobby, says why); a new-board game resumes', async () => {
+    const dir = tmp('oldboard');
+    const mk = (code, stamp) => {
+      const members = [{ id: `a${code}`, name: 'Asha' }, { id: `b${code}`, name: 'Bilal' }];
+      const game = createGame({ players: members, settings: {}, theme: THEME, rng: () => 0.3 });
+      if (stamp === 'old') delete game.themeVersion; // games saved before v0.4 carry no stamp
+      return {
+        code, hostId: members[0].id, settings: { startingCash: 1500, jackpot: false }, game, chat: [], chatSeq: 0, touched: Date.now() - 60000, creatorIp: '198.51.100.3',
+        gameId: `gid-${code}`, startedAt: Date.now() - 60000, recorded: false, paused: null,
+        members: members.map((x) => ({ ...x, token: `t${x.id}`, role: 'player', bot: false, standIn: false, userId: null, picture: null })),
+      };
+    };
+    fs.writeFileSync(path.join(dir, 'folonomy-rooms.json'), JSON.stringify({ v: 1, savedAt: Date.now(), rooms: [mk('OLDB', 'old'), mk('NEWB', 'new')] }));
+    const srv = await startServer({}, dir);
+    try {
+      const c = await connect(srv.port);
+      expect((await c.req({ t: 'resume', code: 'OLDB', token: 'taOLDB' }, isJoined)).t).toBe('joined');
+      const r = await c.wait(roomWhere(() => true));
+      expect(r.game).toBeFalsy();
+      expect(r.chat.some((x) => /old board/.test(x.text))).toBe(true);
+      expect(r.settings.startingCash).toBe(THEME.startingCash);
+      expect(r.members.filter((x) => x.role === 'player')).toHaveLength(2);
+      const started = await c.req({ t: 'start' }, roomWhere((m) => m.game));
+      expect(started.game.themeVersion).toBe(THEME.version);
+      const d = await connect(srv.port);
+      expect((await d.req({ t: 'resume', code: 'NEWB', token: 'taNEWB' }, isJoined)).t).toBe('joined');
+      const n = await d.wait(roomWhere(() => true));
+      expect(n.game.themeVersion).toBe(THEME.version);
+      expect(srv.out.text).not.toMatch(/could not restore/);
+    } finally {
+      await srv.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20000);
+
   it('after a restart, absent players get a fresh grace before a computer stands in for them', async () => {
     const dir = tmp('grace');
     const members = [{ id: 'g1', name: 'Asha' }, { id: 'g2', name: 'Bilal' }];

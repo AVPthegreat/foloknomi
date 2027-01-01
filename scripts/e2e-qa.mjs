@@ -17,11 +17,14 @@ const checks = {};
 let srv;
 
 // ---------- crafted rooms, restored at start ----------
-const mk = (players) => createGame({ players, theme: THEME, settings: { turnTimer: 0 } });
+// rng () => 0.3: every opening roll ties, so turn order stays the seat order these fixtures expect (v0.4)
+const mk = (players) => createGame({ players, theme: THEME, settings: { turnTimer: 0 }, rng: () => 0.3 });
 const debtGame = mk([{ id: 'd1', name: 'Debtor' }, { id: 'd2', name: 'Owner' }]);
 debtGame.props[1].owner = 'd1'; debtGame.props[3].owner = 'd1';
 debtGame.players[0].cash = 100;
-debtGame.debts = [{ from: 'd1', to: 'd2', amount: 400, reason: 'rent' }];
+// more than cash + both mortgages can raise, so the clock must bankrupt the debtor
+const debtTooBig = 100 + Math.floor(THEME.squares[1].price / 2) + Math.floor(THEME.squares[3].price / 2) + 1000;
+debtGame.debts = [{ from: 'd1', to: 'd2', amount: debtTooBig, reason: 'rent' }];
 const awayGame = mk([{ id: 'a1', name: 'Away' }, { id: 'a2', name: 'Here' }]);
 const seatGame = mk([{ id: 's1', name: 'Phone' }, { id: 's2', name: 'Boss' }]);
 seatGame.turn = 1;
@@ -122,7 +125,7 @@ try {
   send(k2, { t: 'chat', text: 'still here after kick' }); await until(() => k2.errors.length);
   checks.F10_kickedCannotChat = /Join a room first/.test(k2.errors.at(-1) || '') && !k1.room.chat.some((c) => c.text === 'still here after kick');
 
-  // F4: debt clock settles an idle debtor (bankrupt here: 100 + 60 < 400), game ends for the creditor
+  // F4: debt clock settles an idle debtor (bankrupt here: cash + both mortgages < the debt), game ends for the creditor
   const owner = await client(); send(owner, { t: 'resume', code: 'DEBT', token: 'tok-d2' });
   await until(() => owner.room && owner.room.game && owner.room.game.phase === 'over', 4000);
   checks.F4_debtClock = !!owner.room && owner.room.game.phase === 'over' && owner.room.game.winner === 'd2'

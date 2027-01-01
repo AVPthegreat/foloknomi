@@ -7,6 +7,11 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { signJwt, makeKey, claimsFor, CLIENT_ID } from './jwt-helpers.js';
 import { freePort, procs, startServer as startRaw, call, client, isJoined, roomWhere } from './server-helpers.js';
+import THEME from '../shared/theme.js';
+
+// v0.4: the opening roll decides who moves first, so in tests that compare net worths the computer is kept idle
+// (it would otherwise sometimes play a turn before the host ends the game). Equal net worths fall back to seat order.
+const IDLE_BOTS = { BOT_MIN_MS: '600000', BOT_MAX_MS: '600001' };
 
 const key = makeKey('test-k1');
 let jwksServer;
@@ -34,7 +39,7 @@ afterAll(async () => {
 describe('accounts on (GOOGLE_CLIENT_ID set, no guests)', () => {
   it('sign-in, seats need an account, rejoin from any device, history recorded once, profile and leaderboard', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folonomy-acc-'));
-    let srv = await startServer({ GOOGLE_CLIENT_ID: CLIENT_ID }, dir);
+    let srv = await startServer({ GOOGLE_CLIENT_ID: CLIENT_ID, ...IDLE_BOTS }, dir);
     const { base, port } = srv;
     const sockets = [];
     const open = async (headers) => { const c = client(port, headers); sockets.push(c); await c.open(); return c; };
@@ -112,8 +117,8 @@ describe('accounts on (GOOGLE_CLIENT_ID set, no guests)', () => {
       expect((await call(base, 'GET', `/api/profile/${ashaId}`)).status).toBe(401);
       expect((await call(base, 'GET', '/api/leaderboard')).json).toEqual({ error: 'Sign in to see profiles and the leaderboard.' });
       let pa = (await call(base, 'GET', `/api/profile/${ashaId}`, { cookie: bilal.cookie })).json;
-      expect(pa.stats).toEqual({ games: 1, wins: 1, winRate: 1, bestNetWorth: 1500, currentStreak: 1 });
-      expect(pa.recent[0]).toMatchObject({ gameId: started.gameId, roomCode: code, place: 1, seats: 3, endedEarly: true, won: true, netWorth: 1500 });
+      expect(pa.stats).toEqual({ games: 1, wins: 1, winRate: 1, bestNetWorth: THEME.startingCash, currentStreak: 1 });
+      expect(pa.recent[0]).toMatchObject({ gameId: started.gameId, roomCode: code, place: 1, seats: 3, endedEarly: true, won: true, netWorth: THEME.startingCash });
 
       // rematch without the computer; Bilal leaves; the host removes him: Asha is last standing (a normal win)
       await a1.req({ t: 'rematch' }, roomWhere((m) => !m.game));
@@ -128,7 +133,7 @@ describe('accounts on (GOOGLE_CLIENT_ID set, no guests)', () => {
       expect(pa.stats).toMatchObject({ games: 2, wins: 2, currentStreak: 2 });
       expect(pa.recent[0]).toMatchObject({ gameId: g2.gameId, endedEarly: false, place: 1, seats: 2 });
       const pb = (await call(base, 'GET', `/api/profile/${bilalId}`, { cookie: asha.cookie })).json;
-      expect(pb.stats).toEqual({ games: 2, wins: 0, winRate: 0, bestNetWorth: 1500, currentStreak: 0 });
+      expect(pb.stats).toEqual({ games: 2, wins: 0, winRate: 0, bestNetWorth: THEME.startingCash, currentStreak: 0 });
       expect(pb.recent.map((r) => [r.place, r.bankrupt])).toEqual([[2, true], [2, false]]);
       const lb = (await call(base, 'GET', '/api/leaderboard', { cookie: asha.cookie })).json;
       expect(lb.wins.map((r) => [r.displayName, r.wins])).toEqual([['Asha Rao', 2]]);
@@ -160,7 +165,7 @@ describe('accounts on (GOOGLE_CLIENT_ID set, no guests)', () => {
       // restart with the same STATE_DIR: the finished game is not recorded again
       for (const c of sockets) await c.close();
       await srv.stop();
-      srv = await startServer({ GOOGLE_CLIENT_ID: CLIENT_ID }, dir);
+      srv = await startServer({ GOOGLE_CLIENT_ID: CLIENT_ID, ...IDLE_BOTS }, dir);
       expect((await call(srv.base, 'GET', `/api/profile/${ashaId}`, { cookie: asha.cookie })).json.stats.games).toBe(2);
       const a2 = client(srv.port, { cookie: asha.cookie });
       sockets.push(a2);
@@ -221,7 +226,7 @@ describe('v0.3.1: lobby rename, client routes', () => {
       await call(srv.base, 'PATCH', '/api/me', { cookie: bilal.cookie, body: { display_name: 'BK' } });
       const after = await a.req({ t: 'chat', text: 'hi' }, roomWhere((m) => m.chat.some((x) => x.text === 'hi')));
       expect(after.members.map((x) => x.name)).toEqual(['Asha Rao', 'Bilal K']);
-      expect(after.game.players.map((x) => x.name)).toEqual(['Asha Rao', 'Bilal K']);
+      expect(after.game.players.map((x) => x.name).sort()).toEqual(['Asha Rao', 'Bilal K']); // turn order comes from the opening roll
     } finally {
       for (const c of socks) await c.close().catch(() => {});
       await srv.stop();
@@ -277,7 +282,9 @@ describe('v0.3.2: saved games in /api/me', () => {
       await c.req({ t: 'pauseGame' }, roomWhere((m) => m.paused));
       await c.close();
       const rooms = (await call(srv.base, 'GET', '/api/me', { cookie: asha.cookie })).json.rooms;
-      expect(rooms).toEqual([{ code, role: 'player', started: true, over: false, paused: true, players: ['Asha Rao', 'Byte'], lastActivity: expect.any(Number) }]);
+      // players are listed in turn order, which the opening roll decides
+      expect(rooms).toEqual([{ code, role: 'player', started: true, over: false, paused: true, players: expect.arrayContaining(['Asha Rao', 'Byte']), lastActivity: expect.any(Number) }]);
+      expect(rooms[0].players).toHaveLength(2);
       expect(rooms[0].lastActivity).toBeGreaterThanOrEqual(before - 5);
     } finally {
       await srv.stop();

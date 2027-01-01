@@ -27,7 +27,7 @@ Nothing from v0.1 was renamed or removed.
 | `resume` | `code`, `token` | anyone | Reconnect after a refresh. Reply: `joined` + `room`, or `resumeFailed` (forget the saved session). |
 | `leave` | | member | In the lobby: removes you (host passes to the next player). During a game: just disconnects this socket. |
 | `chat` | `text` (<= 240 chars) | member | Rate limited to 8 per 10 s. |
-| `settings` | `settings: { startingCash?, auctions?, jackpot?, turnTimer?, autoEndTurn? }` | host, lobby only | Values are clamped: startingCash 500..10000, turnTimer 0 (off) or 15..300 seconds. **v0.2.2:** turnTimer defaults to 90. |
+| `settings` | `settings: { startingCash?, auctions?, jackpot?, turnTimer?, autoEndTurn? }` | host, lobby only | Values are clamped: startingCash 500..100000, turnTimer 0 (off) or 15..300 seconds. **v0.2.2:** turnTimer defaults to 90. **v0.4.0:** a new room starts with `theme.startingCash` (₹12,500) and `jackpot: true` (the theme's café pot default); show `theme.startingCashOptions` as the choices. |
 | `start` | | host, lobby only | Needs 2..8 players (computers count). |
 | `kick` | `id` | host, lobby only | Remove a member (not yourself). |
 | `addBot` | `name?` | host, lobby only | **v0.2** Add a computer player (up to 8 players total). Default names: Byte, Kernel, Cache, Pixel, Router, Socket, Lambda. |
@@ -100,7 +100,12 @@ Errors never change state: you get `{ t: 'error', message }` with a plain senten
     debts: [{ from, to: playerId|null (bank), amount, reason }],   // debts[0].from must act first
     trades: [{ id, from, to, give: {cash, props, cards}, get: {cash, props, cards} }],
     jackpot: n, settings, winner: playerId|null, endedEarly?: true,
-    log: [{ seq, text, kind: 'info'|'turn'|'roll'|'good'|'bad'|'warn'|'card'|'bid'|'trade' }] (last 80),
+    log: [{ seq, text, kind: 'info'|'turn'|'roll'|'good'|'bad'|'warn'|'card'|'bid'|'trade'|'order' }] (last 80),
+    // v0.4.0: players[] is in TURN order, decided by an opening roll (highest first, ties roll again); each player
+    // keeps `seat` (join order, used for colours/tokens and to break net-worth ties). order: [playerId] (same order).
+    // The first log line is kind 'order': "Turn order by roll: Asha 11, Bilal 7 then 12, Byte 7 then 4."
+    // themeVersion: the theme's version when the game was made; on restart the server closes a saved game whose
+    // stamp differs (room back to the lobby, system chat line "This game was on the old board ...").
     decks: { pivot: [cardIdx], funding: [cardIdx] }, seq, fx (the last single event)
   }
 }
@@ -110,6 +115,10 @@ Who must act: if `debts.length` then `debts[0].from`; else if `phase === 'auctio
 player; else `players[turn]`. `shared/engine.js` exports `whoMustAct(game)` plus `buildProblem`, `sellProblem`,
 `mortgageProblem`, `unmortgageProblem` (return a reason string or null: use them to disable buttons and show why),
 `rentFor(game, theme, idx, diceTotal)`, `netWorth(game, theme, pid)`, `mortgageValue(sq)`, `unmortgageCost(sq)`.
+**v0.4.0 (3-of-a-colour):** `ownsSet(game, theme, pid, group)` is true once the player owns `setNeed(theme, group)`
+companies of that colour (`theme.setThreshold`, 3). `ownedInGroup(game, theme, pid, group)` = that player's squares of the
+colour (build and sell evenly across these). `buildableGroups(game, theme, pid)` = `[{group, need, squares, mortgaged}]`
+for every colour where the player holds a set (building is open when `mortgaged` is false). `defaultSettings(theme)`.
 Engine functions take `(state, theme, ...)`; pass the theme from `/api/theme` or `shared/theme.js`.
 
 ### `fx` events (animation hints, each has a `seq` and `kind`)
@@ -132,6 +141,13 @@ Engine functions take `(state, theme, ...)`; pass the theme from `/api/theme` or
 
 `{ id, title, tagline, disclaimer, currency, salary, jailFine, startingCash, decks: {pivot:{name}, funding:{name}},
 groups: {[id]: {name, color}}, squares: [40], cards: {pivot: [16], funding: [16]}, tokens: [8], playerColors: [8], rulesText }`
+
+**v0.4.0 adds:** `version` (4), `jailFeeName` ("hotfix fee"), `startingCashOptions: [{value, label, recommended?}]`,
+`boardValue`, `setThreshold` (3), `stationRent` ([250, 500, 1000, 2000]), `utilityMult` ([40, 100]), `cafePot` (true),
+`rulesPanel: [{id, title, text}]` in order launch, cafe, server_room, outage, pivot, funding, tax, colours.
+Groups are now `red`, `blue`, `green`, `yellow` (+ `station`, `utility`). Company squares may carry `logo` when the
+logo key differs from the name (none do today). New card kind `payPercent` (`percent`: pay that % of your cash,
+to the nearest 10).
 
 Square types: `start`, `property` (`group, price, rent[6], house`), `station` (`price`), `utility` (`price`),
 `tax` (`amount`), `card` (`deck`), `jail` (index 10; visiting or locked up), `gotojail` (index 30), `rest` (index 20).
