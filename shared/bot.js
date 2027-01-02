@@ -6,6 +6,7 @@ import {
   mortgageValue, mortgageInterest, unmortgageCost, HOTEL, tradeKey, takeoverProblem, takeoverPrice, ruleOn, LOAN, LOAN_REPAY, netWorth,
   rentFor, boycotted, loanLeft, loanProblem, vcInterestOf, VC_IO_MAX, askProblem, offerProblem, signProblem, ploanTerms,
   loansOwed, creditOf, askOffers, bondProblem, BOND_STEP, PLOAN_MIN, PLOAN_MAX, PLOAN_STEP, PLOAN_COUNTERS,
+  investProblem, sellShareProblem, sharePrice, dividendPerShare, sharesOf, shareSellValue,
 } from './engine.js';
 
 export const BOT_NAMES = ['Byte', 'Kernel', 'Cache', 'Pixel', 'Router', 'Socket', 'Lambda'];
@@ -100,6 +101,9 @@ function raiseMoneyStep(s, theme, pid) {
   // 1. Mortgage loose properties (not part of a full set) first: they earn the least.
   const loose = mine.filter((i) => !inFullSet(i) && !mortgageProblem(s, theme, pid, i)).sort(byPrice);
   if (loose.length) return { type: 'mortgage', square: loose[0] };
+  // 1b. v0.4.6: sell shares back to the bank (cheapest first) before breaking up a set
+  const sh = sharesOf(s, pid).filter((x) => !sellShareProblem(s, theme, pid, x.square)).sort((a, b) => shareSellValue(a) - shareSellValue(b));
+  if (sh.length) return { type: 'sellShare', square: sh[0].square, share: sh[0].id };
   // 2. Sell buildings evenly, cheapest houses first.
   const sellable = mine.filter((i) => !sellProblem(s, theme, pid, i))
     .sort((a, b) => theme.squares[a].house - theme.squares[b].house);
@@ -329,6 +333,30 @@ function bondStep(s, theme, pid) {
   const amount = Math.min(sale.left, Math.floor((spareCash(s, theme, p) * 0.3) / BOND_STEP) * BOND_STEP);
   return amount >= BOND_STEP && !bondProblem(s, pid, amount) ? { type: 'buyBond', amount } : null;
 }
+// v0.4.6 invest: at most one share a turn, only from spare cash well above the safety margin, in the company whose
+// current rent pays the most dividend per rupee; never into a player far ahead (it pays them at once).
+function investStep(s, theme, pid) {
+  if (!ruleOn(s, 'invest')) return null;
+  const p = me(s, pid);
+  if ((s.shares || []).some((x) => x.holder === pid && x.turnNo === (s.turnNo || 0))) return null;
+  const spare = spareCash(s, theme, p) - reserve(s, theme);
+  if (spare <= 0) return null;
+  const mine = netWorth(s, theme, pid);
+  let best = null;
+  for (const k of Object.keys(s.props)) {
+    const i = Number(k);
+    const pr = s.props[i];
+    if (!pr.owner || pr.owner === pid || investProblem(s, theme, pid, i)) continue;
+    const price = sharePrice(s, theme, i);
+    if (price > spare / 3) continue;
+    if (netWorth(s, theme, pr.owner) > mine * 1.6 + 5000) continue;
+    const div = dividendPerShare(theme.squares[i].rent[pr.houses] || 0);
+    if (div <= 0) continue;
+    const score = div / price;
+    if (!best || score > best.score) best = { i, score };
+  }
+  return best ? { type: 'invest', square: best.i } : null;
+}
 // v0.4.5 interest only: short of cash for the next VC minimum, pay just the interest (the engine allows 2 in a row).
 function interestOnlyStep(s, theme, pid) {
   const p = me(s, pid);
@@ -403,7 +431,7 @@ export function botAction(s, theme, pid, bots = null) {
     const left = loanLeft(p); // v0.4.3: repay the VC loan early once it leaves a healthy reserve
     if (left > 0 && p.cash - left >= reserve(s, theme) * 3) return { type: 'repayLoan' };
     return takeoverStep(s, theme, pid) || unmortgageStep(s, theme, pid) || buildStep(s, theme, pid) || boycottStep(s, theme, pid) || tradeIdea(s, theme, pid)
-      || interestOnlyStep(s, theme, pid) || bondStep(s, theme, pid) || askStep(s, theme, pid) || { type: 'endTurn' };
+      || interestOnlyStep(s, theme, pid) || bondStep(s, theme, pid) || investStep(s, theme, pid) || askStep(s, theme, pid) || { type: 'endTurn' };
   }
   return null;
 }

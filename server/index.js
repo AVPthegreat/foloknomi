@@ -56,7 +56,7 @@ const END_VOTE_COOLDOWN_MS = Number(process.env.END_VOTE_COOLDOWN_MS || 30000);
 const PAUSE_REQUEST_MS = Number(process.env.PAUSE_REQUEST_MS || 120000);
 const PAUSED_MSG = 'The game is paused. The host can resume it.';
 const MANAGE_ACTIONS = new Set(['build', 'sell', 'mortgage', 'unmortgage', 'proposeTrade', 'cancelTrade', 'acceptTrade', 'declineTrade', 'takeover', 'takeLoan',
-  'repayLoan', 'loanInterestOnly', 'buyBond', 'loanAsk', 'loanOffer', 'loanAccept', 'loanCounter', 'loanCounterAnswer', 'loanRepay']);
+  'repayLoan', 'loanInterestOnly', 'buyBond', 'loanAsk', 'loanOffer', 'loanAccept', 'loanCounter', 'loanCounterAnswer', 'loanRepay', 'invest', 'sellShare']);
 // v0.4.5 loan requests: an independent clock per request (the turn clock keeps running); last call LOAN_LASTCALL_SECONDS
 // before the end. Paused or frozen: the clocks wait and come back with at least LOAN_RESUME_SECONDS.
 const LOAN_SECONDS = Math.max(5, Number(process.env.LOAN_SECONDS || 90));
