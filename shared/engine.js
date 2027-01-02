@@ -41,6 +41,9 @@ export const DEFAULT_SETTINGS = {
   interestOnly: true, // a VC borrower may pay only the interest share at a Launch Day, at most 2 rounds in a row
   playerLoans: true, // loans between players: ask the table, offers at each lender's own flat %, pick the cheapest
   limitedBank: true, // the bank starts with a visible reserve; when it runs out it pays IOUs and sells bank bonds
+  // v0.4.6 invest in companies (INVEST_RULES; the founder, Telegram 2 Jan 2027 17:57-17:59, "like an IPO in real life").
+  // New rooms ON; restored games OFF (see migrateGame).
+  invest: true, // buy shares (10% of a company's value, to its owner) in another player's built company; 2% of its rent per share
 };
 
 // The v0.4.2 house rules, for lobbies and the rules page: key, short title, one line.
@@ -88,8 +91,17 @@ export const MONEY_RULES = [
   { key: 'limitedBank', on: true, title: 'Limited bank', text: 'The bank starts with 5,000 per player (at least 15,000) after paying everyone, shown on the Bank chip. When it runs out it pays salaries and winnings in IOUs, paid first when money comes back, and players can buy bank bonds (8% a round for up to 4 rounds, repaid when the bank recovers). Mortgages and office sales are always paid.' },
 ];
 export const MONEY_KEYS = MONEY_RULES.map((r) => r.key);
-export const ALL_RULE_KEYS = [...RULE_KEYS, 'ipo', ...FAIR_KEYS, ...MONEY_KEYS];
-const RULE_DEFAULT = Object.fromEntries([...RULE_KEYS.map((k) => [k, true]), ['ipo', false], ...FAIR_RULES.map((r) => [r.key, r.on]), ...MONEY_RULES.map((r) => [r.key, r.on])]);
+// v0.4.6 "Investing" (replaces the old IPO, which stays off): shares in another player's company.
+export const INVEST_PCT = 10; // a share costs 10% of the company's value (price + its offices/HQ), to the nearest 10
+export const DIVIDEND_PCT = 2; // each share earns 2% of every rent the company collects (down to 10; at least 10 from a rent of 500)
+export const DIVIDEND_MIN_RENT = 500;
+export const SHARES_MAX = 2; // per investor per company
+export const INVEST_RULES = [
+  { key: 'invest', on: true, title: 'Invest in companies', text: 'On your turn, buy shares in another player\'s company that has at least 1 office or an HQ (not mortgaged): a share costs 10% of the company\'s value (its price + its offices/HQ), to the nearest 10, paid to the owner at once. Each share earns you 2% of every rent that company collects (to the 10 below; at least 10 from a rent of 500), paid out of the owner\'s rent, after CCI, the rent cap, boycotts and market mood. At most 2 shares per company each. Sell a share back to the bank on your turn for half what you paid (not while the bank is broke). Shares stay when the company changes owner and pause while it has no offices or is mortgaged. Net worth counts them at half what you paid.' },
+];
+export const INVEST_KEYS = INVEST_RULES.map((r) => r.key);
+export const ALL_RULE_KEYS = [...RULE_KEYS, 'ipo', ...FAIR_KEYS, ...MONEY_KEYS, ...INVEST_KEYS];
+const RULE_DEFAULT = Object.fromEntries([...RULE_KEYS.map((k) => [k, true]), ['ipo', false], ...FAIR_RULES.map((r) => [r.key, r.on]), ...MONEY_RULES.map((r) => [r.key, r.on]), ...INVEST_RULES.map((r) => [r.key, r.on])]);
 export const BOUNTY = 500;
 export const UNICORN = 1500;
 export const LOAN = 5000;
@@ -380,6 +392,8 @@ export function createGame({ players, settings = {}, theme, rng = Math.random })
     handover: null, // v0.4.3: the last bankruptcy to a player: see goBankrupt
     testPick: null, // v0.4.4 test mode: the host's pick for the next roll { dice: [a, b] }
     pickedRoll: null, // v0.4.4 test mode: { rollNo, dice } of the last roll the host picked
+    shares: [], // v0.4.6 invest: one entry per share { id, holder, square, price, turnNo }
+    shareSeq: 0,
   };
   rollForOrder(s, rng);
   return s;
@@ -395,11 +409,14 @@ export function migrateGame(state, theme) {
   // v0.4.5: a restored game keeps an unlimited bank and no player loans unless it was started with them
   if (s.settings.playerLoans === undefined) s.settings.playerLoans = false;
   if (s.settings.limitedBank === undefined) s.settings.limitedBank = false;
+  if (s.settings.invest === undefined) s.settings.invest = false; // v0.4.6: a restored game does not invest unless switched on
   for (const k of ALL_RULE_KEYS) if (s.settings[k] === undefined) s.settings[k] = RULE_DEFAULT[k];
   s.settings.ipo = false; // v0.4.4: IPO is off for every game, restored ones included
   if (!Array.isArray(s.loans)) s.loans = [];
   if (!Array.isArray(s.loanAsks)) s.loanAsks = [];
   if (!Array.isArray(s.loanOffers)) s.loanOffers = [];
+  if (!Array.isArray(s.shares)) s.shares = [];
+  if (!Number.isFinite(s.shareSeq)) s.shareSeq = s.shares.reduce((n, x) => Math.max(n, x.id || 0), 0);
   if (!s.bank || typeof s.bank !== 'object') s.bank = { houses: BANK_HOUSES, hotels: BANK_HOTELS };
   if (s.settings.autoRaise === undefined) s.settings.autoRaise = false; // v0.4.4: a restored game never auto-sells
   if (s.settings.testMode === undefined) s.settings.testMode = false;
@@ -599,7 +616,7 @@ export function netWorth(s, theme, pid) {
     if (l.borrower === pid) w -= l.balance;
     else if (l.lender === pid) { const b = player(s, l.borrower); if (b && !b.bankrupt) w += l.balance; }
   }
-  w += iousHeld(s, pid) + bondsHeld(s, pid);
+  w += iousHeld(s, pid) + bondsHeld(s, pid) + sharesWorth(s, pid);
   theme.squares.forEach((sq, i) => {
     const pr = s.props[i];
     if (!pr || pr.owner !== pid) return;
@@ -999,6 +1016,80 @@ export function takeoverProblem(s, theme, pid, idx) {
 }
 export const takeoverPrice = (sq) => Math.round((sq.price * TAKEOVER_MULT) / 10) * 10;
 
+// ---------- v0.4.6 invest in companies ----------
+// A company's value: its price + what its offices/HQ cost to build (an HQ is the 5th level).
+export function companyValue(s, theme, idx) {
+  const sq = theme.squares[idx];
+  const pr = s.props[idx];
+  if (!sq || !pr) return 0;
+  return sq.price + (pr.houses || 0) * (sq.house || 0);
+}
+export const sharePrice = (s, theme, idx) => Math.round((companyValue(s, theme, idx) * INVEST_PCT) / 100 / 10) * 10;
+export const shareSellValue = (sh) => Math.floor(((sh && sh.price) || 0) / 2);
+export const sharesIn = (s, idx) => ((s && s.shares) || []).filter((x) => x.square === Number(idx));
+export const sharesOf = (s, pid) => ((s && s.shares) || []).filter((x) => x.holder === pid);
+export const shareCount = (s, pid, idx) => sharesIn(s, idx).filter((x) => x.holder === pid).length;
+export const sharesWorth = (s, pid) => sharesOf(s, pid).reduce((n, x) => n + shareSellValue(x), 0);
+// Does this company pay its shareholders now? An owner, at least 1 office or an HQ, not mortgaged.
+export function sharesPaying(s, idx) {
+  const pr = s && s.props && s.props[idx];
+  return !!(pr && pr.owner && !pr.mortgaged && (pr.houses || 0) >= 1);
+}
+// One share's cut of a rent (after CCI, cap, mood): 2%, down to the nearest 10; at least 10 from a rent of 500.
+export const dividendPerShare = (rent) => (rent >= DIVIDEND_MIN_RENT ? Math.max(10, Math.floor((rent * DIVIDEND_PCT) / 100 / 10) * 10) : 0);
+// Who holds shares in idx, grouped: [{ holder, n, paid }] in the order they first bought.
+export function shareholders(s, idx) {
+  const rows = [];
+  for (const x of sharesIn(s, idx)) {
+    let r = rows.find((y) => y.holder === x.holder);
+    if (!r) { r = { holder: x.holder, n: 0, paid: 0 }; rows.push(r); }
+    r.n += 1; r.paid += x.price;
+  }
+  return rows;
+}
+// The dividends one rent pays: [{ holder, n, amount }] (the owner's own shares pay nothing).
+export function dividendsFor(s, idx, rent) {
+  if (!ruleOn(s, 'invest') || !sharesPaying(s, idx)) return [];
+  const per = dividendPerShare(rent);
+  if (per <= 0) return [];
+  const owner = s.props[idx].owner;
+  return shareholders(s, idx).filter((r) => r.holder !== owner && (player(s, r.holder) && !player(s, r.holder).bankrupt)).map((r) => ({ holder: r.holder, n: r.n, amount: per * r.n }));
+}
+// Can pid buy a share in idx now? Returns an error string or null.
+export function investProblem(s, theme, pid, idx) {
+  const p = player(s, pid);
+  const sq = theme.squares[idx];
+  const pr = s.props[idx];
+  if (!ruleOn(s, 'invest')) return 'Investing is off in this game.';
+  if (!p || p.bankrupt) return 'You are not in the game.';
+  if (!sq || sq.type !== 'property' || !pr) return 'Only companies take investors.';
+  if (!pr.owner) return 'Nobody owns this company yet.';
+  if (pr.owner === pid) return 'You cannot invest in your own company.';
+  if (pr.mortgaged) return 'A mortgaged company cannot take investors.';
+  if ((pr.houses || 0) < 1) return 'The company needs at least 1 office or an HQ first.';
+  if (current(s).id !== pid) return 'You can invest on your own turn only.';
+  if (s.phase === 'auction') return 'Wait for the auction to finish.';
+  if ((s.debts || []).length) return 'Debts must be settled first.';
+  if (shareCount(s, pid, idx) >= SHARES_MAX) return `At most ${SHARES_MAX} shares per company.`;
+  const price = sharePrice(s, theme, idx);
+  if (p.cash < price) return `Not enough cash: a share costs ${fmt(theme, price)}.`;
+  return null;
+}
+// Can pid sell a share in idx back to the bank now? Returns an error string or null.
+export function sellShareProblem(s, theme, pid, idx) {
+  const p = player(s, pid);
+  if (!p || p.bankrupt) return 'You are not in the game.';
+  const mine = sharesIn(s, idx).filter((x) => x.holder === pid);
+  if (!mine.length) return 'You hold no shares in this company.';
+  const debtor = (s.debts || []).some((d) => d.from === pid);
+  if (current(s).id !== pid && !debtor) return 'You can sell shares on your own turn only.';
+  if (s.phase === 'auction') return 'Wait for the auction to finish.';
+  const value = shareSellValue(mine[mine.length - 1]);
+  if (limitedBank(s) && bankBroke(s)) return 'The bank is broke: it cannot buy shares back now.';
+  if (limitedBank(s) && s.bank.reserve < value) return `The bank has only ${fmt(theme, Math.max(0, s.bank.reserve))}: it cannot buy this share back now.`;
+  return null;
+}
+
 function afterLanding(s) {
   if (s.phase === 'over') return;
   if (s.phase === 'buy' || s.phase === 'auction') return;
@@ -1041,6 +1132,18 @@ function finishAuction(s, theme) {
   if (r === 'next') { s.phase = 'end'; nextTurn(s, theme); } else s.phase = r || 'end';
 }
 
+// v0.4.6: the shareholders' cut of a rent, out of what the owner receives (the payer hands it to them directly, so a
+// short payer owes it as a debt to the shareholder). A payer who holds shares in the company simply pays less.
+function payDividends(s, theme, payer, idx, divs) {
+  const sq = theme.squares[idx];
+  for (const d of divs) {
+    const q = player(s, d.holder);
+    if (d.holder !== payer.id) charge(s, theme, payer.id, d.amount, d.holder, 'dividend');
+    fx(s, { kind: 'dividend', pid: d.holder, square: idx, amount: d.amount, n: d.n });
+    log(s, `Dividend: ${q.name} gets ${fmt(theme, d.amount)} from the rent on ${sq.name} (${d.n} ${d.n === 1 ? 'share' : 'shares'}).`, 'dividend');
+  }
+}
+
 function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
   const idx = p.pos;
   const sq = theme.squares[idx];
@@ -1076,13 +1179,17 @@ function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
           // v0.4.3 CCI fair-rent rule: 20% of a big rent goes to the café pot (the bank if the pot is off)
           const cut = cciCut(rent);
           const toPot = !!s.settings.jackpot;
-          charge(s, theme, p.id, applyOffset(s, theme, p, owner, rent - cut), owner.id, 'rent');
+          const divs = dividendsFor(s, idx, rent - cut);
+          charge(s, theme, p.id, applyOffset(s, theme, p, owner, rent - cut - divs.reduce((n, d) => n + d.amount, 0)), owner.id, 'rent');
+          payDividends(s, theme, p, idx, divs);
           charge(s, theme, p.id, cut, null, 'cci');
           s.cci = { seq: s.seq + 1, turnNo: s.turnNo || 0, pid: p.id, owner: owner.id, square: idx, rent, cut, toPot };
           fx(s, { kind: 'cci', pid: p.id, owner: owner.id, square: idx, rent, cut, toPot });
           log(s, `CCI fair-rent rule: ${fmt(theme, cut)} of that rent (${CCI_PCT}%) goes ${toPot ? 'into the café pot' : 'to the bank'}; ${owner.name} gets ${fmt(theme, rent - cut)}.`, 'cci');
         } else {
-          charge(s, theme, p.id, applyOffset(s, theme, p, owner, rent), owner.id, 'rent');
+          const divs = dividendsFor(s, idx, rent);
+          charge(s, theme, p.id, applyOffset(s, theme, p, owner, rent - divs.reduce((n, d) => n + d.amount, 0)), owner.id, 'rent');
+          payDividends(s, theme, p, idx, divs);
         }
       }
       // Hostile takeover: the lander may now buy it from the owner at 1.5x (they cannot refuse).
@@ -1274,6 +1381,11 @@ function goBankrupt(s, theme, pid) {
   const creditor = debt ? player(s, debt.to) : null;
   const wasCurrent = current(s).id === pid;
   exitLoans(s, theme, p, creditor);
+  // v0.4.6: shares the bankrupt player holds go to whoever takes the estate (vanish if the bank does)
+  if (Array.isArray(s.shares)) {
+    if (creditor) for (const x of s.shares) { if (x.holder === pid) x.holder = creditor.id; }
+    else s.shares = s.shares.filter((x) => x.holder !== pid);
+  }
   // Buildings go back to the bank at half price; that cash joins the estate.
   let cash = p.cash;
   const owned = [];
@@ -1852,6 +1964,37 @@ function apply(s, pid, a, theme, rng) {
         log(s, `${p.name} calls for a boycott of ${sq.name}. If one more player joins, it earns no rent for one full round.`, 'info');
       }
       s.boycotts[sqI] = b;
+      return;
+    }
+    case 'invest': {
+      // v0.4.6: buy one share in another player's built company; the owner is paid at once
+      const why = investProblem(s, theme, p.id, sqI);
+      if (why) fail(why);
+      const sq = theme.squares[sqI];
+      const owner = player(s, s.props[sqI].owner);
+      const price = sharePrice(s, theme, sqI);
+      p.cash -= price;
+      owner.cash += price;
+      s.shares = s.shares || [];
+      s.shareSeq = (s.shareSeq || 0) + 1;
+      s.shares.push({ id: s.shareSeq, holder: p.id, square: sqI, price, turnNo: s.turnNo || 0 });
+      const n = shareCount(s, p.id, sqI);
+      fx(s, { kind: 'money', from: p.id, to: owner.id, amount: price });
+      fx(s, { kind: 'invest', pid: p.id, owner: owner.id, square: sqI, amount: price, n });
+      log(s, `${p.name} buys a share in ${sq.name} for ${fmt(theme, price)}, paid to ${owner.name}${n > 1 ? ` (${p.name} now holds ${n} shares)` : ''}.`, 'invest');
+      return;
+    }
+    case 'sellShare': {
+      // v0.4.6: sell one share back to the bank at half what was paid (the last one bought first)
+      const why = sellShareProblem(s, theme, p.id, sqI);
+      if (why) fail(why);
+      const mine = sharesIn(s, sqI).filter((x) => x.holder === p.id);
+      const sh = (a.share != null && mine.find((x) => x.id === Number(a.share))) || mine[mine.length - 1];
+      const got = shareSellValue(sh);
+      s.shares = s.shares.filter((x) => x.id !== sh.id);
+      bankSwap(s, p.id, got);
+      fx(s, { kind: 'money', from: null, to: p.id, amount: got });
+      log(s, `${p.name} sells a share in ${theme.squares[sqI].name} back to the bank for ${fmt(theme, got)} (half of ${fmt(theme, sh.price)}).`, 'invest');
       return;
     }
     case 'takeLoan': {
