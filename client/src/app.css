@@ -553,15 +553,17 @@ html.in-game .fo-root { min-height: 0; }
 .build-pill .fo-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 
 /* v0.4.5 the Bank chip (limited bank) with the café pot, the bank sheet, loans between players */
-.bank-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px; }
-.bank-chip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 700;
-  color: var(--f-ink, #eef1ea); background: rgba(255,255,255,.06); border: 1px solid var(--f-line2, rgba(255,255,255,.2)); cursor: pointer; min-height: 30px; }
+.bank-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: stretch; margin: 8px 0 4px; }
+.bank-chip { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 12px; font: inherit; font-size: 17px; font-weight: 800;
+  color: var(--fo-text, var(--f-text)); background: color-mix(in srgb, var(--fo-text, #888) 7%, transparent); border: 1px solid var(--fo-line-strong, var(--f-line2)); cursor: pointer; min-height: 46px; width: 100%; }
+/* 2 Jan (founder 11618): the chip used --f-ink, which is the DARK ink in the dark theme, so the bank read as faded text; now the theme text colour, big */
 .bank-chip[data-state="low"] { border-color: #e0a020; color: #ffd27a; background: rgba(224,160,32,.12); }
 .bank-chip[data-state="broke"] { border-color: #e5484d; color: #ffb4b4; background: rgba(229,72,77,.14); }
-.bank-chip[data-state="unlimited"] { color: var(--f-muted); }
-.bank-bar { width: 44px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.14); overflow: hidden; }
+.bank-chip[data-state="unlimited"] { color: var(--fo-text, var(--f-text)); font-size: 15px; }
+.bank-bar { width: 40px; height: 6px; flex: none; border-radius: 3px; background: rgba(255,255,255,.14); overflow: hidden; }
 .bank-bar > span { display: block; height: 100%; background: currentColor; }
-.pot-chip { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(31,175,110,.12); border: 1px solid rgba(31,175,110,.5); color: #9ff0c6; }
+.pot-chip { display: flex; align-items: center; justify-content: center; padding: 8px 12px; border-radius: 12px; font-size: 17px; font-weight: 800; min-height: 46px;
+  background: rgba(31,175,110,.16); border: 1px solid #1FAF6E; color: var(--fo-text, var(--f-text)); }
 .bank-sheet { display: grid; gap: 8px; }
 .bank-big { font-size: 20px; margin: 0; display: flex; gap: 10px; align-items: center; }
 .bank-big[data-state="broke"] b { color: #ff8a8a; }
