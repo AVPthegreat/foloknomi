@@ -454,3 +454,24 @@ Server: loan clock per request, `LOAN_SECONDS` (90) with a last call `LOAN_LASTC
 (`{id, from, amount, rounds, collateral, openedTurn, answered, lastCall}`), `game.loanOffers` (`{id, ask, lender, borrower, amount, rounds, rate, rev, revs,
 counters, counter}`), `players[].credit {onTime, late, defaults}`, `askTurn`, `lastAskTurn`. The engine also closes a request after a full round without the server.
 Loan actions count as manage actions (one auto-end reset). Log kind 'loan'; fx `{kind:'loan', what:'request'|'offer'|'counter'|'signed'|'offset'|'missed'|'default'|'seized'|'repaid'|'settled'}`.
+
+## v0.4.6 invest in companies (2 Jan 2027)
+Setting (host, lobby, group "Investing"; ON for new rooms): `invest`. A restored game without the key gets `invest: false` (migrateGame); switching it on
+in a saved game is a release step (set `game.settings.invest = true` in the state file). Engine exports `INVEST_RULES`, `INVEST_KEYS`. The old `ipo` stays off.
+
+| `type` | Fields | When |
+|---|---|---|
+| `invest` | `square` | your own turn, not in an auction, no open debts; a company (`type: 'property'`) owned by ANOTHER player with at least 1 office or an HQ, not mortgaged; you hold fewer than 2 shares in it; cash covers `sharePrice()` = 10% of `companyValue()` (price + houses x office cost) to the nearest 10. The price goes to the owner at once (log kind 'invest', fx `{kind:'invest', pid, owner, square, amount, n}`). |
+| `sellShare` | `square`, `share?` | your own turn (or while you owe a debt), not in an auction: one share back to the bank for `floor(price paid / 2)` (the last one bought, or `share` id). Limited bank: paid from the reserve; refused while the bank is broke or its reserve is short. |
+
+State: `game.shares: [{ id, holder, square, price, turnNo }]` (one entry per share), `game.shareSeq`.
+Dividends: on every rent for a company with shares, after boycott, market mood, the rent cap and CCI, each holder (not the current owner, still in) gets
+`dividendPerShare(rent the owner gets)` x shares: 2% rounded down to 10, at least 10 from a rent of 500 (0 below 500). The payer pays it to the holder
+directly and the owner the rest (same money as "out of the owner's rent"; a short payer owes it as a debt `{to: holder, reason: 'dividend'}`; a holder who
+lands simply pays less). Log "Dividend: X gets Rs N from the rent on <company> (1 share)." (kind 'dividend'), fx `{kind:'dividend', pid, square, amount, n}`.
+Shares pay only while the company has an owner, at least 1 office or an HQ and no mortgage (kept while paused). Owner changes (trade, takeover, bankruptcy)
+leave shares in place; they pay from the new owner. A bankrupt holder's shares pass to the player who takes the estate, or vanish (bank). Net worth:
++ `sharesWorth()` = half of what each share cost. Money invariant unchanged (a buy moves cash between players; a sale comes out of the reserve).
+Both actions count as manage actions (one auto-end reset). Computers: at most one share a turn, only from spare cash (cash above 3x their reserve and dues,
+the price at most a third of it), best dividend per rupee at the current rent, never into a player worth more than 1.6x them + 5,000; in debt they sell
+shares after mortgaging loose companies and before selling offices.

@@ -4,6 +4,38 @@ Docker (VERIFIED 2026-12-25 with this exact command on a spare port: health 200,
 Works now: rooms + join by code, reconnect after refresh, spectators, chat, log, roll/move, doubles, buy, auctions, rent (sets/houses/hotels/clouds/infra), build/sell evenly, mortgage, cards, Notice Period (lock-up), tax, debts, bankruptcy, win, trades (basic), house rules.
 Restart needed for newer versions: will be noted below with a time.
 
+READY v0.4.6 2027-01-02 UTC branch jan2-046 (worktree /home/faurus/dev/folonomy-wt-046, cut from v0.4.5a ab2c054). Restart keeps running games (theme.version stays 4, board unchanged).
+  INVEST IN COMPANIES (the founder, Telegram 2 Jan 17:57-17:59 IST, "like an IPO in real life"; replaces the old IPO, which stays off):
+    Lobby group "Investing" (switch "Invest in companies", key invest): ON for new rooms; restored games OFF. Release step for PHJA: set
+    game.settings.invest = true for room PHJA in the state file before the restart (tested on a copy, see below).
+    On your own turn buy a share in another player's company with at least 1 office or an HQ, not mortgaged: 10% of price + offices/HQ cost, to the nearest 10,
+    paid to the owner at once ("X buys a share in Ola for Rs 390, paid to Bilal."). Max 2 per investor per company, any number of investors.
+    Each share: 2% of every rent the company collects (after boycott, mood, rent cap, CCI), down to 10, at least 10 from a rent of 500, out of the owner's rent
+    ("Dividend: Asha gets Rs 70 from the rent on Ola (1 share)."). A short payer owes it as a debt to the holder; a holder who lands pays less.
+    Sell back on your turn (or while in debt) to the bank at half the price paid (limited bank: from the reserve, refused while broke).
+    Owner changes keep shares (pay from the new owner); no offices or mortgaged = paused, kept; bankrupt holder: shares to the estate taker or gone (bank);
+    net worth counts shares at half what was paid.
+    Client: Invest / Sell a share on the company sheet with "Shares: Asha x1 (you hold 1)"; Invest in the Actions area (dialog: price, dividend a share now,
+    holders, your shares); Your shares with Sell one on My money; dividend and share lines in the money log; RULES sheet "Investing (1 of 1 on)";
+    rules text INVESTING section + rules panel entry (theme re-imported, board and version unchanged).
+    Computers: one share a turn at most, only from spare cash (price at most a third of cash above 3x reserve + dues), best dividend per rupee, never into a
+    player far ahead; in debt they sell shares after loose mortgages, before offices. settleDebt path otherwise unchanged.
+  Proof: 256 vitest (was 244): test/v046.test.js 12 (switch + restore default off + invest off = no dividend, price incl. HQ, owner paid + money conserved,
+    refusals, max 2, 2% payout incl. offices and 2 shares, CCI first + holder lands + short payer debt, owner change, no offices/mortgage pause + resume,
+    sell at half with limited bank + broke refusal, bankruptcy to player / bank / owner bankrupt, computers invest / poor do not / never with invest off).
+    client npm run build ok. 20 games x 4 computers (node scripts/game-length.mjs 20 4): all 20 finished, median 115 turns (avg 133, 44..282), 0 refused,
+    0 stalemates, money conserved at every step; 359 shares bought (in all 20 games), 218 sold back (mostly to pay debts), 208 dividends paid (Rs 45,350).
+    Restore test on a COPY of state-prod/folonomy-rooms.json, v0.4.6 on 127.0.0.1:8829: NBAC (18), FXBE (78), WWXP (11), PHJA (54) restored, not closed,
+    invest OFF; PHJA's mover (panda man, end phase) ended the turn (AVP the Great to move, turn 55); invest refused "Investing is off in this game".
+    With settings.invest forced true on PHJA in the copy: panda man bought a share in Nykaa (Dark's HQ) for Rs 560, Dark +560, panda man -560.
+    Headless browser (crafted room on :8831, live lobby + 1 human vs 3 computers on :8832): Ola sheet "Invest Rs 390" -> bought, "Shares: Asha x1 (you hold 1)";
+    Invest dialog (Nykaa 560 / Ola 390 / CRED 220); Chen landed on Ola (test-mode pick): "Dividend: Asha gets Rs 70 from the rent on Ola (1 share)." in History
+    and My money (+70, -390, Your shares: Ola 1 share worth 195, Sell one +195); phone: sheet, shares, dividend line, dialog; lobby "Investing (1 of 1 on)";
+    RULES sheet Investing ON; page scroll 0 (laptop + phone); 0 page errors. Shots: /tmp/claude-1001/-home-faurus-dev-faurus-p11/9bd1bf7c-b5f3-4e87-871e-a447b1a69b20/scratchpad/folo-046i/
+  Not done in this version: shares are not tradeable between players; no centre pop-up for dividends (log + My money only); lite client has no invest controls.
+  Deploy: copy branch jan2-046 (client/dist is built and committed) + node_modules from the main folder, restart with the same STATE_DIR. Rollback note: a v0.4.5
+    server ignores shares (no dividends, not in net worth); money already paid for shares stays with the owners.
+
 READY v0.4.5 2027-01-01 UTC branch jan1-045 (worktree /home/faurus/dev/folonomy-wt-045, cut from next = v0.4.4 7592c6a). Restart keeps running games (theme.version stays 4, board unchanged).
   LOANS (the founder, Telegram 11503, 11506, 11525, 11535-11539; design /home/faurus/dev/folonomy-design/loans.md, simplified for a first version):
     Lobby group "Loans and bank" (4 switches, ON for new rooms, listed ON/OFF in the RULES sheet): VC loan limit by net worth, Interest-only rounds, Loans between players, Limited bank.

@@ -130,7 +130,8 @@ export function myMoney(g, me) {
     const text = card
       ? l.text.replace(drew, 'You drew ')
       : l.text.replace(new RegExp(`(^|\\. )${n} (\\w+)`), (x, a, v) => `${a}You ${v.endsWith('sses') ? v.slice(0, -2) : v.replace(/s$/, '')}`)
-        .replace(' fine and moves.', ' fine and move.').replace(toMe, (x) => x.replace(me.name, 'you'));
+        .replace(' fine and moves.', ' fine and move.').replace(toMe, (x) => x.replace(me.name, 'you'))
+        .replace(divMe, 'Dividend: you get ');
     rows.push({ seq: l.seq, sign, amount: card ? null : amount, text });
   }
   rows.reverse();
