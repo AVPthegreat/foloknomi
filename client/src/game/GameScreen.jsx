@@ -21,6 +21,7 @@ import { HandoverDialog, handoverCard, boycottBadges, RulesSheet, RulesFab, Loan
 import { pausedOf, pauseRequestOf, whoIsBack, endVoteOf } from './protocol.js';
 import { TestBadge, TestDicePicker } from './TestMode.jsx';
 import { BankChip, BankSheet, LoansPanel, loansBadge } from './Loans.jsx';
+import { InvestDialog } from './Invest.jsx';
 import { toast } from '../net.js';
 import { boardView, panelPlayers, standings, mustAct as mustActOf } from './logic.js';
 
@@ -255,6 +256,7 @@ export default function GameScreen({ room, you, skew }) {
       <RulesFab onOpen={() => setDialog('guide')} />
       {dialog === 'loan' && <LoanDialog g={g} you={you} onClose={() => setDialog(null)} />}
       {dialog === 'bank' && <BankSheet g={g} you={you} onClose={() => setDialog(null)} />}
+      {dialog === 'invest' && <InvestDialog g={g} you={you} onClose={() => setDialog(null)} />}
       <SquareSheet g={g} i={showDebt || showAuction ? null : selected} you={you} onClose={() => setSelected(null)} onGuide={() => { setSelected(null); setDialog('guide'); }}>
         {selected != null ? <SquareActions g={g} i={selected} you={you} /> : null}
       </SquareSheet>

@@ -5,7 +5,7 @@ import { Modal } from '../bits.jsx';
 import { Icon } from '../ui/icons.jsx';
 import { act } from '../net.js';
 import { THEME, money } from '../theme.js';
-import { HOUSE_RULES, FAIR_RULES, MONEY_RULES, LOAN_OPTIONS, LOAN_MAX, loanRepayOf, loanMinOf, loanLeft, loanPrincipal, loanProblem, vcCapOf, vcInterestOf, VC_IO_MAX } from '../../../shared/engine.js';
+import { HOUSE_RULES, FAIR_RULES, MONEY_RULES, INVEST_RULES, LOAN_OPTIONS, LOAN_MAX, loanRepayOf, loanMinOf, loanLeft, loanPrincipal, loanProblem, vcCapOf, vcInterestOf, VC_IO_MAX } from '../../../shared/engine.js';
 import { allRules } from './squareInfo.js';
 import { RuleCard, RuleText } from './Sheets.jsx';
 import { handoverCard, rulesTextSections } from './fairData.js';
@@ -59,6 +59,8 @@ export function RulesBody({ g }) {
   const startup = HOUSE_RULES.map((r) => ({ ...r, on: true })).map((r) => ({ ...r, isOn: isOn(g, r) }));
   const fair = FAIR_RULES.map((r) => ({ ...r, isOn: isOn(g, r) }));
   const moneyRules = MONEY_RULES.map((r) => ({ ...r, isOn: g?.settings?.[r.key] === undefined ? r.on : g.settings[r.key] !== false }));
+  // v0.4.6: a game shows invest ON only when its settings say so (a restored game without the key is OFF)
+  const investRules = INVEST_RULES.map((r) => ({ ...r, isOn: g?.settings ? g.settings[r.key] === true : r.on }));
   const tables = ['pivot', 'funding'].filter((d) => THEME.rollTables?.[d]).map((d) => ({ id: d, name: THEME.decks[d].name, rows: THEME.rollTables[d] }));
   const st = g?.settings || {};
   const room = [
@@ -78,7 +80,8 @@ export function RulesBody({ g }) {
   const su = startup.filter((r) => hit(r.title, r.text, r.isOn ? 'on' : 'off'));
   const fp = fair.filter((r) => hit(r.title, r.text, r.isOn ? 'on' : 'off', 'fair play catch-up'));
   const mr = moneyRules.filter((r) => hit(r.title, r.text, r.isOn ? 'on' : 'off', 'loans bank'));
-  const none = !basics.length && !sq.length && !tb.length && !su.length && !fp.length && !mr.length;
+  const ir = investRules.filter((r) => hit(r.title, r.text, r.isOn ? 'on' : 'off', 'invest shares dividend ipo'));
+  const none = !basics.length && !sq.length && !tb.length && !su.length && !fp.length && !mr.length && !ir.length;
 
   return (
     <div className="rules-all">
@@ -103,6 +106,12 @@ export function RulesBody({ g }) {
         <details className="more rules-sec" open={open ?? true} key={`mr-${k}`}>
           <summary>Loans and bank ({moneyRules.filter((r) => r.isOn).length} of {moneyRules.length} on)</summary>
           <ul className="rules-list">{mr.map((r) => <RuleRow key={r.key} r={r} />)}</ul>
+        </details>
+      ) : null}
+      {ir.length ? (
+        <details className="more rules-sec" open={open ?? true} key={`ir-${k}`}>
+          <summary>Investing ({investRules.filter((r) => r.isOn).length} of {investRules.length} on)</summary>
+          <ul className="rules-list">{ir.map((r) => <RuleRow key={r.key} r={r} />)}</ul>
         </details>
       ) : null}
       {su.length ? (

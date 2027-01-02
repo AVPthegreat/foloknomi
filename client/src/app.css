@@ -596,3 +596,13 @@ html.in-game .fo-root { min-height: 0; }
 .loan-terms dt { color: var(--f-muted); }
 .loan-terms dd { margin: 0; text-align: right; }
 .loan-io label { display: block; line-height: 1.4; }
+
+/* v0.4.6 invest in companies: the Invest dialog and your shares */
+.invest-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.invest-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--fo-line, rgba(255,255,255,.14)); }
+.invest-main { display: grid; gap: 2px; min-width: 0; }
+.invest-list .btn[aria-disabled="true"], .shares-block .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.invest-list .btn { flex: none; white-space: nowrap; }
+.shares-block { margin: 0 0 8px; }
+.shares-block .loan-list li { align-items: center; }
+@media (max-width: 520px) { .invest-list li { flex-direction: column; align-items: stretch; } }

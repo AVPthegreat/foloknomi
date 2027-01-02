@@ -7,6 +7,7 @@ import { act, send, leaveRoom, toast } from '../net.js';
 import { THEME, money, JAIL_NAME } from '../theme.js';
 import { Avatar, Modal, useNow, ModeButton } from '../bits.jsx';
 import { useMode, setMode } from '../mode.js';
+import { MySharesBlock } from './Invest.jsx';
 import { SHORTCUTS, actionModel, auctionView, offersView, myMoney, squareActions, ticketsOf, repayModel } from './logic.js';
 import { loanLeft } from '../../../shared/engine.js';
 import { W } from '../words.js';
@@ -297,6 +298,7 @@ export function MoneyLog({ g, you }) {
             onClick={() => { if (repay.disabled) toast(repay.reason); else act(repay.action); }}>{repay.amount >= left ? 'Repay now' : `Repay ${money(repay.amount)} now`}</button>
         </p>
       ) : null}
+      <MySharesBlock g={g} you={you} />
       <p className="money-sum"><span>In <b className="fo-num pos">{money(got)}</b></span><span>Out <b className="fo-num neg">{money(paid)}</b></span></p>
       {rows.length ? (
         <ol className="money-rows">

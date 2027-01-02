@@ -2,7 +2,8 @@
 // Components render what these return; the server stays the judge of every move.
 import { words, W } from '../words.js';
 import { sellGain } from '../dialogs/rules.js';
-import { LOAN, LOAN_MAX, LOAN_INSTALMENT, loanLeft, takeoverPrice, boycottProblem, boycotted } from '../../../shared/engine.js';
+import { LOAN, LOAN_MAX, LOAN_INSTALMENT, loanLeft, takeoverPrice, boycottProblem, boycotted, investProblem, sellShareProblem, sharePrice, shareSellValue, sharesIn } from '../../../shared/engine.js';
+import { shareholdersText, investRows } from './investData.js';
 import {
   THEME, SQUARES, ownedInGroup, ownsSet, setNeed, money, netWorth, rentFor, JAIL_NAME, squareSummary, buildProblem, sellProblem, mortgageProblem, unmortgageProblem, mortgageValue, unmortgageCost,
 } from '../theme.js';
@@ -102,6 +103,9 @@ export function myMoney(g, me) {
   const inn = new RegExp(`(^|\\. )${n} (passes|collects|sells|mortgages|receives|gets) `);
   const toMe = new RegExp(` to ${n}( for |\\.|$)`);
   const drew = new RegExp(`^${n} draws `);
+  const paidMe = new RegExp(`, paid to ${n}[ .(]`); // v0.4.6: a share bought in your company
+  const divMe = new RegExp(`^Dividend: ${n} gets `);
+  const divOn = /^Dividend: (.+) gets .* from the rent on (.+) \(\d+ shares?\)\.$/;
   const rows = [];
   for (const l of g.log) {
     const amount = amountIn(l.text);
@@ -109,6 +113,16 @@ export function myMoney(g, me) {
     let sign = 0;
     if (card) sign = 0;
     else if (amount == null) continue;
+    else if (divMe.test(l.text)) sign = 1;
+    else if (divOn.test(l.text)) {
+      // a dividend out of your rent (the company is yours now): shown as money out
+      const m = divOn.exec(l.text);
+      const i = THEME.squares.findIndex((q) => q.name === m[2]);
+      if (i < 0 || g.props[i]?.owner !== me.id) continue;
+      rows.push({ seq: l.seq, sign: -1, amount, text: `Dividend to ${m[1]} from your rent on ${m[2]}.` });
+      continue;
+    }
+    else if (paidMe.test(l.text)) sign = 1;
     else if (out.test(l.text)) sign = -1;
     else if (inn.test(l.text)) sign = 1;
     else if (toMe.test(l.text) && / pays /.test(l.text)) sign = 1;
@@ -168,7 +182,15 @@ export function actionModel(g, room, you) {
     return { key: 'takeover', icon: 'trade', label: `Take over ${sq.name} · ${money(price)}`, hint: `Hostile takeover: ${owner ? owner.name : 'the owner'} gets the money and cannot refuse`, primary: true,
       disabled: me.cash < price, reason: `You need ${money(price - me.cash)} more in cash`, action: { type: 'takeover' } };
   })() : null;
-  const extra = [takeover, build, manage, trade, loan].filter(Boolean);
+  // v0.4.6 invest: open the Invest dialog (companies you can buy shares in, your shares); buying works on your own turn only
+  const canInvestSoon = g.settings?.invest === true && me && !me.bankrupt ? investRows(g, you) : [];
+  const holds = (g.shares || []).some((x) => x.holder === you);
+  const investable = canInvestSoon.filter((r) => !r.why).length;
+  const invest = g.settings?.invest === true && (canInvestSoon.length || holds) ? {
+    key: 'invest', icon: 'wallet', label: 'Invest', hint: investable ? `Buy shares in ${investable} ${investable === 1 ? 'company' : 'companies'}` : holds ? 'Your shares · sell one back' : 'Shares in other players\' companies',
+    disabled: auction, reason: 'Wait for the auction', open: 'invest',
+  } : null;
+  const extra = [takeover, build, manage, trade, loan, invest].filter(Boolean);
 
   if (debt && debt.from === you) {
     const to = debt.to ? playerById(g, debt.to)?.name : 'the bank';
@@ -258,9 +280,22 @@ export function squareActions(g, i, you) {
   const sq = THEME.squares[i];
   const pr = g.props[i];
   const me = playerById(g, you);
+  const holders = pr && sq.type === 'property' ? shareholdersText(g, i) : null;
+  // v0.4.6 invest: Invest (another player's built company) and Sell one (a share you hold), on the company's sheet
+  const shareItems = [];
+  if (pr && me && !me.bankrupt && g.phase !== 'over' && sq.type === 'property' && g.settings?.invest === true && pr.owner && pr.owner !== you) {
+    shareItems.push({ k: 'invest', label: `Invest ${money(sharePrice(g, THEME, i))}`, why: words(investProblem(g, THEME, you, i) || '') || null });
+  }
+  const mine = pr && me ? sharesIn(g, i).filter((x) => x.holder === you) : [];
+  if (mine.length && g.phase !== 'over' && !me.bankrupt) shareItems.push({ k: 'sellShare', label: `Sell a share +${money(shareSellValue(mine[mine.length - 1]))}`, why: words(sellShareProblem(g, THEME, you, i) || '') || null });
   if (!pr || !me || pr.owner !== you || g.phase === 'over') {
     if (pr && pr.owner && pr.owner !== you && sq.type !== 'utility') {
-      const note = boycotted(g, i) ? 'Boycotted this round: no rent here.' : `Rent here now: ${money(rentFor(g, THEME, i, 7))}`;
+      const base = boycotted(g, i) ? 'Boycotted this round: no rent here.' : `Rent here now: ${money(rentFor(g, THEME, i, 7))}`;
+      const note = holders ? `${base} · ${holders}${mine.length ? ` (you hold ${mine.length})` : ''}` : base;
+      if (shareItems.length) {
+        const inv = shareItems.find((x) => x.k === 'invest');
+        return { note, items: shareItems, why: inv && inv.why ? inv.why : shareItems.find((x) => x.why)?.why || null };
+      }
       // v0.4.3 boycott (when the room has it on): join a boycott of another player's company, once per game
       if (me && !me.bankrupt && g.phase !== 'over' && sq.type === 'property' && g.settings?.boycott === true && !boycotted(g, i)) {
         const called = g.boycotts?.[i]?.by?.length || 0;
@@ -273,12 +308,13 @@ export function squareActions(g, i, you) {
   }
   const items = [];
   if (sq.type === 'property') {
+    items.push(...shareItems);
     items.push({ k: 'build', label: pr.houses === 4 ? `Build HQ ${money(sq.house)}` : `Build office ${money(sq.house)}`, why: words(buildProblem(g, THEME, you, i)) });
     if (pr.houses) items.push({ k: 'sell', label: `${pr.houses === 5 ? `Sell ${W.hq}` : 'Sell one'} +${money(sellGain(g, THEME, you, i))}`, why: words(sellProblem(g, THEME, you, i)) });
   }
   if (!pr.mortgaged) items.push({ k: 'mortgage', label: `Mortgage +${money(mortgageValue(sq))}`, why: words(mortgageProblem(g, THEME, you, i)) });
   else items.push({ k: 'unmortgage', label: `Lift mortgage ${money(unmortgageCost(sq))}`, why: words(unmortgageProblem(g, THEME, you, i)) });
-  return { items, why: items.find((x) => x.why)?.why || null };
+  return { items, note: holders, why: items.find((x) => x.why && x.k !== 'sellShare')?.why || null };
 }
 
 // v0.4.3: "Repay now" for an open VC loan: everything left, or as much as your cash covers (to 10).
