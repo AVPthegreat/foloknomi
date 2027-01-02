@@ -5,7 +5,7 @@ import THEME from '../shared/theme.js';
 import {
   createGame, act, rentFor, netWorth, migrateGame, RULE_KEYS, FAIR_KEYS, FAIR_RULES, ALL_RULE_KEYS, defaultSettings, cleanSettings,
   CCI_OVER, RENT_CAP, wealthRanks, wealthTaxOf, cciCut, mortgageInterest, unmortgageCost, boycotted,
-  LOAN, LOAN_REPAY, LOAN_INSTALMENT, loanLeft,
+  LOAN, LOAN_REPAY, LOAN_INSTALMENT, loanLeft, debtTo, debtWhy,
 } from '../shared/engine.js';
 import { botAction } from '../shared/bot.js';
 import { handoverCard, handoverSummary, cciSummary, boycottBadges, rulesTextSections } from '../client/src/game/fairData.js';
@@ -82,6 +82,15 @@ describe('CCI fair-rent rule', () => {
     s.props[q.i].owner = 'b'; s.props[q.i].houses = 5; P(s, 'a').pos = q.i - 3; P(s, 'a').cash = 10;
     s = ok(s, 'a', { type: 'roll' }, dice(1, 2));
     expect(s.debts.map((d) => [d.to, d.reason])).toEqual([['b', 'rent'], [null, 'cci']]);
+    // 2 Jan (founder 11637/11640): each debt says to whom and why, and the CCI line comes before the owe lines
+    expect(debtTo(s, s.debts[0])).toBe('B'); expect(debtWhy(s.debts[0])).toContain(`the rent on ${q.name}`);
+    expect(debtTo(s, s.debts[1])).toBe('the café pot');
+    expect(debtWhy(s.debts[1])).toContain(`CCI share of the same ${money(q.rent[5])} rent on ${q.name}`);
+    const owes = s.log.filter((l) => l.kind === 'warn').map((l) => l.text);
+    expect(owes.at(-1)).toContain('to the café pot for the 20% CCI share');
+    expect(s.log.findIndex((l) => l.kind === 'cci')).toBeLessThan(s.log.findIndex((l) => l.kind === 'warn'));
+    expect(debtTo({ ...s, settings: { ...s.settings, jackpot: false } }, s.debts[1])).toBe('the bank');
+    expect(debtWhy({ from: 'a', to: null, amount: 5, reason: 'fine' })).toContain('Server Room');
     P(s, 'a').cash = 100000;
     s = ok(s, 'a', { type: 'payDebt' }); s = ok(s, 'a', { type: 'payDebt' });
     expect(s.jackpot).toBe(cciCut(q.rent[5]));

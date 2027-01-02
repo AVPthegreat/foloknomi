@@ -19,11 +19,11 @@
 import { useState } from 'react';
 import Dialog, { ErrorNote, Levels } from './Dialog.jsx';
 import { Icon } from './icons.jsx';
+import { debtTo, debtWhy } from '../../../shared/engine.js';
 import {
   HOTEL, money, mortgageProblem, mortgageTerms, mortgageValue, nameOf, ownedBySet, playerOf, raisableCash, sellGain, sellProblem,
 } from './rules.js';
 
-const REASONS = { rent: 'rent', tax: 'a tax square', card: 'a card', fine: 'the Notice Period fine', build: 'building' };
 
 export default function DebtDialog({ game, theme, you, onAct, onTrade, error, onClose }) {
   const [confirming, setConfirming] = useState(false);
@@ -37,13 +37,17 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
   const can = raisableCash(game, theme, me.id);
   const hopeless = me.cash + can.total < d.amount;
   const later = game.debts.slice(1).filter((x) => x.from === me.id);
-  const to = creditor ? creditor.name : 'the bank';
-  const why = REASONS[d.reason] ? ` for ${REASONS[d.reason]}` : '';
+  // 2 Jan (founder 11640): say in simple words who owes whom, how much, and why
+  const to = debtTo(game, d);
+  const whyText = debtWhy(d);
+  const why = whyText ? ` for ${whyText}` : '';
+  const others = game.debts.filter((x) => x !== d);
 
   if (!mine) {
     return (
       <Dialog title={`${me.name} is raising cash`} eyebrow="Play is paused" icon="coins" onClose={onClose} size="sm">
         <p className="fo-dlg-note" role="status">{me.name} owes {m(d.amount)} to {to}{why} and has {m(me.cash)}. The game goes on once they pay or leave.</p>
+        {others.length > 0 && <p className="fo-dlg-hint">Also waiting: {others.map((x) => `${nameOf(game, x.from)} owes ${m(x.amount)} to ${debtTo(game, x)}${debtWhy(x) ? ` for ${debtWhy(x)}` : ''}`).join('; ')}.</p>}
       </Dialog>
     );
   }
@@ -68,7 +72,7 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
   return (
     <Dialog
       title={`You owe ${m(d.amount)}`}
-      eyebrow={`To ${to}${why}`}
+      eyebrow={`To ${to}`}
       icon="alert"
       onClose={onClose}
       dismissible={!!onClose}
@@ -78,6 +82,7 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
       size="md"
       className="fo-dlg-debt"
     >
+      <p className="fo-dlg-note fo-debt-why">You owe <b>{m(d.amount)}</b> to <b>{to}</b>{whyText ? <>, for {whyText}</> : null}.</p>
       <div id="fo-debt-sum" className="fo-debt-meter">
         <div className="fo-debt-nums">
           <div><span className="fo-dlg-k">You have</span><span className="fo-dlg-v fo-num">{m(me.cash)}</span></div>
@@ -87,7 +92,7 @@ export default function DebtDialog({ game, theme, you, onAct, onTrade, error, on
         <div className="fo-debt-bar" role="progressbar" aria-label="Cash raised toward the debt" aria-valuemin={0} aria-valuemax={d.amount} aria-valuenow={Math.min(d.amount, me.cash)} aria-valuetext={`${m(Math.min(d.amount, me.cash))} of ${m(d.amount)}`}>
           <span style={{ width: `${Math.min(100, (me.cash / d.amount) * 100)}%` }} />
         </div>
-        {later.length > 0 && <p className="fo-dlg-hint">After this you also owe {later.map((x) => `${m(x.amount)} to ${nameOf(game, x.to)}`).join(', ')}.</p>}
+        {later.length > 0 && <p className="fo-dlg-hint">After this you also owe {later.map((x) => `${m(x.amount)} to ${debtTo(game, x)}${debtWhy(x) ? `, for ${debtWhy(x)}` : ''}`).join('; ')}.</p>}
       </div>
 
       {confirming ? (

@@ -87,14 +87,16 @@ describe('v0.4.6 invest: buying', () => {
     expect(no(s, 'b', { type: 'invest', square: OLA })).toMatch(/own company|own turn/);
     turnTo(s, 'b');
     expect(no(s, 'b', { type: 'invest', square: OLA })).toMatch(/your own company/);
-    expect(no(s, 'c', { type: 'invest', square: OLA })).toMatch(/own turn only/);
+    expect(no(s, 'c', { type: 'invest', square: OLA })).toBeUndefined(); // 2 Jan: any time, also off your turn
     turnTo(s, 'a');
     expect(no(s, 'a', { type: 'invest', square: 35 })).toMatch(/Only companies|Nobody owns/);
     P(s, 'a').cash = 100;
     expect(no(s, 'a', { type: 'invest', square: OLA })).toMatch(/Not enough cash: a share costs ₹290/);
     P(s, 'a').cash = 20000;
     s.debts = [{ from: 'c', to: 'b', amount: 100, reason: 'rent' }];
-    expect(no(s, 'a', { type: 'invest', square: OLA })).toMatch(/Debts must be settled/);
+    expect(no(s, 'a', { type: 'invest', square: OLA })).toBeUndefined(); // someone else's debt does not block you
+    s.debts = [{ from: 'a', to: 'b', amount: 100, reason: 'rent' }];
+    expect(no(s, 'a', { type: 'invest', square: OLA })).toMatch(/Pay what you owe first/);
   });
   it('at most 2 shares per investor per company; no cap on investors', () => {
     let s = built();
@@ -188,7 +190,7 @@ describe('v0.4.6 invest: selling, net worth, bankruptcy', () => {
     expect(sharesWorth(s, 'a')).toBe(145);
     const r0 = s.bank.reserve; const before = moneyOf(s);
     turnTo(s, 'c');
-    expect(no(s, 'a', { type: 'sellShare', square: OLA })).toMatch(/own turn only/);
+    expect(no(structuredClone(s), 'a', { type: 'sellShare', square: OLA })).toBeUndefined(); // 2 Jan: any time
     turnTo(s, 'a');
     const bank = structuredClone(s);
     bank.bank.reserve = 0; bank.bank.ious = [{ id: 1, to: 'c', amount: 500, reason: 'salary' }];

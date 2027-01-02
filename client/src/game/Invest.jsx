@@ -10,7 +10,7 @@ export function InvestDialog({ g, you, onClose }) {
   return (
     <Modal open onClose={onClose} title="Invest in companies" footer={<button type="button" className="btn" onClick={onClose}>Close</button>}>
       <div className="loan-dlg invest-dlg">
-        <p className="muted small">A share costs 10% of the company&apos;s value (its price + its {W.offices}/HQ), paid to the owner at once. Each share earns you 2% of every rent the company collects. At most 2 shares per company. Sell one back to the bank on your turn for half what you paid.</p>
+        <p className="muted small">A share costs 10% of the company&apos;s value (its price + its {W.offices}/HQ), paid to the owner at once. Each share earns you 2% of every rent the company collects. At most 2 shares per company. Buy or sell any time, also on other players' turns. Sell one back to the bank for half what you paid.</p>
         {rows.length ? (
           <ol className="invest-list">
             {rows.map((r) => (

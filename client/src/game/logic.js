@@ -2,7 +2,7 @@
 // Components render what these return; the server stays the judge of every move.
 import { words, W } from '../words.js';
 import { sellGain } from '../dialogs/rules.js';
-import { LOAN, LOAN_MAX, LOAN_INSTALMENT, loanLeft, takeoverPrice, boycottProblem, boycotted, investProblem, sellShareProblem, sharePrice, shareSellValue, sharesIn, dividendPerShare, SHARES_MAX } from '../../../shared/engine.js';
+import { LOAN, LOAN_MAX, LOAN_INSTALMENT, loanLeft, takeoverPrice, boycottProblem, boycotted, investProblem, sellShareProblem, sharePrice, shareSellValue, sharesIn, dividendPerShare, SHARES_MAX, debtTo, debtWhy } from '../../../shared/engine.js';
 import { shareholdersText, investRows } from './investData.js';
 import {
   THEME, SQUARES, ownedInGroup, ownsSet, setNeed, money, netWorth, rentFor, JAIL_NAME, squareSummary, buildProblem, sellProblem, mortgageProblem, unmortgageProblem, mortgageValue, unmortgageCost,
@@ -194,11 +194,12 @@ export function actionModel(g, room, you) {
   const extra = [takeover, build, manage, trade, loan, invest].filter(Boolean);
 
   if (debt && debt.from === you) {
-    const to = debt.to ? playerById(g, debt.to)?.name : 'the bank';
+    const to = debtTo(g, debt);
     const short = debt.amount - me.cash;
+    const why = debtWhy(debt);
     return {
       kind: 'turn', title: `You owe ${money(debt.amount)} to ${to}`,
-      note: short > 0 ? `You have ${money(me.cash)}. Raise ${money(short)} more by selling offices or mortgaging, then pay.` : `You have ${money(me.cash)}. You can pay now.`,
+      note: (why ? `For ${why}. ` : '') + (short > 0 ? `You have ${money(me.cash)}. Raise ${money(short)} more by selling offices or mortgaging, then pay.` : `You have ${money(me.cash)}. You can pay now.`),
       main: [
         { key: 'payDebt', icon: 'buy', label: `Pay ${money(debt.amount)}`, hint: `Settle up with ${to} and play on`, primary: true, disabled: short > 0, reason: `You need ${money(short)} more first`, action: { type: 'payDebt' } },
         { key: 'debt', icon: 'mortgage', label: 'Raise money', hint: 'Sell offices, mortgage, or declare bankruptcy', primary: short > 0, open: 'debt' },
@@ -208,7 +209,8 @@ export function actionModel(g, room, you) {
   }
   if (debt) {
     const who = playerById(g, debt.from);
-    return { kind: 'turn', title: `Waiting for ${who?.name}`, note: `${who?.name} owes ${money(debt.amount)} and must raise money before play goes on.`, main: [], extra };
+    const why = debtWhy(debt);
+    return { kind: 'turn', title: `Waiting for ${who?.name}`, note: `${who?.name} owes ${money(debt.amount)} to ${debtTo(g, debt)}${why ? ` for ${why}` : ''} and must raise money before play goes on.`, main: [], extra };
   }
   if (auction && g.auction) return { kind: 'auction' };
   if (cur.id !== you) {

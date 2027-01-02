@@ -97,7 +97,7 @@ export const DIVIDEND_PCT = 2; // each share earns 2% of every rent the company 
 export const DIVIDEND_MIN_RENT = 500;
 export const SHARES_MAX = 2; // per investor per company
 export const INVEST_RULES = [
-  { key: 'invest', on: true, title: 'Invest in companies', text: 'On your turn, buy shares in another player\'s company that has at least 1 office or an HQ (not mortgaged): a share costs 10% of the company\'s value (its price + its offices/HQ), to the nearest 10, paid to the owner at once. Each share earns you 2% of every rent that company collects (to the 10 below; at least 10 from a rent of 500), paid out of the owner\'s rent, after CCI, the rent cap, boycotts and market mood. At most 2 shares per company each. Sell a share back to the bank on your turn for half what you paid (not while the bank is broke). Shares stay when the company changes owner and pause while it has no offices or is mortgaged. Net worth counts them at half what you paid.' },
+  { key: 'invest', on: true, title: 'Invest in companies', text: 'Any time (on any player\'s turn), buy shares in another player\'s company that has at least 1 office or an HQ (not mortgaged): a share costs 10% of the company\'s value (its price + its offices/HQ), to the nearest 10, paid to the owner at once. Each share earns you 2% of every rent that company collects (to the 10 below; at least 10 from a rent of 500), paid out of the owner\'s rent, after CCI, the rent cap, boycotts and market mood. At most 2 shares per company each. Sell a share back to the bank any time for half what you paid (not while the bank is broke). Shares stay when the company changes owner and pause while it has no offices or is mortgaged. Net worth counts them at half what you paid.' },
 ];
 export const INVEST_KEYS = INVEST_RULES.map((r) => r.key);
 export const ALL_RULE_KEYS = [...RULE_KEYS, 'ipo', ...FAIR_KEYS, ...MONEY_KEYS, ...INVEST_KEYS];
@@ -644,7 +644,19 @@ export function finalStandings(s, theme) {
 
 // Money owed to the bank or to a player. If cash is short, a debt is queued and the debtor
 // must raise money (sell buildings, mortgage) or declare bankruptcy before play goes on.
-function charge(s, theme, pid, amount, to = null, reason = '') {
+// 2 Jan (founder 11637/11640): every debt says, in plain words, to whom and why. note = the exact cause
+// (e.g. "rent for TCS"); old debts without a note fall back to the reason's words.
+const DEBT_WHY = {
+  rent: 'rent', cci: 'the CCI fair-rent rule (20% of a rent above 5,000)', tax: 'a tax square', wealthTax: 'the wealth tax', card: 'a Pivot or Funding card',
+  fine: 'the fee to leave the Server Room', build: 'building', loan: 'the VC loan payment due at Launch Day', interest: 'the 10% interest on mortgaged companies taken over',
+  ipo: 'an IPO payout', dividend: 'a share dividend', bounty: 'a bounty card', forfeit: 'leaving the game',
+};
+export function debtTo(s, d) {
+  if (d && d.to) { const q = player(s, d.to); return q ? q.name : 'a player'; }
+  return s.settings && s.settings.jackpot && !NO_POT.has(d && d.reason) && !bankBroke(s) ? 'the café pot' : 'the bank';
+}
+export const debtWhy = (d) => (d && (d.note || DEBT_WHY[d.reason])) || '';
+function charge(s, theme, pid, amount, to = null, reason = '', note = '') {
   if (amount <= 0) return;
   const p = player(s, pid);
   if (p.cash >= amount && !s.debts.some((d) => d.from === pid)) {
@@ -653,8 +665,10 @@ function charge(s, theme, pid, amount, to = null, reason = '') {
     else toBank(s, theme, amount, reason);
     fx(s, { kind: 'money', from: pid, to, amount });
   } else {
-    s.debts.push({ from: pid, to, amount, reason });
-    log(s, `${p.name} owes ${fmt(theme, amount)}${to ? ` to ${player(s, to).name}` : ''} and must raise money.`, 'warn');
+    const d = { from: pid, to, amount, reason, ...(note ? { note } : {}) };
+    s.debts.push(d);
+    const why = debtWhy(d);
+    log(s, `${p.name} owes ${fmt(theme, amount)} to ${debtTo(s, d)}${why ? ` for ${why}` : ''} and must raise money.`, 'warn');
   }
 }
 // Money paid to the bank for these never goes into the café pot.
@@ -1067,9 +1081,10 @@ export function investProblem(s, theme, pid, idx) {
   if (pr.owner === pid) return 'You cannot invest in your own company.';
   if (pr.mortgaged) return 'A mortgaged company cannot take investors.';
   if ((pr.houses || 0) < 1) return 'The company needs at least 1 office or an HQ first.';
-  if (current(s).id !== pid) return 'You can invest on your own turn only.';
+  // 2 Jan (founder 11636): any time, also on other players' turns; not during an auction or while you owe money
+  if (s.phase === 'over') return 'The game is over.';
   if (s.phase === 'auction') return 'Wait for the auction to finish.';
-  if ((s.debts || []).length) return 'Debts must be settled first.';
+  if ((s.debts || []).some((d) => d.from === pid)) return 'Pay what you owe first.';
   if (shareCount(s, pid, idx) >= SHARES_MAX) return `At most ${SHARES_MAX} shares per company.`;
   const price = sharePrice(s, theme, idx);
   if (p.cash < price) return `Not enough cash: a share costs ${fmt(theme, price)}.`;
@@ -1081,8 +1096,8 @@ export function sellShareProblem(s, theme, pid, idx) {
   if (!p || p.bankrupt) return 'You are not in the game.';
   const mine = sharesIn(s, idx).filter((x) => x.holder === pid);
   if (!mine.length) return 'You hold no shares in this company.';
-  const debtor = (s.debts || []).some((d) => d.from === pid);
-  if (current(s).id !== pid && !debtor) return 'You can sell shares on your own turn only.';
+  // 2 Jan (founder 11638): sell any time too (a player raising money may always sell)
+  if (s.phase === 'over') return 'The game is over.';
   if (s.phase === 'auction') return 'Wait for the auction to finish.';
   const value = shareSellValue(mine[mine.length - 1]);
   if (limitedBank(s) && bankBroke(s)) return 'The bank is broke: it cannot buy shares back now.';
@@ -1138,7 +1153,7 @@ function payDividends(s, theme, payer, idx, divs) {
   const sq = theme.squares[idx];
   for (const d of divs) {
     const q = player(s, d.holder);
-    if (d.holder !== payer.id) charge(s, theme, payer.id, d.amount, d.holder, 'dividend');
+    if (d.holder !== payer.id) charge(s, theme, payer.id, d.amount, d.holder, 'dividend', `their share dividend (2% per share) from the rent on ${sq.name}`);
     fx(s, { kind: 'dividend', pid: d.holder, square: idx, amount: d.amount, n: d.n });
     log(s, `Dividend: ${q.name} gets ${fmt(theme, d.amount)} from the rent on ${sq.name} (${d.n} ${d.n === 1 ? 'share' : 'shares'}).`, 'dividend');
   }
@@ -1180,15 +1195,15 @@ function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
           const cut = cciCut(rent);
           const toPot = !!s.settings.jackpot;
           const divs = dividendsFor(s, idx, rent - cut);
-          charge(s, theme, p.id, applyOffset(s, theme, p, owner, rent - cut - divs.reduce((n, d) => n + d.amount, 0)), owner.id, 'rent');
+          log(s, `CCI fair-rent rule: ${fmt(theme, cut)} of that rent (${CCI_PCT}%) goes ${toPot ? 'into the café pot' : 'to the bank'}; ${owner.name} gets ${fmt(theme, rent - cut)}.`, 'cci');
+          charge(s, theme, p.id, applyOffset(s, theme, p, owner, rent - cut - divs.reduce((n, d) => n + d.amount, 0)), owner.id, 'rent', `the rent on ${sq.name} (the ${fmt(theme, rent)} rent minus the ${CCI_PCT}% CCI share)`);
           payDividends(s, theme, p, idx, divs);
-          charge(s, theme, p.id, cut, null, 'cci');
+          charge(s, theme, p.id, cut, null, 'cci', `the ${CCI_PCT}% CCI share of the same ${fmt(theme, rent)} rent on ${sq.name}`);
           s.cci = { seq: s.seq + 1, turnNo: s.turnNo || 0, pid: p.id, owner: owner.id, square: idx, rent, cut, toPot };
           fx(s, { kind: 'cci', pid: p.id, owner: owner.id, square: idx, rent, cut, toPot });
-          log(s, `CCI fair-rent rule: ${fmt(theme, cut)} of that rent (${CCI_PCT}%) goes ${toPot ? 'into the café pot' : 'to the bank'}; ${owner.name} gets ${fmt(theme, rent - cut)}.`, 'cci');
         } else {
           const divs = dividendsFor(s, idx, rent);
-          charge(s, theme, p.id, applyOffset(s, theme, p, owner, rent - divs.reduce((n, d) => n + d.amount, 0)), owner.id, 'rent');
+          charge(s, theme, p.id, applyOffset(s, theme, p, owner, rent - divs.reduce((n, d) => n + d.amount, 0)), owner.id, 'rent', `the rent on ${sq.name}`);
           payDividends(s, theme, p, idx, divs);
         }
       }
@@ -1201,7 +1216,7 @@ function landOn(s, theme, p, diceTotal, opts = {}, rng = Math.random) {
     }
     case 'tax':
       log(s, `${p.name} pays ${fmt(theme, sq.amount)} for ${sq.name}.`, 'bad');
-      charge(s, theme, p.id, sq.amount, null, 'tax');
+      charge(s, theme, p.id, sq.amount, null, 'tax', `the ${sq.name} square`);
       break;
     case 'card':
       drawCard(s, theme, p, sq.deck, rng, opts.viaRoll ? diceTotal : 0);
@@ -1627,7 +1642,7 @@ function apply(s, pid, a, theme, rng) {
         p.jailTries += 1;
         if (p.jailTries >= 3) {
           log(s, `Third try failed. ${p.name} pays the ${fmt(theme, theme.jailFine)} ${feeName(theme)} and moves.`, 'bad');
-          charge(s, theme, p.id, theme.jailFine, null, 'fine');
+          charge(s, theme, p.id, theme.jailFine, null, 'fine', `the ${feeName(theme)} to leave the Server Room (third try failed)`);
           p.inJail = false; p.jailTries = 0;
           s.rollAgain = false;
           moveBy(s, theme, p, d[0] + d[1], { dice: true });
