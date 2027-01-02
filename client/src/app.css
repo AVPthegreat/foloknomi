@@ -514,8 +514,13 @@ h1, h2, h3, p { margin: 0; }
   border: 1px solid color-mix(in srgb, #f5b400 55%, transparent); font-size: 13.5px; line-height: 1.35; }
 .loan-dlg { display: grid; gap: 12px; }
 .loan-dlg p { margin: 0; }
-.loan-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
-.loan-opts .btn { display: grid; gap: 2px; justify-items: start; text-align: left; padding: 10px 12px; min-height: 56px; }
+.loan-opts { display: grid; grid-template-columns: 1fr; gap: 8px; }
+/* 2 Jan (founder 11631 "this UI is broken"): .btn is nowrap + centred, so the long line spilled out of the box; now full-width rows that wrap */
+.loan-opts .btn { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; justify-items: start; text-align: left; padding: 10px 14px; min-height: 56px;
+  width: 100%; border-radius: 12px; white-space: normal; line-height: 1.35; }
+.loan-opts .btn b { font-size: 16px; }
+.loan-opts .btn .loan-opt-detail { grid-column: 1 / -1; }
+.loan-opts .btn .loan-opt-why { grid-column: 2; grid-row: 1; font-size: 12px; font-weight: 700; color: var(--fo-warn, #e0a020); }
 .loan-opts .btn[aria-disabled="true"], .loan-repay .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .loan-repay { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .loan-repay label { display: grid; gap: 4px; }

@@ -221,7 +221,7 @@ export function LoanDialog({ g, you, onClose }) {
               return (
                 <button key={x} type="button" className="btn" aria-disabled={why ? 'true' : undefined} title={why || undefined}
                   onClick={() => { if (!why) act({ type: 'takeLoan', amount: x }); }}>
-                  <b>Borrow {money(x)}</b><span className="small muted">pay back {money(loanRepayOf(x))} · min {money(loanMinOf(loanRepayOf(x)))}/round</span>
+                  <b>Borrow {money(x)}</b>{why ? <span className="loan-opt-why">{why.length > 40 ? 'Locked' : why}</span> : null}<span className="small muted loan-opt-detail">Pay back {money(loanRepayOf(x))} · at least {money(loanMinOf(loanRepayOf(x)))} each round{why && why.length > 40 ? ` · ${why}` : ''}</span>
                 </button>
               );
             })}
