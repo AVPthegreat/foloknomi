@@ -87,7 +87,7 @@ export const FAIR_KEYS = FAIR_RULES.map((r) => r.key);
 export const MONEY_RULES = [
   { key: 'vcCap', on: true, title: 'VC loan limit by net worth', text: 'Your open VC loans (what you borrowed, without the 20%) may be at most 30% of your net worth: never less than 5,000 while your net worth is 5,000 or more, never more than 15,000.' },
   { key: 'interestOnly', on: true, title: 'Interest-only rounds', text: 'Before you reach Launch Day you may choose to pay only the interest share of your VC instalment (a sixth of it) instead of the 25% minimum. What you owe stays the same. At most 2 rounds in a row; then the minimum is due.' },
-  { key: 'playerLoans', on: true, title: 'Loans between players', text: 'Ask the table for 500 to 20,000 for 1 to 4 rounds. Other players offer their own flat interest; you see the offers side by side, the cheapest marked, and pick one or counter (twice). About 90 seconds, and it never holds up the game. Repay at each Launch Day, any time, by rent the lender owes you, or inside a trade. Two missed payments in a row = default: a pledged company goes to the lender, else the rest becomes a debt.' },
+  { key: 'playerLoans', on: true, title: 'Loans between players', text: 'Ask the table for 500 to 20,000 for 1 to 4 rounds. Other players offer their own flat interest; you see the offers side by side, the cheapest marked, and pick one or counter (twice). About 90 seconds, and it never holds up the game. You may pledge one or more of your companies (not mortgaged, no offices on the colour). Repay at each Launch Day, any time, by rent the lender owes you, or inside a trade. Two missed payments in a row = default: every pledged company you still own goes to the lender, else the rest becomes a debt.' },
   { key: 'limitedBank', on: true, title: 'Limited bank', text: 'The bank starts with 5,000 per player (at least 15,000) after paying everyone, shown on the Bank chip. When it runs out it pays salaries and winnings in IOUs, paid first when money comes back, and players can buy bank bonds (8% a round for up to 4 rounds, repaid when the bank recovers). Mortgages and office sales are always paid.' },
 ];
 export const MONEY_KEYS = MONEY_RULES.map((r) => r.key);
@@ -221,7 +221,27 @@ export function ploanTerms(amount, rate, rounds) {
 }
 export const loansOwed = (s, pid) => ((s && s.loans) || []).filter((l) => l.borrower === pid);
 export const loansOut = (s, pid) => ((s && s.loans) || []).filter((l) => l.lender === pid);
-export const pledgedTo = (s, idx) => { const l = ((s && s.loans) || []).find((x) => x.collateral === idx); return l ? l.lender : null; };
+// v0.4.7: an ask, offer or loan pledges any number of companies: `collaterals: number[]` (empty = no pledge). Saves from
+// v0.4.5/v0.4.6 carry one `collateral` (a square or null): migrateGame converts them, and every reader goes through
+// pledgesOf, which also understands the old field, so an unconverted object still reads right.
+export function pledgesOf(x) {
+  if (!x || typeof x !== 'object') return [];
+  if (Array.isArray(x.collaterals)) return x.collaterals;
+  const c = x.collateral;
+  return c === null || c === undefined || c === '' || !Number.isInteger(Number(c)) ? [] : [Number(c)];
+}
+// The pledged companies' names for text: "Zomato, Google" ('' for none).
+export const pledgeNames = (theme, idxs) => (idxs || []).map((i) => (theme.squares[i] ? theme.squares[i].name : '?')).join(', ');
+// Turn a loanAsk action's pledge fields into a list: `collaterals` (array), or the v0.4.5 single `collateral`.
+// Bad input stays in the list (as NaN) so askProblem refuses it instead of it vanishing.
+export function pledgeInput(a) {
+  if (a && Array.isArray(a.collaterals)) return a.collaterals.map((v) => (v === null || v === '' ? NaN : Number(v)));
+  const c = a ? a.collateral : null;
+  return c === null || c === undefined || c === '' ? [] : [Number(c)];
+}
+// The lender an open loan pledges idx to (a company is in one open loan at most; one request per player keeps an open
+// request from sharing a company with another one, and a request's pledges are checked again when it is signed).
+export const pledgedTo = (s, idx) => { const l = ((s && s.loans) || []).find((x) => pledgesOf(x).includes(idx)); return l ? l.lender : null; };
 export const creditOf = (p) => (p && p.credit) || { onTime: 0, late: 0, defaults: 0 };
 // Can pid pledge idx for a player loan? (their company, not mortgaged, not pledged, no offices on its colour)
 export function pledgeProblem(s, theme, pid, idx) {
@@ -235,7 +255,7 @@ export function pledgeProblem(s, theme, pid, idx) {
   return null;
 }
 const owedTotal = (s, pid) => loanLeft(player(s, pid)) + loansOwed(s, pid).reduce((n, l) => n + l.balance, 0);
-export function askProblem(s, theme, pid, amount, rounds, collateral = null) {
+export function askProblem(s, theme, pid, amount, rounds, collaterals = []) {
   const p = player(s, pid);
   if (!ruleOn(s, 'playerLoans')) return 'Loans between players are off in this game.';
   if (!p || p.bankrupt) return 'You are not in the game.';
@@ -248,8 +268,19 @@ export function askProblem(s, theme, pid, amount, rounds, collateral = null) {
   const alive = s.players.filter((x) => !x.bankrupt).length;
   if (!inDebt && Number.isFinite(p.lastAskTurn) && (s.turnNo || 0) - p.lastAskTurn < alive) return 'Your last request closed without a deal. Wait a round before asking again.';
   if (netWorth(s, theme, pid) <= 0) return 'Your net worth must be above zero to borrow.';
-  const why = pledgeProblem(s, theme, pid, collateral);
-  if (why) return why;
+  return pledgesProblem(s, theme, pid, collaterals);
+}
+// Every pledge on a request (a list; a single square or null from an old caller also works): each passes pledgeProblem,
+// none twice. The reason names the company when there is more than one.
+export function pledgesProblem(s, theme, pid, collaterals) {
+  const list = Array.isArray(collaterals) ? collaterals : collaterals === null || collaterals === undefined ? [] : [collaterals];
+  if (list.length > theme.squares.length) return 'That is more companies than the board has.';
+  if (new Set(list).size !== list.length) return 'Pledge each company once.';
+  for (const idx of list) {
+    if (!Number.isInteger(idx)) return 'Pick a company to pledge.';
+    const why = pledgeProblem(s, theme, pid, idx);
+    if (why) return list.length > 1 && theme.squares[idx] ? `${theme.squares[idx].name}: ${why}` : why;
+  }
   return null;
 }
 // Can lender offer on this request (amount at rate)? Checked again when the loan is signed.
@@ -356,9 +387,9 @@ export function createGame({ players, settings = {}, theme, rng = Math.random })
     })),
     props,
     bank: { houses: BANK_HOUSES, hotels: BANK_HOTELS, ...(st.limitedBank ? bankStartOf(theme, players.length) : {}) },
-    loans: [], // v0.4.5 player loans: { id, lender, borrower, principal, rate, rounds, total, instalment, balance, overdue, missed, collateral, offset, signedTurn }
-    loanAsks: [], // v0.4.5 open requests: { id, from, amount, rounds, collateral, openedTurn, answered: [pid], lastCall }
-    loanOffers: [], // v0.4.5 offers: { id, ask, lender, borrower, amount, rounds, rate, rev, revs, counters, counter: null | { rate } }
+    loans: [], // v0.4.5 player loans: { id, lender, borrower, principal, rate, rounds, total, instalment, balance, overdue, missed, collaterals: [square], offset, signedTurn }
+    loanAsks: [], // v0.4.5 open requests: { id, from, amount, rounds, collaterals: [square], openedTurn, answered: [pid], lastCall } (v0.4.7: a list of pledges)
+    loanOffers: [], // v0.4.5 offers: { id, ask, lender, borrower, amount, rounds, rate, rev, revs, counters, counter: null | { rate }, collaterals: [square] }
     decks: {
       pivot: shuffle(theme.cards.pivot.map((_, i) => i), rng),
       funding: shuffle(theme.cards.funding.map((_, i) => i), rng),
@@ -415,6 +446,13 @@ export function migrateGame(state, theme) {
   if (!Array.isArray(s.loans)) s.loans = [];
   if (!Array.isArray(s.loanAsks)) s.loanAsks = [];
   if (!Array.isArray(s.loanOffers)) s.loanOffers = [];
+  // v0.4.7: one pledged company (`collateral`, a square or null) becomes a list (`collaterals`), on loans, requests and offers
+  for (const x of [...s.loans, ...s.loanAsks, ...s.loanOffers]) {
+    if (!x || typeof x !== 'object') continue;
+    const list = pledgesOf(x).map(Number).filter((i) => Number.isInteger(i) && i >= 0);
+    x.collaterals = [...new Set(list)];
+    delete x.collateral;
+  }
   if (!Array.isArray(s.shares)) s.shares = [];
   if (!Number.isFinite(s.shareSeq)) s.shareSeq = s.shares.reduce((n, x) => Math.max(n, x.id || 0), 0);
   if (!s.bank || typeof s.bank !== 'object') s.bank = { houses: BANK_HOUSES, hotels: BANK_HOTELS };
@@ -939,28 +977,32 @@ function closeLoan(s, theme, l, why) {
   s.loans = (s.loans || []).filter((x) => x.id !== l.id);
   fx(s, { kind: 'loan', what: why, id: l.id, from: l.borrower, to: l.lender, amount: 0 });
 }
-// Two missed payments in a row: a pledged company goes to the lender (the borrower's offices on that colour go back
-// to the bank at half price first, cash to the borrower), the loan closes; unsecured, the balance becomes a debt.
+// Two missed payments in a row: every pledged company the borrower still owns goes to the lender (the borrower's
+// offices on its colour go back to the bank at half price first, cash to the borrower), the loan closes; with none
+// left to take (unsecured, or every pledge gone), the balance becomes a debt.
 function defaultLoan(s, theme, l) {
   const b = player(s, l.borrower);
   const lender = player(s, l.lender);
   b.credit = b.credit || { onTime: 0, late: 0, defaults: 0 };
   b.credit.defaults += 1;
   closeLoan(s, theme, l, 'default');
-  if (l.collateral != null && s.props[l.collateral] && s.props[l.collateral].owner === b.id) {
-    const sq = theme.squares[l.collateral];
-    if (sq.type === 'property') {
-      for (const i of ownedInGroup(s, theme, b.id, sq.group)) {
-        const pr = s.props[i];
-        if (!pr.houses) continue;
-        if (pr.houses === HOTEL) { s.bank.hotels += 1; bankSwap(s, b.id, Math.floor((theme.squares[i].house * 5) / 2)); }
-        else { s.bank.houses += pr.houses; bankSwap(s, b.id, Math.floor((theme.squares[i].house * pr.houses) / 2)); }
-        pr.houses = 0;
+  const seized = pledgesOf(l).filter((i) => s.props[i] && s.props[i].owner === b.id);
+  if (seized.length) {
+    for (const idx of seized) {
+      const sq = theme.squares[idx];
+      if (sq.type === 'property') {
+        for (const i of ownedInGroup(s, theme, b.id, sq.group)) {
+          const pr = s.props[i];
+          if (!pr.houses) continue;
+          if (pr.houses === HOTEL) { s.bank.hotels += 1; bankSwap(s, b.id, Math.floor((theme.squares[i].house * 5) / 2)); }
+          else { s.bank.houses += pr.houses; bankSwap(s, b.id, Math.floor((theme.squares[i].house * pr.houses) / 2)); }
+          pr.houses = 0;
+        }
       }
+      s.props[idx].owner = lender.id;
     }
-    s.props[l.collateral].owner = lender.id;
-    fx(s, { kind: 'loan', what: 'seized', id: l.id, from: b.id, to: lender.id, amount: l.balance, square: l.collateral });
-    log(s, `${b.name}'s loan from ${lender.name} defaulted: the pledged ${sq.name} goes to ${lender.name} and the loan is closed.`, 'bad');
+    fx(s, { kind: 'loan', what: 'seized', id: l.id, from: b.id, to: lender.id, amount: l.balance, square: seized[0], squares: seized });
+    log(s, `${b.name}'s loan from ${lender.name} defaulted: the pledged ${pledgeNames(theme, seized)} ${seized.length === 1 ? 'goes' : 'go'} to ${lender.name} and the loan is closed.`, 'bad');
     dropStaleTrades(s, theme);
   } else {
     log(s, `${b.name}'s loan from ${lender.name} defaulted: the ${fmt(theme, l.balance)} left is now a debt to ${lender.name}.`, 'bad');
@@ -1359,9 +1401,10 @@ function exitLoans(s, theme, p, creditor) {
   s.loanOffers = (s.loanOffers || []).filter((o) => o.lender !== p.id && o.borrower !== p.id && asks.has(o.ask));
   for (const l of (s.loans || []).slice()) {
     if (l.borrower === p.id) {
-      if (l.collateral != null && s.props[l.collateral] && s.props[l.collateral].owner === p.id) {
-        const pr = s.props[l.collateral];
-        const sq = theme.squares[l.collateral];
+      const taken = pledgesOf(l).filter((i) => s.props[i] && s.props[i].owner === p.id);
+      for (const idx of taken) {
+        const pr = s.props[idx];
+        const sq = theme.squares[idx];
         if (pr.houses) {
           const back = pr.houses === HOTEL ? Math.floor((sq.house * 5) / 2) : Math.floor((sq.house * pr.houses) / 2);
           if (pr.houses === HOTEL) s.bank.hotels += 1; else s.bank.houses += pr.houses;
@@ -1369,8 +1412,8 @@ function exitLoans(s, theme, p, creditor) {
           bankSwap(s, p.id, back);
         }
         pr.owner = l.lender;
-        log(s, `${player(s, l.lender).name} takes the pledged ${sq.name} from ${p.name}.`, 'loan');
       }
+      if (taken.length) log(s, `${player(s, l.lender).name} takes the pledged ${pledgeNames(theme, taken)} from ${p.name}.`, 'loan');
       s.loans = s.loans.filter((x) => x.id !== l.id);
     } else if (l.lender === p.id) {
       if (creditor && creditor.id !== l.borrower) l.lender = creditor.id;
@@ -2076,14 +2119,14 @@ function apply(s, pid, a, theme, rng) {
     case 'loanAsk': {
       const amount = Math.floor(Number(a.amount));
       const rounds = Math.floor(Number(a.rounds || 2));
-      const collateral = a.collateral === null || a.collateral === undefined || a.collateral === '' ? null : Number(a.collateral);
-      const why = askProblem(s, theme, p.id, amount, rounds, collateral);
+      const collaterals = pledgeInput(a); // v0.4.7: `collaterals` (a list); the v0.4.5 single `collateral` still works
+      const why = askProblem(s, theme, p.id, amount, rounds, collaterals);
       if (why) fail(why);
       s.loanAskSeq = (s.loanAskSeq || 0) + 1;
-      s.loanAsks.push({ id: s.loanAskSeq, from: p.id, amount, rounds, collateral, openedTurn: s.turnNo || 0, answered: [], lastCall: false });
+      s.loanAsks.push({ id: s.loanAskSeq, from: p.id, amount, rounds, collaterals, openedTurn: s.turnNo || 0, answered: [], lastCall: false });
       p.askTurn = s.turnNo || 0;
       fx(s, { kind: 'loan', what: 'request', id: s.loanAskSeq, from: p.id, amount });
-      log(s, `${p.name} asks the table for a loan of ${fmt(theme, amount)} for ${rounds} ${rounds === 1 ? 'round' : 'rounds'}${collateral != null ? ` (${theme.squares[collateral].name} pledged)` : ''}.`, 'loan');
+      log(s, `${p.name} asks the table for a loan of ${fmt(theme, amount)} for ${rounds} ${rounds === 1 ? 'round' : 'rounds'}${collaterals.length ? ` (${pledgeNames(theme, collaterals)} pledged)` : ''}.`, 'loan');
       return;
     }
     case 'loanCancel': {
@@ -2112,7 +2155,7 @@ function apply(s, pid, a, theme, rng) {
         old.amount = amount; old.rate = rate; old.rev += 1; old.revs = (old.revs || 0) + 1; old.counter = null;
       } else {
         s.loanOfferSeq = (s.loanOfferSeq || 0) + 1;
-        s.loanOffers.push({ id: s.loanOfferSeq, ask: ask.id, lender: p.id, borrower: ask.from, amount, rounds: ask.rounds, rate, rev: 1, revs: 0, counters: 0, counter: null, collateral: ask.collateral });
+        s.loanOffers.push({ id: s.loanOfferSeq, ask: ask.id, lender: p.id, borrower: ask.from, amount, rounds: ask.rounds, rate, rev: 1, revs: 0, counters: 0, counter: null, collaterals: pledgesOf(ask).slice() });
       }
       if (!ask.answered.includes(p.id)) ask.answered.push(p.id);
       fx(s, { kind: 'loan', what: 'offer', id: ask.id, from: p.id, to: ask.from, amount });
@@ -2211,7 +2254,10 @@ export function signProblem(s, theme, o, rate = o.rate) {
   const worth = netWorth(s, theme, b.id);
   const f = (n) => Number(n).toLocaleString('en-IN');
   if (owedTotal(s, b.id) + t.total > Math.max(0, worth)) return `Nobody borrows past what they own: ${b.name} would owe ${f(owedTotal(s, b.id) + t.total)} against a net worth of ${f(worth)}.`;
-  if (o.collateral != null && pledgeProblem(s, theme, b.id, o.collateral)) return `The pledge no longer works: ${pledgeProblem(s, theme, b.id, o.collateral)}`;
+  for (const idx of pledgesOf(o)) {
+    const bad = pledgeProblem(s, theme, b.id, idx);
+    if (bad) return `The pledge of ${theme.squares[idx] ? theme.squares[idx].name : 'a company'} no longer works: ${bad}`;
+  }
   return null;
 }
 function signLoan(s, theme, o) {
@@ -2226,7 +2272,7 @@ function signLoan(s, theme, o) {
   s.loanSeq = (s.loanSeq || 0) + 1;
   s.loans.push({
     id: s.loanSeq, lender: lender.id, borrower: b.id, principal: t.amount, rate: t.rate, rounds: t.rounds, total: t.total, instalment: t.instalment,
-    balance: t.total, overdue: 0, missed: 0, collateral: o.collateral ?? null, offset: true, signedTurn: s.turnNo || 0,
+    balance: t.total, overdue: 0, missed: 0, collaterals: pledgesOf(o).slice(), offset: true, signedTurn: s.turnNo || 0,
   });
   closeAsk(s, ask, true);
   fx(s, { kind: 'money', from: lender.id, to: b.id, amount: t.amount });

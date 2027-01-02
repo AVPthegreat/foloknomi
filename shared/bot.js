@@ -4,7 +4,7 @@
 import {
   whoMustAct, groupSquares, ownsSet, setNeed, ownedInGroup, buildProblem, sellProblem, mortgageProblem, unmortgageProblem,
   mortgageValue, mortgageInterest, unmortgageCost, HOTEL, tradeKey, takeoverProblem, takeoverPrice, ruleOn, LOAN, LOAN_REPAY, netWorth,
-  rentFor, boycotted, loanLeft, loanProblem, vcInterestOf, VC_IO_MAX, askProblem, offerProblem, signProblem, ploanTerms,
+  rentFor, boycotted, loanLeft, loanProblem, vcInterestOf, VC_IO_MAX, askProblem, offerProblem, signProblem, ploanTerms, pledgesOf,
   loansOwed, creditOf, askOffers, bondProblem, BOND_STEP, PLOAN_MIN, PLOAN_MAX, PLOAN_STEP, PLOAN_COUNTERS,
   investProblem, sellShareProblem, sharePrice, dividendPerShare, sharesOf, shareSellValue,
 } from './engine.js';
@@ -243,7 +243,8 @@ function lendFloor(s, theme, pid, ask) {
   const c = creditOf(me(s, ask.from));
   if (c.defaults >= 2) return null;
   let floor = 5 + 5 * c.late + 10 * c.defaults;
-  if (ask.collateral != null && theme.squares[ask.collateral].price >= ask.amount) floor -= 2;
+  const pledged = pledgesOf(ask).reduce((n, i) => n + ((theme.squares[i] && theme.squares[i].price) || 0), 0); // v0.4.7: any number of pledges
+  if (pledged && pledged >= ask.amount) floor -= 2;
   return Math.max(1, floor);
 }
 // Answer a request on the table: an offer from spare cash (at most 40% of it), or Not lending.
@@ -257,7 +258,7 @@ function answerAsk(s, theme, pid, ask) {
   const amount = Math.min(ask.amount, Math.floor((spareCash(s, theme, p) * 0.4) / PLOAN_STEP) * PLOAN_STEP);
   if (floor == null || fundsLeader || amount < PLOAN_MIN) return { type: 'loanPass', ask: ask.id };
   const rate = Math.min(floor + 4, 18);
-  const o = { ask: ask.id, lender: pid, borrower: ask.from, amount, rounds: ask.rounds, rate, collateral: ask.collateral };
+  const o = { ask: ask.id, lender: pid, borrower: ask.from, amount, rounds: ask.rounds, rate, collaterals: pledgesOf(ask).slice() };
   if (offerProblem(s, theme, pid, ask, amount, rate) || signProblem(s, theme, o)) return { type: 'loanPass', ask: ask.id };
   return { type: 'loanOffer', ask: ask.id, amount, rate };
 }
@@ -321,7 +322,7 @@ function askStep(s, theme, pid) {
   }
   if (gap < PLOAN_MIN) return null;
   const amount = Math.min(PLOAN_MAX, Math.floor(netWorth(s, theme, pid) / 2 / PLOAN_STEP) * PLOAN_STEP, Math.ceil(gap / PLOAN_STEP) * PLOAN_STEP);
-  if (amount < PLOAN_MIN || askProblem(s, theme, pid, amount, 2, null)) return null;
+  if (amount < PLOAN_MIN || askProblem(s, theme, pid, amount, 2, [])) return null;
   return { type: 'loanAsk', amount, rounds: 2 };
 }
 // v0.4.5: the bank sells bonds while it is broke: buy from spare cash (at most 2 bonds held).

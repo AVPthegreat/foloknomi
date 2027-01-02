@@ -23,9 +23,9 @@ const moneyOf = (g) => g.players.reduce((n, p) => n + p.cash, 0) + (g.jackpot ||
 const passLaunch = (s, id) => { turnTo(s, id); P(s, id).pos = 38; return ok(s, id, { type: 'roll' }, dice(1, 2)); };
 
 // a signed loan a <- b of 5,000 at 6% for 2 rounds (5,300 back, 2,650 each)
-function signed(settings = only('playerLoans'), collateral = null) {
+function signed(settings = only('playerLoans'), collaterals = []) {
   let s = setup(settings);
-  s = ok(s, 'a', { type: 'loanAsk', amount: 5000, rounds: 2, collateral });
+  s = ok(s, 'a', { type: 'loanAsk', amount: 5000, rounds: 2, collaterals });
   const ask = s.loanAsks[0];
   s = ok(s, 'b', { type: 'loanOffer', ask: ask.id, rate: 10 });
   s = ok(s, 'c', { type: 'loanOffer', ask: ask.id, rate: 8 });
@@ -103,10 +103,12 @@ describe('v0.4.5 player loans', () => {
     const company = companies[2].i;
     let s = setup(only('playerLoans'));
     s.props[company].owner = 'a';
-    s = ok(s, 'a', { type: 'loanAsk', amount: 5000, rounds: 2, collateral: company });
+    s = ok(s, 'a', { type: 'loanAsk', amount: 5000, rounds: 2, collaterals: [company] });
+    expect(s.loanAsks[0].collaterals).toEqual([company]);
     expect(pledgedTo(s, company)).toBe(null);
     s = ok(s, 'b', { type: 'loanOffer', ask: 1, rate: 6 });
     s = ok(s, 'a', { type: 'loanAccept', offer: s.loanOffers[0].id });
+    expect(s.loans[0].collaterals).toEqual([company]);
     expect(pledgedTo(s, company)).toBe('b');
     expect(mortgageProblem(s, THEME, 'a', company)).toMatch(/Pledged to B/);
     s = passLaunch(s, 'a');
@@ -180,7 +182,8 @@ describe('v0.4.5 player loans', () => {
     const company = companies[3].i;
     let s = setup(only('playerLoans'));
     s.props[company].owner = 'a';
-    s = ok(s, 'a', { type: 'loanAsk', amount: 2000, rounds: 2, collateral: company });
+    s = ok(s, 'a', { type: 'loanAsk', amount: 2000, rounds: 2, collateral: company }); // the v0.4.5 single field still works
+    expect(s.loanAsks[0].collaterals).toEqual([company]);
     s = ok(s, 'b', { type: 'loanOffer', ask: 1, rate: 5 });
     s = ok(s, 'a', { type: 'loanAccept', offer: s.loanOffers[0].id });
     s = ok(s, 'a', { type: 'resign' });
