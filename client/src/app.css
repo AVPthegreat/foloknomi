@@ -601,6 +601,22 @@ html.in-game .fo-root { min-height: 0; }
 .loan-terms dt { color: var(--f-muted); }
 .loan-terms dd { margin: 0; text-align: right; }
 .loan-io label { display: block; line-height: 1.4; }
+/* v0.4.7 pledge one or more companies: tick chips (the trade dialog's look, smaller) */
+.pledge-pick { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 4px; }
+.pledge-pick legend { padding: 0; margin: 0 0 4px; }
+.pledge-pick p { margin: 0; }
+.pledge-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pledge-chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 10px 4px 5px; border-radius: 9px;
+  border: 1px solid var(--fo-line-strong, rgba(255,255,255,.25)); background: rgba(0,0,0,.22); color: var(--fo-text, inherit); font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease; }
+.pledge-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.pledge-chip:has(input:focus-visible) { outline: 2px solid var(--fo-focus); outline-offset: 2px; }
+.pledge-chip[data-on] { border-color: var(--fo-accent, #1faf6e); background: color-mix(in oklab, var(--fo-accent, #1faf6e) 18%, transparent); }
+.pledge-chip[data-blocked] { border-color: #e5484d; }
+.pledge-band { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; flex: none; }
+.pledge-name { white-space: nowrap; }
+.pledge-why { font-size: 11px; font-weight: 700; color: #ffb4b4; }
+@media (forced-colors: active) { .pledge-band { forced-color-adjust: none; } }
 
 /* v0.4.6 invest in companies: the Invest dialog and your shares */
 .invest-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

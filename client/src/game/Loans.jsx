@@ -1,16 +1,24 @@
 // v0.4.5: loans between players (ask the table, offers side by side, counters, repay), the Bank chip (limited bank:
 // reserve, low / broke, IOUs, bonds) with the café pot next to it, and the Bank sheet. The server checks every action.
+// v0.4.7: a request pledges one or more companies (tick chips); asks, offers and loans list every pledged name.
 import { useState } from 'react';
 import { Modal, useNow } from '../bits.jsx';
 import { act } from '../net.js';
 import { THEME, money } from '../theme.js';
+import { Icon } from '../dialogs/icons.jsx';
+import { bandOf, readableOn } from '../dialogs/rules.js';
 import {
-  ploanTerms, askOffers, askProblem, offerProblem, pledgeProblem, loansOwed, loansOut, creditOf, bankView, bondProblem,
+  ploanTerms, askOffers, askProblem, offerProblem, pledgeProblem, pledgesOf, pledgeNames, pledgedTo, loansOwed, loansOut, creditOf, bankView, bondProblem,
   PLOAN_MIN, PLOAN_MAX, PLOAN_STEP, PLOAN_RATE_MAX, PLOAN_ROUNDS_MAX, PLOAN_COUNTERS, BOND_STEP, BOND_RATE, BOND_ROUNDS,
 } from '../../../shared/engine.js';
 
 const nameOf = (g, id) => g.players.find((p) => p.id === id)?.name || 'someone';
 const on = (g, k) => g?.settings?.[k] === true;
+// " · Zomato, Google pledged" for an ask, offer or loan ('' when nothing is pledged)
+const pledgedLine = (x) => { const list = pledgesOf(x); return list.length ? ` · ${pledgeNames(THEME, list)} pledged` : ''; };
+const worthOf = (list) => list.reduce((n, i) => n + ((THEME.squares[i] && THEME.squares[i].price) || 0), 0);
+// why a company cannot be pledged now, in two or three words (the full reason is its title)
+const notNow = (g, i) => (g.props[i].mortgaged ? 'mortgaged' : pledgedTo(g, i) ? 'pledged' : 'offices on its colour');
 const secsLeft = (room, id, now, skew = 0) => {
   const d = room?.loanDeadlines?.[id];
   return d ? Math.max(0, Math.ceil((d - skew - now) / 1000)) : null;
@@ -98,14 +106,19 @@ export function BankSheet({ g, you, onClose }) {
 function AskForm({ g, you }) {
   const [amount, setAmount] = useState('5000');
   const [rounds, setRounds] = useState('2');
-  const [pledge, setPledge] = useState('');
+  const [picked, setPicked] = useState([]);
   const a = Math.floor(Number(amount));
   const r = Math.floor(Number(rounds));
-  const col = pledge === '' ? null : Number(pledge);
-  const why = askProblem(g, THEME, you, a, r, col);
   const mine = THEME.squares.map((sq, i) => ({ sq, i })).filter(({ i }) => g.props[i] && g.props[i].owner === you);
+  // board order; a company you no longer own drops out of the pick by itself
+  const pledges = mine.map(({ i }) => i).filter((i) => picked.includes(i));
+  const why = askProblem(g, THEME, you, a, r, pledges);
+  // a picked company that stops qualifying stays in the list (marked) so it can be unticked; the reason shows below
+  const can = mine.filter(({ i }) => !pledgeProblem(g, THEME, you, i) || pledges.includes(i));
+  const cannot = mine.filter(({ i }) => pledgeProblem(g, THEME, you, i) && !pledges.includes(i));
+  const toggle = (i) => setPicked((x) => (x.includes(i) ? x.filter((y) => y !== i) : [...x, i]));
   return (
-    <form className="loan-form" onSubmit={(e) => { e.preventDefault(); if (!why) act({ type: 'loanAsk', amount: a, rounds: r, collateral: col }); }}>
+    <form className="loan-form" onSubmit={(e) => { e.preventDefault(); if (!why) act({ type: 'loanAsk', amount: a, rounds: r, collaterals: pledges }); }}>
       <p className="loan-h">Ask the table</p>
       <div className="loan-form-row">
         <label className="small">Amount
@@ -116,13 +129,28 @@ function AskForm({ g, you }) {
             {Array.from({ length: PLOAN_ROUNDS_MAX }, (_, k) => k + 1).map((k) => <option key={k} value={k}>{k}</option>)}
           </select>
         </label>
-        <label className="small">Pledge
-          <select value={pledge} onChange={(e) => setPledge(e.target.value)}>
-            <option value="">None</option>
-            {mine.map(({ sq, i }) => { const w = pledgeProblem(g, THEME, you, i); return <option key={i} value={i} disabled={!!w}>{sq.name}{w ? ' (not now)' : ''}</option>; })}
-          </select>
-        </label>
       </div>
+      <fieldset className="pledge-pick">
+        <legend className="small">Pledge <span className="muted">{pledges.length ? `· ${pledges.length} picked, worth ${money(worthOf(pledges))}` : '(optional, one or more)'}</span></legend>
+        {can.length ? (
+          <div className="pledge-chips">
+            {can.map(({ sq, i }) => {
+              const on = pledges.includes(i);
+              const w = pledgeProblem(g, THEME, you, i);
+              const band = bandOf(THEME, sq);
+              return (
+                <label key={i} className="pledge-chip" data-on={on ? '' : undefined} data-blocked={w ? '' : undefined} title={w || undefined}>
+                  <input type="checkbox" checked={on} onChange={() => toggle(i)} aria-describedby={w ? `pledge-why-${i}` : undefined} />
+                  <span className="pledge-band" style={{ background: band, color: readableOn(band) }} aria-hidden="true">{on ? <Icon name="check" size={13} strokeWidth={2.6} /> : null}</span>
+                  <span className="pledge-name">{sq.name}</span>
+                  {w ? <span id={`pledge-why-${i}`} className="pledge-why">{notNow(g, i)}</span> : null}
+                </label>
+              );
+            })}
+          </div>
+        ) : <p className="small muted">{mine.length ? 'None of your companies can be pledged right now.' : 'You own no companies to pledge.'}</p>}
+        {cannot.length ? <p className="small muted">Not now: {cannot.map(({ sq, i }) => `${sq.name} (${notNow(g, i)})`).join(', ')}</p> : null}
+      </fieldset>
       <button type="submit" className="btn btn-primary btn-sm" aria-disabled={why ? 'true' : undefined}>Ask for {money(a > 0 ? a : 0)}</button>
       {why && a > 0 ? <p className="small muted">{why}</p> : null}
       <p className="small muted">Players answer with their own interest. You see the offers side by side and pick one. About 90 seconds; the game goes on meanwhile.</p>
@@ -148,7 +176,7 @@ function OfferCompare({ g, you, ask }) {
               <dt>Interest</dt><dd className="fo-num"><b>{o.rate}%</b></dd>
               <dt>You get</dt><dd className="fo-num">{money(t.amount)}</dd>
               <dt>You pay back</dt><dd className="fo-num">{money(t.total)} ({money(t.instalment)} × {t.rounds})</dd>
-              <dt>If you miss twice</dt><dd>{o.collateral != null ? `${THEME.squares[o.collateral].name} goes to ${nameOf(g, o.lender)}` : `a debt to ${nameOf(g, o.lender)}`}</dd>
+              <dt>If you miss twice</dt><dd>{pledgesOf(o).length ? `${pledgeNames(THEME, pledgesOf(o))} ${pledgesOf(o).length === 1 ? 'goes' : 'go'} to ${nameOf(g, o.lender)}` : `a debt to ${nameOf(g, o.lender)}`}</dd>
               <dt>Rent offset</dt><dd>on</dd>
             </dl>
             {o.counter ? <p className="small note">You asked for {o.counter.rate}%. Waiting for {nameOf(g, o.lender)}.</p> : null}
@@ -182,7 +210,7 @@ function OtherAsk({ g, you, ask, left }) {
   const best = askOffers(g, ask.id)[0];
   return (
     <li className="loan-ask">
-      <p><b>{nameOf(g, ask.from)}</b> wants <b className="fo-num">{money(ask.amount)}</b> for {ask.rounds} {ask.rounds === 1 ? 'round' : 'rounds'}{ask.collateral != null ? ` · ${THEME.squares[ask.collateral].name} pledged` : ' · no pledge'}
+      <p><b>{nameOf(g, ask.from)}</b> wants <b className="fo-num">{money(ask.amount)}</b> for {ask.rounds} {ask.rounds === 1 ? 'round' : 'rounds'}{pledgesOf(ask).length ? `${pledgedLine(ask)} (worth ${money(worthOf(pledgesOf(ask)))})` : ' · no pledge'}
         {left != null ? <span className="loan-clock fo-num" role="timer" aria-label={`${left} seconds left`}> · {left}s</span> : null}</p>
       <p className="small muted">Record: {c.onTime} on time · {c.late} late · {c.defaults} defaults{best ? ` · best offer so far ${best.rate}%` : ''}</p>
       {mine && mine.counter ? (
@@ -220,7 +248,7 @@ function OwedLoan({ g, you, l }) {
   const blocked = g.phase === 'auction' ? 'Wait for the auction' : (g.debts || []).some((d) => d.from === you) ? 'Pay what you owe first' : amount <= 0 ? 'No cash to repay with' : null;
   return (
     <li className="loan-owed" data-overdue={l.overdue > 0 ? 'true' : undefined}>
-      <p>You owe <b>{nameOf(g, l.lender)}</b> <b className="fo-num">{money(l.balance)}</b> · {money(Math.min(l.balance, l.instalment))} at your next {THEME.squares[0].name} · {l.rate}%{l.collateral != null ? ` · ${THEME.squares[l.collateral].name} pledged` : ''}</p>
+      <p>You owe <b>{nameOf(g, l.lender)}</b> <b className="fo-num">{money(l.balance)}</b> · {money(Math.min(l.balance, l.instalment))} at your next {THEME.squares[0].name} · {l.rate}%{pledgedLine(l)}</p>
       {l.overdue > 0 ? <p className="loan-warn" role="alert">Overdue {money(l.overdue)}. Pay before your next {THEME.squares[0].name} or the loan defaults.</p> : null}
       <button type="button" className="btn btn-sm" aria-disabled={blocked ? 'true' : undefined} title={blocked || undefined}
         onClick={() => { if (!blocked) act({ type: 'loanRepay', loan: l.id, amount }); }}>{amount >= l.balance ? `Pay now ${money(l.balance)}` : `Pay ${money(amount)} now`}</button>
@@ -246,7 +274,7 @@ export function LoansPanel({ g, room, you, skew = 0, onOpen }) {
       {!market ? <p className="note">Loans between players are off in this game (a lobby switch).</p> : null}
       {market && mine ? (
         <section className="loan-sec" aria-label="Your request">
-          <p className="loan-h">Your request: {money(mine.amount)} for {mine.rounds} {mine.rounds === 1 ? 'round' : 'rounds'}
+          <p className="loan-h">Your request: {money(mine.amount)} for {mine.rounds} {mine.rounds === 1 ? 'round' : 'rounds'}{pledgedLine(mine)}
             {secsLeft(room, mine.id, now, skew) != null ? <span className="loan-clock fo-num" role="timer" aria-label={`${secsLeft(room, mine.id, now, skew)} seconds left`}> · {secsLeft(room, mine.id, now, skew)}s{mine.lastCall ? ' · last call' : ''}</span> : null}</p>
           <OfferCompare g={g} you={you} ask={mine} />
           <button type="button" className="btn btn-quiet btn-sm" onClick={() => act({ type: 'loanCancel', ask: mine.id })}>Withdraw request</button>
@@ -268,13 +296,13 @@ export function LoansPanel({ g, room, you, skew = 0, onOpen }) {
       {out.length ? (
         <section className="loan-sec" aria-label="Loans you gave">
           <p className="loan-h">Loans you gave</p>
-          <ul className="loan-list">{out.map((l) => <li key={l.id}><span>{nameOf(g, l.borrower)} owes you{l.overdue ? ` (${money(l.overdue)} overdue)` : ''}</span><b className="fo-num">{money(l.balance)}</b></li>)}</ul>
+          <ul className="loan-list">{out.map((l) => <li key={l.id}><span>{nameOf(g, l.borrower)} owes you{l.overdue ? ` (${money(l.overdue)} overdue)` : ''}{pledgedLine(l)}</span><b className="fo-num">{money(l.balance)}</b></li>)}</ul>
         </section>
       ) : null}
       {all.length ? (
         <section className="loan-sec" aria-label="Everyone's loans">
           <p className="loan-h">Everyone's loans</p>
-          <ul className="loan-list">{all.map((l) => <li key={l.id}><span>{nameOf(g, l.borrower)} owes {nameOf(g, l.lender)} · {l.rate}%</span><b className="fo-num">{money(l.balance)}</b></li>)}</ul>
+          <ul className="loan-list">{all.map((l) => <li key={l.id}><span>{nameOf(g, l.borrower)} owes {nameOf(g, l.lender)} · {l.rate}%{pledgedLine(l)}</span><b className="fo-num">{money(l.balance)}</b></li>)}</ul>
         </section>
       ) : null}
     </div>
