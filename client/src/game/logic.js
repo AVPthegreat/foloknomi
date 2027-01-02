@@ -2,7 +2,7 @@
 // Components render what these return; the server stays the judge of every move.
 import { words, W } from '../words.js';
 import { sellGain } from '../dialogs/rules.js';
-import { LOAN, LOAN_MAX, LOAN_INSTALMENT, loanLeft, takeoverPrice, boycottProblem, boycotted, investProblem, sellShareProblem, sharePrice, shareSellValue, sharesIn } from '../../../shared/engine.js';
+import { LOAN, LOAN_MAX, LOAN_INSTALMENT, loanLeft, takeoverPrice, boycottProblem, boycotted, investProblem, sellShareProblem, sharePrice, shareSellValue, sharesIn, dividendPerShare, SHARES_MAX } from '../../../shared/engine.js';
 import { shareholdersText, investRows } from './investData.js';
 import {
   THEME, SQUARES, ownedInGroup, ownsSet, setNeed, money, netWorth, rentFor, JAIL_NAME, squareSummary, buildProblem, sellProblem, mortgageProblem, unmortgageProblem, mortgageValue, unmortgageCost,
@@ -292,7 +292,12 @@ export function squareActions(g, i, you) {
   if (!pr || !me || pr.owner !== you || g.phase === 'over') {
     if (pr && pr.owner && pr.owner !== you && sq.type !== 'utility') {
       const base = boycotted(g, i) ? 'Boycotted this round: no rent here.' : `Rent here now: ${money(rentFor(g, THEME, i, 7))}`;
-      const note = holders ? `${base} · ${holders}${mine.length ? ` (you hold ${mine.length})` : ''}` : base;
+      // 2 Jan (founder 11633): the card must say what a share pays, not only what it costs
+      const rentNow = boycotted(g, i) ? 0 : rentFor(g, THEME, i, 7);
+      const inv0 = shareItems.find((x) => x.k === 'invest');
+      const per = dividendPerShare(rentNow);
+      const pays = inv0 ? ` · Invest: 1 share ${money(sharePrice(g, THEME, i))} (paid to the owner), you get ${per ? money(per) : 'nothing yet'} every time rent is paid here (2%)${per ? '' : ': it needs an office or HQ and rent of 500+'} · up to ${SHARES_MAX} shares · sell one back for ${money(Math.floor(sharePrice(g, THEME, i) / 2))}` : '';
+      const note = (holders ? `${base} · ${holders}${mine.length ? ` (you hold ${mine.length})` : ''}` : base) + pays;
       if (shareItems.length) {
         const inv = shareItems.find((x) => x.k === 'invest');
         return { note, items: shareItems, why: inv && inv.why ? inv.why : shareItems.find((x) => x.why)?.why || null };
