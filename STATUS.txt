@@ -4,6 +4,40 @@ Docker (VERIFIED 2026-12-25 with this exact command on a spare port: health 200,
 Works now: rooms + join by code, reconnect after refresh, spectators, chat, log, roll/move, doubles, buy, auctions, rent (sets/houses/hotels/clouds/infra), build/sell evenly, mortgage, cards, Notice Period (lock-up), tax, debts, bankruptcy, win, trades (basic), house rules.
 Restart needed for newer versions: will be noted below with a time.
 
+READY v0.4.7 2027-01-02 UTC branch jan2-046 (same worktree /home/faurus/dev/folonomy-wt-046, on top of v0.4.6c ed523d8). Restart keeps running games (theme.version stays 4, board unchanged).
+  SEVERAL PLEDGES ON ONE LOAN REQUEST (the game owner: "Ask the table" with more than one company pledged):
+    Requests, offers and loans hold collaterals: [squares] (empty = no pledge) instead of one collateral. Ask: tick one or more of your companies;
+    each must be yours, not mortgaged, not pledged to an open loan, no offices on its colour, none twice; no cap. A refusal names the company
+    ("Zomato: It is already pledged."). Accept re-checks every pledge and names the one that failed ("The pledge of Wipro no longer works: ...").
+    Default (two missed payments): every pledged company the borrower still owns goes to the lender (offices on its colour back to the bank at half
+    price first), the loan closes, one log line names them all ("the pledged Wipro, Zomato go to Bilal"); none still owned = the balance becomes a debt
+    (as before). Going out: each lender takes every pledged company still owned ("Bilal takes the pledged Wipro, Zomato from Asha.").
+    Log and UI list every name: "(Wipro, Zomato pledged)". Rules text (RULES sheet + lobby switch text + theme rules) says one or more companies.
+    Old saves: migrateGame turns each single collateral into a list and drops the old field; every reader also goes through pledgesOf(), which reads
+    the old field, so it holds even without the migration. loanAsk still accepts the old single collateral (a cached old client keeps working).
+    Client: the Pledge select is now tick chips (colour band + tick, like the trade dialog, smaller): "Pledge · 2 picked, worth Rs 4,400",
+    "Not now: Meesho (mortgaged)"; the pledged list on your request, ask cards (with worth), offers ("If you miss twice: Wipro, Zomato go to Bilal"),
+    loans you owe, loans you gave and everyone's loans. Computers: unchanged (they pledge nothing); their lending floor reads the pledges' total price.
+  Proof: 268 vitest (was 256): test/v047.test.js 12 (ask with 2 pledges + log + offer copy, accept + both locked + repaid frees both, refusals incl.
+    already pledged / duplicate / not owned / bad input / mortgaged / offices, accept re-check naming the failed one, default seizing both with office
+    sale + money check + fx squares, partial default and all-gone debt, bankruptcy both to lender, empty list, computers lend on 2 pledges, restore of an
+    old single-collateral save via migrateGame (idempotent) and WITHOUT migrateGame); v045 tests use collaterals (one keeps the old field).
+    20 games x 4 computers (node scripts/game-length.mjs 20 4): all finished, 0 refused, 0 stalemates, 0 money breaks (same numbers as v0.4.6).
+    Restore on a COPY of state-prod/folonomy-rooms.json, v0.4.7 on 127.0.0.1:8836: "Restored 4 room(s)", no errors, NBAC/FXBE/WWXP/PHJA not closed,
+    theme 4. Second copy with a v0.4.6-shaped loan (collateral: 12), request and offer (collateral: null) put into PHJA, on :8839: restored 4, saved
+    back as collaterals [12] / [] / [] with no old field.
+    Headless browser (crafted room INVS, loans on; laptop :8837, phone :8838): ticked Wipro + Zomato, "Pledge · 2 picked, worth Rs 4,400", asked ->
+    server log "Asha asks the table for a loan of Rs 5,000 for 2 rounds (Wipro, Zomato pledged)."; Chen's card "... · Wipro, Zomato pledged (worth
+    Rs 4,400)"; offers "Wipro, Zomato go to Bilal / Chen"; counter 6% accepted -> loan collaterals [3, 9]; "You owe Bilal Rs 5,300 ... · Wipro, Zomato
+    pledged"; Chen sees "Asha owes Bilal · 6% · Wipro, Zomato pledged"; phone: chips fit, offers, Accept 8% -> loan row; page scroll 0; 0 page errors.
+    Shots: /tmp/claude-1001/-home-faurus-dev-faurus-p11/9bd1bf7c-b5f3-4e87-871e-a447b1a69b20/scratchpad/folo-047p/shots/
+  Not done: computers never pledge; lite client has no loan controls; a lender cannot ask for pledges (the borrower picks them).
+  Known, not changed: a pledged company can still be taken over (hostile takeover) and then drops out of the pledge; a pledged company traded to its
+    lender stays listed on the loan, so the lender cannot mortgage it until the loan closes (both as in v0.4.5). client npm run selftest fails at
+    section 3 (it looks for a square priced 400, which the v4 board has none of): older than this change.
+  Deploy: as v0.4.6 (client/dist built and committed). Rollback note: a v0.4.6 server reads only the old single collateral, so requests and loans made
+    under v0.4.7 would lose their pledges (a default becomes a debt); nothing crashes.
+
 READY v0.4.6 2027-01-02 UTC branch jan2-046 (worktree /home/faurus/dev/folonomy-wt-046, cut from v0.4.5a ab2c054). Restart keeps running games (theme.version stays 4, board unchanged).
   INVEST IN COMPANIES (the founder, Telegram 2 Jan 17:57-17:59 IST, "like an IPO in real life"; replaces the old IPO, which stays off):
     Lobby group "Investing" (switch "Invest in companies", key invest): ON for new rooms; restored games OFF. Release step for PHJA: set

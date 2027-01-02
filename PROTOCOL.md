@@ -420,7 +420,7 @@ All through `{ t: 'act', action }` (errors never change state):
 |---|---|---|
 | `takeLoan` | `amount` | as v0.4.3, plus: with `vcCap` the open principal + `amount` must stay at or under `vcCapOf()` = 30% of net worth to the thousand (at least 5,000 while net worth is 5,000+, at most 15,000); with a limited bank the reserve must stay at or above its safety level. |
 | `loanInterestOnly` | `on` | `interestOnly` on and a VC loan open: at the next Launch Day pay only `vcInterestOf()` (the instalment x 20/120, to 10); `loan.left` stays. One-shot (`loan.io`), at most 2 in a row (`loan.ioRun`); a normal instalment resets the run. |
-| `loanAsk` | `amount`, `rounds`, `collateral?` | `playerLoans` on; 500..20,000 in steps of 100, 1..4 rounds; one open request per player, 3 per table; at most 2 player loans owed; after a request closed without a deal wait a full round (unless in debt); net worth above 0; the pledge: own company, not mortgaged, not pledged, no offices on its colour. |
+| `loanAsk` | `amount`, `rounds`, `collaterals?` (v0.4.7; the v0.4.5 `collateral?` still accepted) | `playerLoans` on; 500..20,000 in steps of 100, 1..4 rounds; one open request per player, 3 per table; at most 2 player loans owed; after a request closed without a deal wait a full round (unless in debt); net worth above 0; each pledge: own company, not mortgaged, not pledged, no offices on its colour, none twice. |
 | `loanCancel` | `ask` | the borrower |
 | `loanOffer` | `ask`, `rate`, `amount?` | another player: rate 0..30 (flat %), amount 500..ask (default the ask), cash covers it now, no debt, no loan owed to the borrower (no loops), at most 3 loans out. A second call is a revision (`rev` +1, at most 3). |
 | `loanPass` | `ask` | another player: Not lending |
@@ -451,8 +451,8 @@ Invariant (tested over computer games): sum of cash + café pot + reserve never 
 
 Server: loan clock per request, `LOAN_SECONDS` (90) with a last call `LOAN_LASTCALL_SECONDS` (15) before the end; paused or frozen = held, then at least
 `LOAN_RESUME_SECONDS` (30). Snapshot adds `loanDeadlines: { [askId]: ms }` (compare with `serverNow`). New state: `game.loans`, `game.loanAsks`
-(`{id, from, amount, rounds, collateral, openedTurn, answered, lastCall}`), `game.loanOffers` (`{id, ask, lender, borrower, amount, rounds, rate, rev, revs,
-counters, counter}`), `players[].credit {onTime, late, defaults}`, `askTurn`, `lastAskTurn`. The engine also closes a request after a full round without the server.
+(`{id, from, amount, rounds, collaterals, openedTurn, answered, lastCall}`), `game.loanOffers` (`{id, ask, lender, borrower, amount, rounds, rate, rev, revs,
+counters, counter, collaterals}`), `players[].credit {onTime, late, defaults}`, `askTurn`, `lastAskTurn`. The engine also closes a request after a full round without the server.
 Loan actions count as manage actions (one auto-end reset). Log kind 'loan'; fx `{kind:'loan', what:'request'|'offer'|'counter'|'signed'|'offset'|'missed'|'default'|'seized'|'repaid'|'settled'}`.
 
 ## v0.4.6 invest in companies (2 Jan 2027)
@@ -475,3 +475,16 @@ leave shares in place; they pay from the new owner. A bankrupt holder's shares p
 Both actions count as manage actions (one auto-end reset). Computers: at most one share a turn, only from spare cash (cash above 3x their reserve and dues,
 the price at most a third of it), best dividend per rupee at the current rent, never into a player worth more than 1.6x them + 5,000; in debt they sell
 shares after mortgaging loose companies and before selling offices.
+
+## v0.4.7 several pledges on one loan request (2 Jan 2027)
+Requests, offers and loans carry `collaterals: number[]` (square indexes, board order from the client; `[]` = no pledge) instead of the v0.4.5/v0.4.6
+`collateral: number | null`. `loanAsk` takes `collaterals` (the old `collateral` still works and becomes a one-item list). Each pledge must pass
+`pledgeProblem` (own it, not mortgaged, not pledged to an open loan, no offices on its colour) and none may repeat ("Pledge each company once.");
+with more than one, a refusal names the company ("Zomato: It is already pledged."). No cap on how many. An offer copies the request's list; signing
+re-checks each pledge ("The pledge of Wipro no longer works: A mortgaged company cannot be pledged."). `pledgedTo(s, idx)` looks in every loan's list.
+Default: every pledged company the borrower still owns goes to the lender (offices on each one's colour back to the bank at half price first), the loan
+closes, one log line names them all ("... defaulted: the pledged Wipro, Zomato go to Bilal and the loan is closed."); with none still owned the balance
+becomes a debt as before. fx `seized` adds `squares: [..]` (`square` = the first). Going out: each lender takes every pledged company still owned, one
+line per loan ("Bilal takes the pledged Wipro, Zomato from Asha."). Restore: `migrateGame` turns each `collateral` into `collaterals` and drops the old
+field; every reader goes through `pledgesOf(x)`, which also reads the old field. Engine exports `pledgesOf`, `pledgeNames`, `pledgesProblem`, `pledgeInput`.
+Rollback to v0.4.6: the old server reads only `collateral`, so pledges on requests and loans made under v0.4.7 would stop counting (loans become unsecured).
